@@ -23,7 +23,7 @@ Your app  →  Sublay  →  the provider (Google/Apple/…)  →  Sublay  →  y
 
 1. Your app opens `authorizationUrl`, a Sublay URL. Sublay ties the sign-in to that browser and sends it on to the provider's authorization page.
 2. The provider sends the user **back to Sublay** — never straight back to you.
-3. Sublay processes the result and redirects to **your app** with tokens in the URL fragment.
+3. Sublay finds or creates the user and redirects to **your app**, with the tokens of a new session in the URL fragment, or an `error` in the query.
 
 That means:
 
@@ -65,7 +65,7 @@ Each provider hands you a **Client ID** and, for most providers, a **Client Secr
 
 ## Step 2 — Configure the Provider in the Sublay Dashboard
 
-In your project dashboard, open **Settings → OAuth Providers**, click **Add Provider**, choose the provider, and fill in the modal.
+In your project dashboard, open **Authentication → Providers**, click **Add Provider**, choose the provider, and fill in the modal.
 
 For **Google, GitHub, and Facebook** the fields are:
 
@@ -87,18 +87,19 @@ Add every URL you'll use — production, staging, local development, and any dee
 - **Web** — a full HTTPS URL, e.g. `https://yourapp.com/auth/callback`
 - **Expo / native** — your custom-scheme deep link, e.g. `myapp://auth/callback`
 
-Each entry must be a valid URL. For local web development, `http://localhost:3000/auth/callback` is fine.
+Each entry must be a valid URL. For local web development, `http://localhost:3000/auth/callback` is fine. Don't put a `#fragment` in an entry: Sublay appends the tokens as the fragment. A query string is kept, and on a failure Sublay adds `error` and `error_description` to it.
 
 ### Scopes
 
-Scopes control what profile data the provider returns. Sublay pre-fills each provider with the defaults it needs to create a user (name and email in most cases), so you can leave them untouched for a standard setup. Add more only if your provider requires additional scopes for data you specifically need.
+Scopes say what the provider is asked for. The dashboard pre-fills each provider with what Sublay reads (the email, and the name and picture where the provider gives them), so leave them as they are. Extra scopes give your app nothing more: Sublay keeps only the fields listed in [What Each Provider Gives](/v8/api-reference/oauth/authorize#what-each-provider-gives), and the provider's own tokens aren't kept or returned. Removing the email scope makes sign-ins arrive with no email, so they can't be matched to an existing user by email.
 
 ## Step 3 — Enable and Test
 
-Saving the provider enables it. Wire up the sign-in button as shown in [OAuth](/v8/sdk/authentication/oauth) and run the flow end to end. If something fails, the two usual culprits are:
+Saving the provider turns it on. The switch next to it in **Authentication → Providers** turns it off again: new sign-ins with it are then refused with `oauth/provider-not-configured`, and one in progress returns with `error=provider_not_configured`. Wire up the sign-in button as shown in [OAuth](/v8/sdk/authentication/oauth) and run the flow end to end. If something fails, the usual culprits are:
 
-1. **A redirect URI mismatch** — the value in your code, the Allowed Redirect URIs list, and (on the provider side) the registered callback URL must all agree.
-2. **A missing provider callback** — confirm `https://api.sublay.io/oauth/callback` is registered in the provider's console.
+1. **A redirect URI mismatch.** The `redirectAfterAuth` in your code must be on the Allowed Redirect URIs list exactly (the call is refused with `oauth/invalid-redirect-uri`).
+2. **A missing provider callback.** The provider shows its own error page, before returning to Sublay, when `https://api.sublay.io/oauth/callback` isn't registered in its console.
+3. **A wrong secret or key.** The provider refuses Sublay's code exchange, and your app gets `error=server_error`.
 
 ## See Also
 

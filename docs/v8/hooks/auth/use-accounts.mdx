@@ -1,6 +1,6 @@
 ---
 title: "Use accounts"
-description: "List all accounts linked in the current app instance"
+description: "List the accounts stored on this device and the active one"
 icon: "cube"
 ---
 
@@ -12,7 +12,7 @@ icon: "cube"
 
 ## Overview
 
-`useAccounts` returns the list of all stored accounts and the currently active account. Use it to render an account switcher or display the signed-in user's identity.
+`useAccounts` returns the accounts stored on this device (up to 5) and the one that is active. Use it to render an account switcher. It reads local state only and makes no request; the list changes when an account signs in, is switched to, removed or signed out, including from another tab on the web. Each entry holds a profile summary saved while that account was last active; for the active user's full, current record use [`useUser`](/v8/hooks/user/use-user).
 
 ## Usage Example
 
@@ -38,6 +38,7 @@ function AccountSummaryBar() {
 ```
 
 ```tsx React Native
+import { Text } from "react-native";
 import { useAccounts } from "@sublay/react-native";
 
 function ActiveAccountLabel() {
@@ -151,18 +152,26 @@ neither is sufficient on its own:
 </ResponseField>
 
 ```tsx
-const { accounts } = useAccounts();
+import { useAccounts, type StoredAccount } from "@sublay/react-js";
 
 const needsSignIn = (account: StoredAccount) =>
   account.needsReauth || account.tokenExpiresAt <= Date.now();
 
-accounts.map((account) => (
-  <AccountRow
-    key={account.id}
-    account={account}
-    badge={needsSignIn(account) ? "Sign in again" : undefined}
-  />
-));
+export function StoredAccountList() {
+  const { accounts } = useAccounts();
+
+  return (
+    <ul>
+      {accounts.map((account) => (
+        <li key={account.id}>
+          {account.name ?? account.email ?? account.id}
+          {needsSignIn(account) && <span> — sign in again</span>}
+          {account.needsPushRebind && <span> — notifications paused, open to resume</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 ```
 
 ### Notifications Paused: `needsPushRebind`
@@ -203,15 +212,22 @@ the credential and the markers are never dropped. See
 No account is auto-selected after a sign-out, removal or deletion, so `activeAccount` can be `null` while `accounts` is non-empty. That is the account-picker state:
 
 ```tsx
+import type { ReactNode } from "react";
 import { useAccounts, useAuth } from "@sublay/react-js";
 
-const { initialized, accessToken } = useAuth();
-const { accounts, signedOut } = useAccounts();
+export function AuthGate(props: {
+  app: ReactNode;
+  accountPicker: ReactNode;
+  signIn: ReactNode;
+}) {
+  const { initialized, accessToken } = useAuth();
+  const { accounts, signedOut } = useAccounts();
 
-if (!initialized) return <Splash />;
-if (accessToken) return <App />;
-if (signedOut && accounts.length > 0) return <AccountPicker accounts={accounts} />;
-return <SignIn />;
+  if (!initialized) return <p>Loading…</p>;
+  if (accessToken) return <>{props.app}</>;
+  if (signedOut && accounts.length > 0) return <>{props.accountPicker}</>;
+  return <>{props.signIn}</>;
+}
 ```
 
 Branch on `accessToken`, not on `activeAccount`. A selection is not a session:
@@ -220,6 +236,11 @@ so a selection-based gate would render your app for an account that has no
 tokens behind it. `signedOut` then separates the picker state from a device
 where nobody has ever signed in.
 
-## Integration Guide
+## See Also
 
-For multi-account integration guidance, see [Multi-Account](/v8/sdk/authentication/multi-account).
+- [Multi-Account guide](/v8/sdk/authentication/multi-account) — including a complete account switcher
+- [`useSwitchAccount`](/v8/hooks/auth/use-switch-account)
+- [`useAddAccount`](/v8/hooks/auth/use-add-account)
+- [`useRemoveAccount`](/v8/hooks/auth/use-remove-account)
+- [`useSignOutAll`](/v8/hooks/auth/use-sign-out-all)
+- [`useAuth`](/v8/hooks/auth/use-auth)

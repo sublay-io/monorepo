@@ -1,6 +1,6 @@
 ---
 title: "Fetch OAuth identities"
-description: "List and manage OAuth identities linked to the current user"
+description: "List and unlink the sign-in providers connected to the signed-in user"
 icon: "plug"
 ---
 
@@ -10,91 +10,143 @@ icon: "plug"
 | **Bundle** | None |
 | **Endpoint** | [`GET /oauth/identities`](/v8/api-reference/oauth/list-identities), [`DELETE /oauth/identities/:identityId`](/v8/api-reference/oauth/unlink-identity) |
 
-<Note>This hook requires the user to be authenticated.</Note>
-
 ## Overview
 
-`useOAuthIdentities` fetches the list of OAuth identities linked to the current user's account and provides a function to unlink them. Use it to build a connected accounts settings page.
+`useOAuthIdentities` lists the sign-ins connected to the signed-in user (Google, GitHub, Apple, Facebook, and `external` for your own login), says whether the user has a password, and unlinks a connection. Use it for a "connected accounts" settings screen; connect a new provider with `linkOAuthProvider` from [`useOAuthSignIn`](/v8/hooks/auth/use-oauth-sign-in).
+
+The user must be signed in. Nothing loads by itself: call `fetchIdentities` when the screen opens and again after a link returns. The list is kept in the hook's own state and isn't cleared when another account becomes active, so give the component a `key` of the user's ID (as below) to start each account with an empty list.
 
 ## Usage Example
 
 ```tsx
-import { useEffect } from "react";
-import { useOAuthIdentities } from "@sublay/react-js";
+import { useEffect, useRef } from "react";
+import {
+  useOAuthIdentities,
+  useOAuthSignIn,
+  useUser,
+  type OAuthProvider,
+} from "@sublay/react-js";
 
-function LinkedIdentities() {
-  const { identities, fetchIdentities, unlinkIdentity, loading, error } =
+const PROVIDERS: OAuthProvider[] = ["google", "github", "apple", "facebook"];
+// This page's own URL, added to each provider's Allowed Redirect URIs.
+const SETTINGS_URL = "https://yourapp.com/settings/sign-in";
+
+function ConnectedAccounts() {
+  const { identities, hasPassword, fetchIdentities, unlinkIdentity, loading, error } =
     useOAuthIdentities();
+  const { linkOAuthProvider, handleOAuthCallback, loading: linking, error: linkError } =
+    useOAuthSignIn();
+  const handled = useRef(false);
 
   useEffect(() => {
+    // A link returns to this page: finish it once, then load the list.
+    if (!handled.current) {
+      handled.current = true;
+      handleOAuthCallback();
+    }
     fetchIdentities();
-  }, []);
+  }, [handleOAuthCallback, fetchIdentities]);
 
-  if (loading) return <p>Loading...</p>;
-  if (error) return <p>Error: {error.message}</p>;
+  const isLast = identities.length === 1 && !hasPassword;
+  const connected = new Set(identities.map((identity) => identity.provider));
 
   return (
-    <ul>
-      {identities.map((identity) => (
-        <li key={identity.id}>
-          {identity.provider} — {identity.email ?? identity.name ?? "Unknown"}
-          <button onClick={() => unlinkIdentity({ identityId: identity.id })}>Unlink</button>
-        </li>
+    <section>
+      <h2>Ways to sign in</h2>
+      {loading && identities.length === 0 && <p>Loading…</p>}
+      <ul>
+        {hasPassword && <li>Email and password</li>}
+        {identities.map((identity) => (
+          <li key={identity.id}>
+            {identity.provider} {identity.email ? `(${identity.email})` : ""}
+            <button
+              disabled={loading || isLast}
+              onClick={() => unlinkIdentity({ identityId: identity.id })}
+            >
+              Unlink
+            </button>
+          </li>
+        ))}
+      </ul>
+      {isLast && <p>Add a password or connect another provider before removing your only sign-in.</p>}
+      {PROVIDERS.filter((provider) => !connected.has(provider)).map((provider) => (
+        <button
+          key={provider}
+          disabled={linking}
+          onClick={() => linkOAuthProvider({ provider, redirectAfterAuth: SETTINGS_URL })}
+        >
+          Connect {provider}
+        </button>
       ))}
-    </ul>
+      {error && <p>{error.message}</p>}
+      {linkError && <p>{linkError.message}</p>}
+    </section>
   );
 }
+
+export function ConnectedAccountsScreen() {
+  const { user } = useUser();
+  if (!user) return <p>Sign in to manage how you sign in.</p>;
+  // A new key per account, so one account's list never shows under another.
+  return <ConnectedAccounts key={user.id} />;
+}
 ```
+
+On Expo, `linkOAuthProvider` finishes before its promise resolves, so call `fetchIdentities()` after `await linkOAuthProvider(...)` instead of on the next page load. The [OAuth guide](/v8/sdk/authentication/oauth#a-connected-accounts-screen) has the Expo version.
 
 ## Returns
 
 <ResponseField name="identities" type="OAuthIdentity[]">
-  Array of OAuth identities linked to the current user. Initially empty; call
-  `fetchIdentities` to populate.
+  The connected sign-ins, oldest first. Empty until `fetchIdentities` has finished. `unlinkIdentity` removes the unlinked one; nothing else changes it.
 </ResponseField>
 
 <ResponseField name="hasPassword" type="boolean">
-  Whether the user has a password set. `false` for OAuth-only accounts, and
-  until `fetchIdentities` has run. Use it to prompt the user to
-  [set an initial password](/v8/hooks/auth/use-auth) (via `useAuth().setPassword`)
-  before they unlink their last identity.
+  Whether the user has a password, as of the last `fetchIdentities`; `false` until then. Not updated after [`useAuth().setPassword`](/v8/hooks/auth/use-auth): fetch again.
 </ResponseField>
 
-<ResponseField name="fetchIdentities" type="function">
-  Async function that fetches the identities list from the server and updates
-  local state. Returns `void`. A failure doesn't reject: it is set in `error`.
+<ResponseField name="fetchIdentities" type="() => Promise<void>">
+  Loads the list and `hasPassword` ([List OAuth Identities](/v8/api-reference/oauth/list-identities)). Never rejects: a failure is set in `error`, and the list keeps what it had. Does nothing without a project ID.
 </ResponseField>
 
-<ResponseField name="unlinkIdentity" type="function">
-  Async function that unlinks a specific identity. Accepts `{ identityId: string }`.
-  On success, removes the identity from the local `identities` array. Refused
-  if it would be the last identity and the user has no password set. A failure
-  doesn't reject: it is set in `error`.
+<ResponseField name="unlinkIdentity" type="({ identityId }: { identityId: string }) => Promise<void>">
+  Unlinks one connection ([Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity)) and removes it from `identities`. A user with no password can't unlink their only connection (`oauth/last-identity`). Never rejects: a failure is set in `error` and the list is unchanged. `hasPassword` isn't changed.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while a fetch or unlink request is in progress.
+  `true` while a fetch or an unlink is in progress.
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The error from the most recent failed operation, or `null` if no error. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The failure of the last call, or `null`; cleared when a call starts. A [`SublayError`](/v8/hooks/overview#sublayerror).
 </ResponseField>
 
-## OAuthIdentity Type
+### OAuthIdentity
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `id` | `string` | Unique identity ID (UUID) |
-| `provider` | `string` | OAuth provider name (e.g., `"google"`, `"github"`) |
+| `id` | `string` | The connection's ID (UUID); pass it to `unlinkIdentity` |
+| `provider` | `string` | `"google"`, `"github"`, `"apple"`, `"facebook"` or `"external"` |
 | `providerAccountId` | `string` | The user's ID at the provider |
-| `email` | `string \| null` | Email returned by the provider |
-| `name` | `string \| null` | Name returned by the provider |
-| `avatar` | `string \| null` | Avatar URL returned by the provider |
-| `isVerified` | `boolean` | Whether the provider marked the email as verified |
-| `createdAt` | `string` | ISO timestamp of when the identity was linked |
+| `email` | `string \| null` | The email the provider gave at the last sign-in |
+| `name` | `string \| null` | The name the provider gave; always `null` for Google |
+| `avatar` | `string \| null` | The avatar URL the provider gave; always `null` for Google and Apple |
+| `isVerified` | `boolean` | Whether the provider said the email was verified |
+| `createdAt` | `string` | When it was connected (ISO 8601) |
+
+## Error Codes
+
+| `error.code` | Meaning |
+|---|---|
+| `oauth/last-identity` | The user's only connection, and they have no password. Offer to set a password or connect another provider first. |
+| `oauth/identity-not-found` | The connection was already unlinked, or isn't this user's. Fetch the list again. |
+| `oauth/invalid-params` | `identityId` isn't a UUID. |
+
+See [Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity) for the rest.
 
 ## See Also
 
-- [OAuth integration guide](/v8/sdk/authentication/oauth)
-- [List Identities API reference](/v8/api-reference/oauth/list-identities)
-- [Unlink Identity API reference](/v8/api-reference/oauth/unlink-identity)
+- [`useOAuthSignIn`](/v8/hooks/auth/use-oauth-sign-in) — connect another provider
+- [`useAuth`](/v8/hooks/auth/use-auth) — `setPassword`
+- [OAuth guide](/v8/sdk/authentication/oauth)
+- [List OAuth Identities](/v8/api-reference/oauth/list-identities)
+- [Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity)

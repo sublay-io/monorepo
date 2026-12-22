@@ -1,87 +1,77 @@
 ---
 title: "OAuth"
-description: "OAuth sign-in and account-linking redirect flows, and managing linked identities"
+description: "Sign in with Google, GitHub, Apple or Facebook, connect another provider, and manage connected sign-ins"
 ---
 
-The `oauth` module starts browser **redirect** flows for signing in (or signing up)
-with a third-party provider, and for linking an additional provider to the current
-user — plus reading and removing the user's linked identities.
+The `oauth` module starts a provider sign-in (`authorize`) or connects another provider to the signed-in user (`linkIdentity`), and lists and removes the user's connected sign-ins. It needs no bundle. Each provider must be set up first, with every `redirectAfterAuth` you use on its **Allowed Redirect URIs** list: see [Configuring OAuth Providers](/v8/sdk/authentication/oauth-providers/overview).
 
-<Note>
-  `authorize` and `linkIdentity` return only an `authorizationUrl` — **not tokens**.
-  Redirect the browser to that URL; the provider bounces back to Sublay's callback,
-  which establishes the session and then redirects to your `redirectAfterAuth`. This
-  is why OAuth lives in the framework-agnostic SDK but not in the server-side
-  `@sublay/node` SDK.
-</Note>
+`authorize` and `linkIdentity` return a URL, not tokens. Send the browser there; after the provider, Sublay redirects to your `redirectAfterAuth` with the tokens of a new session in the URL fragment, or an `error` in the query, and your page hands the tokens to the SDK (see [Finishing the Sign-In](#finishing-the-sign-in)). The other functions need the signed-in user's token; they reject with the HTTP client's error, whose code is at `error.response.data.code`.
 
-Supported providers (`OAuthProvider`): `"google"`, `"github"`, `"apple"`, `"facebook"`.
+Providers (`OAuthProvider`): `"google"`, `"github"`, `"apple"`, `"facebook"`.
 
 ---
 
 ### authorize
 
-Begins an **unauthenticated** OAuth sign-in / sign-up flow and returns the
-URL to send the browser to (Sublay redirects it on to the provider).
+Starts a sign-in or sign-up with a provider and returns the URL to send the browser to. It needs no signed-in user and never connects a provider to one, even when the SDK holds tokens. The same call signs in an existing user or creates a new one; see [Which Account a Sign-In Reaches](/v8/api-reference/oauth/authorize#which-account-a-sign-in-reaches).
 
 **Endpoint:** [`POST /oauth/authorize`](/v8/api-reference/oauth/authorize)
 
 ```typescript
 const { authorizationUrl } = await sublay.oauth.authorize({
   provider: "google",
-  redirectAfterAuth: "https://app.example.com/welcome",
+  redirectAfterAuth: "https://app.example.com/auth/callback",
 });
 
-window.location.href = authorizationUrl; // hand off to the provider
+window.location.assign(authorizationUrl);
 ```
 
 <ParamField body="provider" type='"google" | "github" | "apple" | "facebook"' required>
-  The OAuth provider to authenticate with.
+  The provider to sign in with. One that isn't added, or is turned off, in the dashboard is refused with `400 oauth/provider-not-configured`.
 </ParamField>
 
 <ParamField body="redirectAfterAuth" type="string" required>
-  Where to send the user after the flow completes. Must be one of the project's
-  allowed redirect URIs, up to 2,000 characters.
+  Where Sublay sends the browser when the sign-in ends, up to 2,000 characters. It must be exactly one of the provider's Allowed Redirect URIs (`400 oauth/invalid-redirect-uri` otherwise), without a `#fragment`.
 </ParamField>
 
-**Returns:** `Promise<{ authorizationUrl: string }>`
+**Returns:** `Promise<{ authorizationUrl: string }>`. Open the URL within 10 minutes, once, in the browser that should end up signed in.
+
+**Errors:** `400 oauth/provider-not-configured`, `400 oauth/invalid-redirect-uri`, `400 oauth/invalid-body`, `429 request/rate-limited` (20 per 5 minutes per IP).
 
 ---
 
 ### linkIdentity
 
-Links a new OAuth provider to the **current authenticated user** and returns the
-URL to send the browser to. Sublay first shows a page naming the account the
-provider will be connected to, then continues to the provider. The user is taken
-from the auth token, never the body.
+Connects another provider to the signed-in user and returns the URL to send the browser to. The user comes from the token, never the body. Sublay first shows a page naming the account, with **Continue** and **Cancel**, then goes on to the provider. The return carries a new session; if the provider account was already connected to a different user, nothing is connected and that session is **that other user's**. See [Link OAuth Provider](/v8/api-reference/oauth/link#what-gets-connected).
 
 **Endpoint:** [`POST /oauth/link`](/v8/api-reference/oauth/link)
 
 ```typescript
 const { authorizationUrl } = await sublay.oauth.linkIdentity({
   provider: "github",
-  redirectAfterAuth: "https://app.example.com/settings/connections",
+  redirectAfterAuth: "https://app.example.com/settings/sign-in",
 });
 
-window.location.href = authorizationUrl;
+window.location.assign(authorizationUrl);
 ```
 
 <ParamField body="provider" type='"google" | "github" | "apple" | "facebook"' required>
-  The OAuth provider to link.
+  The provider to connect.
 </ParamField>
 
 <ParamField body="redirectAfterAuth" type="string" required>
-  Where to send the user after linking completes. Must be one of the project's
-  allowed redirect URIs, up to 2,000 characters.
+  Where Sublay sends the browser when the link ends, up to 2,000 characters. It must be exactly one of the provider's Allowed Redirect URIs, without a `#fragment`.
 </ParamField>
 
 **Returns:** `Promise<{ authorizationUrl: string }>`
+
+**Errors:** `401 auth/session-ended` (the session has ended though the access token still works; sign in again), `400 oauth/provider-not-configured`, `400 oauth/invalid-redirect-uri`, `400 oauth/invalid-body`.
 
 ---
 
 ### fetchIdentities
 
-Lists the current user's linked OAuth identities. Takes no arguments.
+Lists the signed-in user's connected sign-ins, oldest first, and whether they have a password. Takes no arguments.
 
 **Endpoint:** [`GET /oauth/identities`](/v8/api-reference/oauth/list-identities)
 
@@ -89,30 +79,76 @@ Lists the current user's linked OAuth identities. Takes no arguments.
 const { data: identities, hasPassword } = await sublay.oauth.fetchIdentities();
 ```
 
-**Returns:** `Promise<{ data: OAuthIdentity[]; hasPassword: boolean }>`, where each `OAuthIdentity`
-is `{ id, provider, providerAccountId, email, name, avatar, isVerified, createdAt }`, oldest first. `hasPassword` is whether the user has a password set (`false` for an OAuth-only account) — check it before letting them unlink their last identity.
+**Returns:** `Promise<{ data: OAuthIdentity[]; hasPassword: boolean }>`. Each `OAuthIdentity` is `{ id, provider, providerAccountId, email, name, avatar, isVerified, createdAt }`; `provider` is one of the four providers, or `"external"` for your own login. A user with no password can't unlink their last connection.
 
 ---
 
 ### unlinkIdentity
 
-Unlinks one of the current user's OAuth identities by ID.
+Removes one of the signed-in user's connected sign-ins. A user with no password can't remove their only one.
 
 **Endpoint:** [`DELETE /oauth/identities/:identityId`](/v8/api-reference/oauth/unlink-identity)
 
 ```typescript
 await sublay.oauth.unlinkIdentity({
-  identityId: "oid_abc123",
+  identityId: "7c1e4a2b-9d3f-4b8e-a6c5-2f0d1e9b8a74",
 });
 ```
 
 <ParamField body="identityId" type="string" required>
-  The linked-identity ID to remove.
+  The connection's ID (UUID), from `fetchIdentities`.
 </ParamField>
 
 **Returns:** `Promise<void>`
 
-<Note>
-  The server refuses to remove the last remaining identity if the user has no
-  password set — otherwise they would be locked out.
-</Note>
+**Errors:** `400 oauth/last-identity` (the only connection, and no password: [set a password](/v8/js-sdk/auth#setpassword) or link another provider first), `404 oauth/identity-not-found` (already unlinked, or not this user's), `400 oauth/invalid-params` (not a UUID).
+
+## Finishing the Sign-In
+
+The page at `redirectAfterAuth` reads the result from its own URL: tokens in the fragment on success, `error` and `error_description` in the query on failure. Give the tokens to the client with `setTokens` (which also calls `onAuthChange`, so they're saved), then remove them from the address bar. The redirect carries no user: `auth.requestNewAccessToken()` returns it, and rotates the tokens.
+
+```typescript
+import { SublayClient } from "@sublay/js";
+
+const sublay = await SublayClient.init({
+  projectId: "your-project-id",
+  onAuthChange: (tokens) => {
+    if (tokens) localStorage.setItem("sublay-tokens", JSON.stringify(tokens));
+    else localStorage.removeItem("sublay-tokens");
+  },
+});
+
+async function finishOAuth(): Promise<string> {
+  const query = new URLSearchParams(window.location.search);
+  const fragment = new URLSearchParams(window.location.hash.slice(1));
+  window.history.replaceState(null, "", window.location.pathname);
+
+  const error = query.get("error");
+  if (error) {
+    // error_description is written to be shown to the user.
+    return query.get("error_description") ?? "Sign-in failed. Please try again.";
+  }
+
+  const accessToken = fragment.get("accessToken");
+  const refreshToken = fragment.get("refreshToken");
+  if (!accessToken || !refreshToken) return "There is no sign-in to finish.";
+
+  sublay.setTokens({ accessToken, refreshToken });
+  const { user } = await sublay.auth.requestNewAccessToken();
+  return `Signed in as ${user.name ?? user.username ?? user.email ?? user.id}`;
+}
+
+finishOAuth().then((message) => {
+  document.body.textContent = message;
+});
+```
+
+The `error` values (such as `access_denied`, `state_mismatch`, `email_not_verified`, `account_email_not_confirmed` and, for a link, `link_needs_confirmed_email`) are listed on [Authorize OAuth](/v8/api-reference/oauth/authorize#the-return-to-your-app). The return must reach the browser that opened `authorizationUrl`, and within 10 minutes.
+
+## See Also
+
+- [OAuth guide](/v8/sdk/authentication/oauth)
+- [Configuring OAuth Providers](/v8/sdk/authentication/oauth-providers/overview)
+- [`auth` module](/v8/js-sdk/auth) — `setPassword`, `requestNewAccessToken`
+- [Authorize OAuth](/v8/api-reference/oauth/authorize)
+- [Link OAuth Provider](/v8/api-reference/oauth/link)

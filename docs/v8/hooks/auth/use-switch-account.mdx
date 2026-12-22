@@ -1,6 +1,6 @@
 ---
 title: "Switch account"
-description: "Switch the active user account"
+description: "Make another stored account the active one"
 icon: "plug"
 ---
 
@@ -55,6 +55,7 @@ function AccountSwitcher() {
 ```
 
 ```tsx React Native
+import { Button } from "react-native";
 import { useSwitchAccount } from "@sublay/react-native";
 
 function SwitchButton({ userId }: { userId: string }) {
@@ -126,23 +127,39 @@ tokens, and still has its cached data. Only the rejection happened.
 - Switching with *no* account active — the account-picker state a user lands in after signing out — leaves nothing selected and marks the app signed out, so the next launch does not silently activate a different account.
 
 ```tsx
+import { useState } from "react";
 import { AccountTransitionError, useSwitchAccount } from "@sublay/react-js";
 
-const { switchAccount, error } = useSwitchAccount();
+export function SwitchToAccount({ userId, onNeedsSignIn }: {
+  userId: string;
+  onNeedsSignIn: (userId: string) => void;
+}) {
+  const { switchAccount, switching } = useSwitchAccount();
+  const [message, setMessage] = useState<string | null>(null);
 
-async function onPick(userId: string) {
-  try {
-    await switchAccount({ userId });
-    // Session is live for `userId`.
-  } catch (err) {
-    // Not switched, and nothing else changed — the previous account is still
-    // signed in. `error` holds the reason.
-    if (err instanceof AccountTransitionError && err.credentialRejected) {
-      promptSignIn(userId);   // the server refused the credential
-    } else {
-      showRetry();            // the request never got an answer
+  const onPick = async () => {
+    setMessage(null);
+    try {
+      await switchAccount({ userId });
+      // The session is now live for `userId`.
+    } catch (err) {
+      // Not switched, and nothing else changed: the previous account is still signed in.
+      if (err instanceof AccountTransitionError && err.credentialRejected) {
+        onNeedsSignIn(userId); // the server refused the stored credential
+      } else if (err instanceof AccountTransitionError && err.accountNotFound) {
+        setMessage("That account is no longer on this device.");
+      } else {
+        setMessage("Couldn't reach the server. Try again.");
+      }
     }
-  }
+  };
+
+  return (
+    <>
+      <button onClick={onPick} disabled={switching}>Switch</button>
+      {message && <p>{message}</p>}
+    </>
+  );
 }
 ```
 
@@ -185,6 +202,10 @@ the server gave no reason) are both exported.
   exchange — it is not an extra probe in front of one.
 </Note>
 
-## Integration Guide
+## See Also
 
-For multi-account integration guidance, see [Multi-Account](/v8/sdk/authentication/multi-account).
+- [Multi-Account guide](/v8/sdk/authentication/multi-account) — including a complete account switcher
+- [`useAccounts`](/v8/hooks/auth/use-accounts)
+- [`useAddAccount`](/v8/hooks/auth/use-add-account)
+- [`useRemoveAccount`](/v8/hooks/auth/use-remove-account)
+- [Request Access Token](/v8/api-reference/auth/request-access-token)

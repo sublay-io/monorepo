@@ -57,10 +57,7 @@ A stored account can stop working while it sits in the switcher. The two markers
 | `tokenExpiresAt` | Proactive — decoded from the stored refresh token's `exp` claim, no network call | The token simply aged out. `0` means the expiry could not be read from the token, and sorts as already-expired |
 | `needsReauth` | Reactive — set when a transition into that account is actually refused, by a switch or by the restore at app launch | Everything expiry cannot see: reuse detection, a password change, a remote sign-out-all, an admin revocation. All of those kill the token family while `exp` is still far in the future. It is also set without a network call when the stored entry carries no usable credential at all |
 
-```tsx
-const needsSignIn = (account) =>
-  account.needsReauth || account.tokenExpiresAt <= Date.now();
-```
+So treat an account as needing a new sign-in when `account.needsReauth || account.tokenExpiresAt <= Date.now()`, as the [account switcher](#a-complete-account-switcher) does.
 
 `needsReauth` clears the moment the account is successfully activated again — by a switch that works, or by signing into it afresh. A switch that failed because the request never reached the server does **not** set it: a flaky network is not a dead account.
 
@@ -85,7 +82,7 @@ Expo's SecureStore documents a **2048-byte ceiling per value**, and a whole acco
 If a single account entry ever did exceed the budget, the adapter sheds `avatar` first, then `email`, and logs what it dropped — those are the two unbounded fields. `id`, `name`, `username`, the refresh token and the two re-auth markers are never shed: an entry missing those would load but be unusable, or would silently claim to be healthy.
 
 <Note>
-  **Upgrading keeps your users signed in.** A value written by a previous release — the whole map as one value — is converted to the new layout the first time the app loads it, with the accounts and the active selection intact. The conversion runs once and is invisible: later launches read the new layout directly. A stored value that is *not* a recognizable account map (corrupt bytes, a truncated write) is still read as signed-out rather than guessed at, so those rare installs sign in again once. React Native (Keychain) and web (`localStorage`) have no comparable limit, never changed layout, and are unaffected.
+  **A map stored as one value is converted.** When SecureStore holds the whole map as a single value, the first launch rewrites it in the per-account layout, with the accounts and the active selection intact. This runs once and is invisible. A stored value that is *not* a recognizable account map (corrupt bytes, a truncated write) is still read as signed-out rather than guessed at, so those rare installs sign in again once. React Native (Keychain) and web (`localStorage`) have no comparable limit, never changed layout, and are unaffected.
 </Note>
 
 ### Integration Mode Persists Too
@@ -151,6 +148,12 @@ function AccountSwitcher() {
 
 Switching is asynchronous, and the order is deliberate: the SDK exchanges the target account's stored refresh token for a live session **first**, and only once that succeeds does it clear the current session, select the target and install the new tokens. A target whose credential is dead therefore costs you nothing — the switch rejects and the account you were using is still signed in.
 
+### What a Switch Changes
+
+A successful switch replaces everything that belonged to the previous account before the new one is installed: the cached API data, entity and space lists, collections, chat and notification state are emptied, and the user and tokens are replaced. A mounted [`ChatProvider`](/v8/sdk/chat/overview) reconnects as the new user. If the account's notifications were paused (`needsPushRebind`), its push binding is restored. Data a component keeps in its own state (for example [`useOAuthIdentities`](/v8/hooks/auth/use-oauth-identities)) isn't emptied, so render such components with `key={user.id}`, and reload lists that depend on `user?.id`.
+
+Signing out of the active account with [`useAuth().signOut`](/v8/hooks/auth/use-auth) removes only that account from the device; the others stay stored and none is activated. Every session ended this way is ended on this device only: the account stays signed in on other devices.
+
 ## Removing an Account
 
 ```tsx
@@ -192,18 +195,27 @@ Removing an account sends a sign-out request that revokes the refresh token fami
 ## Signing Out All Accounts
 
 ```tsx
+import { useState } from "react";
 import { useSignOutAll } from "@sublay/react-js";
 
 function SignOutAllButton() {
   const { signOutAll } = useSignOutAll();
+  const [failure, setFailure] = useState<string | null>(null);
 
-  const handleClick = () =>
-    signOutAll().catch((err) => {
+  const handleClick = () => {
+    setFailure(null);
+    signOutAll().catch((err: unknown) => {
       // Some accounts were kept — see the warning below.
-      showError(err);
+      setFailure(err instanceof Error ? err.message : "Some accounts couldn't be signed out.");
     });
+  };
 
-  return <button onClick={handleClick}>Sign Out All Accounts</button>;
+  return (
+    <>
+      <button onClick={handleClick}>Sign Out All Accounts</button>
+      {failure && <p>{failure}</p>}
+    </>
+  );
 }
 ```
 
@@ -215,6 +227,104 @@ function SignOutAllButton() {
   Same scoping as removal: a transport failure is not a refusal, so an offline `signOutAll` still clears local state and resolves, and neither is a `200` reporting a skipped unbind. With no push identifier on the device nothing is at stake either.
 </Warning>
 
+## A Complete Account Switcher
+
+Lists the stored accounts with their state, and adds, switches, removes and signs out all. Render your sign-in screen whenever [`useAuth`](/v8/hooks/auth/use-auth) has no `accessToken` (as in [`useAccounts`](/v8/hooks/auth/use-accounts#rendering-the-signed-out-state)): that is what `addAccount` and removing the active account lead to.
+
+```tsx
+import { useState } from "react";
+import {
+  AccountTransitionError,
+  useAccounts,
+  useAddAccount,
+  useAuth,
+  useRemoveAccount,
+  useSignOutAll,
+  useSwitchAccount,
+  type StoredAccount,
+} from "@sublay/react-js";
+
+const needsSignIn = (account: StoredAccount) =>
+  account.needsReauth || account.tokenExpiresAt <= Date.now();
+
+// onSignInAgain shows your sign-in screen for that account (email or provider).
+// Signing back in to a stored account works even at the 5-account limit.
+export function AccountSwitcher({
+  onSignInAgain,
+}: {
+  onSignInAgain: (account: StoredAccount) => void;
+}) {
+  const { accounts, activeAccount, accountLimitReached } = useAccounts();
+  const { accessToken } = useAuth();
+  const { addAccount, canAddAccount } = useAddAccount();
+  const { switchAccount, switching } = useSwitchAccount();
+  const { removeAccount, removing } = useRemoveAccount();
+  const { signOutAll } = useSignOutAll();
+  const [message, setMessage] = useState<string | null>(null);
+
+  // Every action here can reject; show why instead of leaving it unhandled.
+  const run = async (action: () => Promise<void>) => {
+    setMessage(null);
+    try {
+      await action();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Something went wrong.");
+    }
+  };
+
+  const pick = (account: StoredAccount) => {
+    if (needsSignIn(account)) return onSignInAgain(account);
+    run(async () => {
+      try {
+        await switchAccount({ userId: account.id });
+      } catch (err) {
+        // The account you were using is still signed in.
+        if (err instanceof AccountTransitionError && err.credentialRejected) {
+          onSignInAgain(account); // its stored credential is dead
+          return;
+        }
+        throw err; // offline, or a stale id: show the message
+      }
+    });
+  };
+
+  return (
+    <div>
+      <ul>
+        {accounts.map((account) => {
+          // Selected and with a session; a selected account with no session can be re-picked.
+          const isCurrent = account.id === activeAccount?.id && Boolean(accessToken);
+          return (
+            <li key={account.id}>
+              <button disabled={isCurrent || switching} onClick={() => pick(account)}>
+                {account.name ?? account.email ?? account.username ?? "Account"}
+                {isCurrent && " (current)"}
+                {needsSignIn(account) && " — sign in again"}
+                {account.needsPushRebind && " — notifications paused"}
+              </button>
+              <button
+                disabled={removing}
+                onClick={() => run(() => removeAccount({ userId: account.id }))}
+              >
+                Remove
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <button disabled={!canAddAccount} onClick={addAccount}>
+        Add account
+      </button>
+      <button onClick={() => run(signOutAll)}>Sign out of all accounts</button>
+      {accountLimitReached && (
+        <p>This device already remembers 5 accounts. Remove one to add another.</p>
+      )}
+      {message && <p>{message}</p>}
+    </div>
+  );
+}
+```
+
 ## When a Transition Fails
 
 Every path that establishes a session for a stored account — `switchAccount`, and the automatic restore at app launch — has to exchange that account's stored refresh token for a live access token. That exchange can fail: the token expired, the server revoked it, or the stored entry is unusable.
@@ -225,21 +335,7 @@ Every path that establishes a session for a stored account — `switchAccount`, 
 - **Both account entries survive.** The account that failed to restore stays in the map, which is what lets you render a "session expired — sign in again" affordance for it, and its `needsReauth` marker is set when the server was the one that refused.
 - If **nothing was active** when the transition was attempted — the picker state the user lands in after signing out — nothing is selected and the app is marked signed out, so the next launch does not silently activate a different account.
 
-```tsx
-import { AccountTransitionError } from "@sublay/react-js";
-
-try {
-  await switchAccount({ userId });
-} catch (err) {
-  // The switch did not happen and the account you were using is still signed
-  // in. `error` is also set on the hook.
-  if (err instanceof AccountTransitionError && err.credentialRejected) {
-    promptSignIn(userId);   // the credential is dead
-  } else {
-    showRetry();            // the request never got an answer
-  }
-}
-```
+The [account switcher](#a-complete-account-switcher) below handles each case.
 
 ### Telling a Dead Account from a Dead Network
 
@@ -289,17 +385,7 @@ code-less `SublayError` when no `projectId` is configured.
 Prompting a re-auth on every rejection is the mistake these discriminators exist to prevent: it
 tells a user on a train that their account is dead, and it does so every time they lose signal.
 
-```tsx
-try {
-  await switchAccount({ userId });
-} catch (err) {
-  if (err instanceof AccountTransitionError) {
-    if (err.accountNotFound) refreshAccountList();  // stale id — nothing happened
-    else if (err.credentialRejected) promptSignIn(userId);  // the credential is dead
-    else showRetry();                               // the request never got an answer
-  }
-}
-```
+So: on `accountNotFound`, re-render from `useAccounts()` (nothing happened); on `credentialRejected`, ask the user to sign in to that account again; otherwise offer a retry. The [account switcher](#a-complete-account-switcher) does this.
 
 <Note>
   A switch still costs exactly **one** token exchange. The refresh endpoint
@@ -328,13 +414,7 @@ See [Durable signed-out state](#durable-signed-out-state).
 
 `signedOut` is read from `useAccounts()` and is persisted alongside the account map, so it survives a relaunch. It clears the moment any account is successfully activated.
 
-```tsx
-const { accounts, activeAccount, signedOut } = useAccounts();
-
-if (!activeAccount && signedOut && accounts.length > 0) {
-  return <AccountPicker accounts={accounts} />;
-}
-```
+Show an account picker when there is no session (`useAuth().accessToken` is `null`), `signedOut` is `true` and `accounts` isn't empty; see the gate on [`useAccounts`](/v8/hooks/auth/use-accounts#rendering-the-signed-out-state). Branch on the session, not on `activeAccount`: an account can be selected with no session behind it.
 
 ## Push Notifications Per Account
 
@@ -363,9 +443,9 @@ The preference is **durable**. An account silenced on this device stays silenced
 
 Once this device has a stored push identifier, `signOut()`, `removeAccount()` and `signOutAll()` each send it with their sign-out request, and the server removes that account's push binding in the same transaction as the session teardown. Either both happen or neither does, and "neither" is reported rather than swallowed — see the warnings above. Devices with no stored identifier send none, have no unbind to protect, and sign out best-effort.
 
-The identifier is **device** state and does not imply that the signing-out account ever opted into push. On native, `usePushRegistration` records one on mount for any device that already holds OS notification permission — that is what lets an app upgrading from an older SDK release still unbind the bindings it created back then. When the account had no binding the unbind removes nothing, and the sign-out is indistinguishable from one that carried no identifier at all. A device whose notification permission was never granted stores nothing and sends nothing.
+The identifier is **device** state and does not imply that the signing-out account ever opted into push. On native, `usePushRegistration` records one on mount for any device that already holds OS notification permission — that is what lets a device whose binding was created without a stored identifier still unbind it. When the account had no binding the unbind removes nothing, and the sign-out is indistinguishable from one that carried no identifier at all. A device whose notification permission was never granted stores nothing and sends nothing.
 
-The permission check is bypassed **exactly once per device**, on the first mount that reads an identifier, and only on a device that already has at least one stored account and no identifier yet. Turning notifications off in system settings does not invalidate a push token or remove a binding — the provider still accepts the notification, the OS simply does not show it, and the server prunes a token only when it reports the app uninstalled. So a device that registered on an older SDK release and has since revoked permission would otherwise hold a binding that nothing could reach: no identifier means no unbind on sign-out, and re-enabling notifications later would deliver that account's notifications to a device nobody is signed into. The one-time read closes that. It cannot prompt (only adapters that read a value the OS already holds participate — web never does), and the SDK records that it has run, so it does not repeat on later launches. A device whose account storage was empty the first time the SDK ran is never eligible: it cannot be carrying a binding from an older release.
+The permission check is bypassed **exactly once per device**, on the first mount that reads an identifier, and only on a device that already has at least one stored account and no identifier yet. Turning notifications off in system settings does not invalidate a push token or remove a binding — the provider still accepts the notification, the OS simply does not show it, and the server prunes a token only when it reports the app uninstalled. So a device that holds a binding but no stored identifier, and has since revoked permission, would otherwise hold a binding that nothing could reach: no identifier means no unbind on sign-out, and re-enabling notifications later would deliver that account's notifications to a device nobody is signed into. The one-time read closes that. It cannot prompt (only adapters that read a value the OS already holds participate — web never does), and the SDK records that it has run, so it does not repeat on later launches. A device whose account storage was empty the first time the SDK ran is never eligible: it cannot be carrying such a binding.
 
 Do **not** call `usePushRegistration().unregister()` in a logout flow. It is a durable per-account preference, so using it as cleanup permanently silences that account's next session, and sign-out already unbinds. See [Turning push off](/v8/sdk/push-notifications/overview#turning-push-off).
 
@@ -375,19 +455,7 @@ When the OS rotates the device's push token, every binding on the old token is d
 
 Mount that hook **at your app root**, not on the settings screen that calls `register()`: rotation handling lives exactly as long as the hook is mounted, so a screen-scoped mount only covers the seconds that screen is open and a rotation anywhere else in the app is missed. See [`usePushRegistration`](/v8/hooks/push/use-push-registration). Every other push-enabled account is **marked** as needing a re-bind and repaired the next time the user switches into it, using the live session that switch establishes.
 
-The marking is deliberate rather than a shortcut. Re-binding a background account would mean spending its stored refresh token on a one-time-use exchange, in the background, for an account the user is not looking at — and an interruption in the middle of that exchange locks the account out permanently. The cost is that a push-enabled account nobody opens goes quiet after a rotation until it is next opened, which is what the marker is for:
-
-```tsx
-const { accounts } = useAccounts();
-
-accounts.map((account) => (
-  <AccountRow
-    key={account.id}
-    account={account}
-    note={account.needsPushRebind ? "Notifications paused — open to resume" : null}
-  />
-));
-```
+The marking is deliberate rather than a shortcut. Re-binding a background account would mean spending its stored refresh token on a one-time-use exchange, in the background, for an account the user is not looking at — and an interruption in the middle of that exchange locks the account out permanently. The cost is that a push-enabled account nobody opens goes quiet after a rotation until it is next opened, which is what the marker is for: show "Notifications paused — open to resume" next to an account whose `needsPushRebind` is `true`, as the [account switcher](#a-complete-account-switcher) does.
 
 `needsPushRebind` clears as soon as the account is re-bound. It is **not** `needsReauth` and the two should not read the same in your UI: `needsReauth` means the credential is dead and the user must sign in again, while `needsPushRebind` means the account works perfectly and is merely quiet. It is only ever raised for accounts that explicitly enabled push — an account that never asked for notifications has none to pause.
 
@@ -413,16 +481,22 @@ Every sign-in path is covered, but they cannot all report the same way:
 The rejecting calls throw an `Error` whose message is exported as `ACCOUNT_LIMIT_MESSAGE`, so you can recognise the case without matching on a string you do not own:
 
 ```tsx
-import { useAuth, ACCOUNT_LIMIT_MESSAGE } from "@sublay/react-js";
+import { ACCOUNT_LIMIT_MESSAGE, useAuth } from "@sublay/react-js";
 
-const { signInWithEmailAndPassword } = useAuth();
+export function useSignInWithLimit() {
+  const { signInWithEmailAndPassword } = useAuth();
 
-try {
-  await signInWithEmailAndPassword({ email, password });
-} catch (err) {
-  if (err instanceof Error && err.message === ACCOUNT_LIMIT_MESSAGE) {
-    // Offer to sign out of one of the stored accounts.
-  }
+  return async (email: string, password: string): Promise<string | null> => {
+    try {
+      await signInWithEmailAndPassword({ email, password });
+      return null;
+    } catch (err) {
+      if (err instanceof Error && err.message === ACCOUNT_LIMIT_MESSAGE) {
+        return "This device already remembers 5 accounts. Remove one to add another.";
+      }
+      return err instanceof Error ? err.message : "Sign-in failed.";
+    }
+  };
 }
 ```
 
@@ -477,12 +551,13 @@ Use `canAddAccount` to keep the user from starting a sign-in that cannot succeed
   sign-up creates a person who by definition is not in the map.
 
   ```tsx
-  import { useSublaySelector, selectAccounts, wouldExceedAccountLimit } from "@sublay/react-js";
+  import { selectAccounts, useSublaySelector, wouldExceedAccountLimit } from "@sublay/react-js";
 
-  const accounts = useSublaySelector(selectAccounts);
-
-  // A "sign back in" row in your own picker, for an account you already store:
-  const blocked = wouldExceedAccountLimit(accounts, account.id); // false — always allowed
+  // For a "sign back in" row in your own picker, for an account you already store:
+  export function useCanSignBackIn(userId: string): boolean {
+    const accounts = useSublaySelector(selectAccounts);
+    return !wouldExceedAccountLimit(accounts, userId); // true for a stored id, even at the limit
+  }
   ```
 </ResponseField>
 
@@ -490,17 +565,7 @@ Use `canAddAccount` to keep the user from starting a sign-in that cannot succeed
 
 It clears on the next successful admission and on any removal — but **not synchronously**. The clear rides the effect that records a successful admission into the account map, so it lands **one render after** the call that triggered it resolves.
 
-That makes it correct to *render* and wrong to *sample*:
-
-```tsx
-// ⛔ Reads the value from before the effect flushed — possibly a `true` left
-//    over from an earlier, unrelated refusal.
-await signInWithEmailAndPassword({ email, password });
-if (accountLimitReached) showCapError();
-
-// ✅ The next render has the settled value.
-if (accountLimitReached) return <CapError />;
-```
+That makes it correct to *render* and wrong to *sample*: reading `accountLimitReached` in the same function right after `await signInWithEmailAndPassword(...)` gets the value from before the effect ran, possibly a `true` left over from an earlier, unrelated refusal. Rendering `{accountLimitReached && <p>…</p>}` always shows the settled value.
 
 The rule is general: **never read this flag synchronously right after triggering an action — read it through the hook's normal render cycle.** It is not only the clear that settles late. The flag is *set* at three different moments depending on the entry point: synchronously at the pre-flight gate, after the network round trip at the post-authentication gate, and — on the OAuth path — after a round trip the SDK does not await, because `handleOAuthRedirect` dispatches its completion thunk without one and returns before the cap has been evaluated. So an eager read can observe a stale value from either side.
 

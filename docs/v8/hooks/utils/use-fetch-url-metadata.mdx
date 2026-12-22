@@ -14,7 +14,7 @@ icon: "plug"
 
 Returns a function that fetches the Open Graph, Twitter Card and other structured metadata of a web page. Use it to build link previews, for example when a user pastes a link into a comment or entity editor.
 
-The request is made as the signed-in user, so a user must be signed in. Results are cached on the server for 24 hours per project and URL.
+A user must be signed in: the request is made with their token. The server fetches the page (8 seconds at most) and caches a successful result for 24 hours per project and URL, so repeated previews of the same link are fast and show the cached version.
 
 ## Usage Example
 
@@ -51,58 +51,107 @@ function LinkPreview({ url }: { url: string }) {
 
 ## Parameters
 
-The hook takes no arguments. It returns a function that takes:
+Passed to the returned function, as one object.
 
 <ParamField body="url" type="string" required>
-  The page to fetch metadata for. Must be an absolute `http://` or `https://` URL. Addresses on the local machine or a private network are refused.
+  The page to fetch metadata for: an absolute URL starting with `http://` or `https://`. The SDK refuses an empty or relative value before sending anything. The server refuses a local or private-network host (`utils/invalid-query`), and won't fetch a host or redirect that leads to one (`utils/metadata-extraction-failed`).
 </ParamField>
 
 ## Returns
 
-The function returns `Promise<UrlMetadata>`: the page's metadata, always in the same shape whichever tags the page exposes (fields the page doesn't set are `null` or empty arrays). The main fields:
+The function returns `Promise<UrlMetadata>`: the page's metadata, always in the same shape whichever tags the page sets. A value the page doesn't give is `null`, or an empty array for the lists; a page with no metadata still resolves, with `null`s. The types (`UrlMetadata`, `UrlMetadataImage`, `UrlMetadataVideo`, `UrlMetadataAudio`, `UrlMetadataTwitter`, `UrlMetadataArticle`, `UrlMetadataAppLinks`) are exported by the package.
 
 <ResponseField name="title" type="string | null">
-  The page's Open Graph title.
+  `og:title`, or the page's `<title>`.
 </ResponseField>
 
 <ResponseField name="description" type="string | null">
-  The page's Open Graph description.
+  `og:description`, or the page's description meta tag.
 </ResponseField>
 
 <ResponseField name="siteName" type="string | null">
-  The site's name.
+  `og:site_name`.
 </ResponseField>
 
 <ResponseField name="url" type="string">
-  The page's canonical Open Graph URL, or the requested URL when the page sets none.
+  `og:url`, or the page's canonical link; the URL sent when the page has neither.
+</ResponseField>
+
+<ResponseField name="type" type="string | null">
+  `og:type`, such as `website` or `article`.
+</ResponseField>
+
+<ResponseField name="locale" type="string | null">
+  `og:locale`, or the `<html>` element's `lang`.
+</ResponseField>
+
+<ResponseField name="charset" type="string | null">
+  The page's character set.
 </ResponseField>
 
 <ResponseField name="favicon" type="string | null">
-  The page's favicon.
+  The page's icon link as the page wrote it, which can be relative (`/favicon.ico`): resolve it against `requestUrl`.
 </ResponseField>
 
 <ResponseField name="images" type="UrlMetadataImage[]">
-  Open Graph images, each with `url`, `width`, `height`, `type` and `alt`.
+  `og:image` entries, or images found on the page, each with `url`, `width`, `height`, `type` and `alt`.
 </ResponseField>
 
 <ResponseField name="videos" type="UrlMetadataVideo[]">
-  Open Graph videos, each with `url`, `width`, `height` and `type`.
+  `og:video` entries, each with `url`, `width`, `height` and `type`.
+</ResponseField>
+
+<ResponseField name="audio" type="UrlMetadataAudio[]">
+  The `og:audio` entry, with `url` and `type`, or empty.
 </ResponseField>
 
 <ResponseField name="twitter" type="UrlMetadataTwitter">
-  Twitter Card data: `card`, `site`, `creator`, `title`, `description`, `images` and `players`.
+  Twitter Card data: `card`, `site`, `creator`, `title`, `description`, `images` (each with `url`, `alt`, `width` and `height`) and `players` (each with `url`, `width` and `height`).
 </ResponseField>
 
-The full shape, including `audio`, `article`, `appLinks`, `book`, `music`, `profile`, `jsonLd`, `requestUrl` and `success`, is listed on [Get URL Metadata](/v8/api-reference/utils/get-metadata).
+<ResponseField name="article" type="UrlMetadataArticle">
+  `publishedTime`, `modifiedTime`, `expirationTime`, `author`, `section` and `tag`, as the page wrote them.
+</ResponseField>
+
+<ResponseField name="jsonLd" type="Record<string, unknown>[] | null">
+  The page's JSON-LD blocks, parsed.
+</ResponseField>
+
+<ResponseField name="appLinks" type="UrlMetadataAppLinks">
+  App Links: `ios` (`url`, `appStoreId`, `appName`), `android` (`url`, `package`, `appName`) and `web` (`url`, `shouldFallback`), each `null` when the page doesn't link that platform.
+</ResponseField>
+
+<ResponseField name="book" type="object | null">
+  `author`, `tag`, `isbn` and `releaseDate`, when the page sets a book author or tag.
+</ResponseField>
+
+<ResponseField name="music" type="object | null">
+  `album`, `musician`, `duration` (seconds), `releaseDate` and `creator`, when the page sets a music album or musician.
+</ResponseField>
+
+<ResponseField name="profile" type="object | null">
+  `firstName`, `lastName`, `username` and `gender`, when the page sets a profile first name or username.
+</ResponseField>
+
+<ResponseField name="requestUrl" type="string">
+  The URL that was fetched.
+</ResponseField>
+
+<ResponseField name="success" type="boolean">
+  Always `true` when the promise resolves.
+</ResponseField>
 
 ## Error Codes
 
-The function throws a `SublayError` when:
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it: an empty `url`, or one that isn't an absolute `http://` or `https://` URL. With no signed-in user, the server refuses the request as unauthenticated.
 
-- `url` is empty or not an absolute URL (checked before any request is sent).
-- No user is signed in.
-- The server refuses the URL (`utils/invalid-query`), for example a non-http(s) or private-network address.
-- The page couldn't be fetched or read, or no metadata could be extracted from it (`utils/metadata-extraction-failed`, 422).
-- The rate limit of 30 requests per 5 minutes is exceeded.
+| Code | Meaning |
+|---|---|
+| `utils/invalid-query` | The server refused `url`: not a valid `http://` or `https://` URL, or a local or private-network host |
+| `utils/metadata-extraction-failed` | The page couldn't be fetched or read: not found, an error status, a timeout, not served as text, or a host or redirect leading to a private address |
 
-See [Get URL Metadata](/v8/api-reference/utils/get-metadata) for the endpoint this hook calls.
+The limit is 30 requests per 5 minutes per IP. See [Fetch URL Metadata](/v8/api-reference/utils/get-metadata#error-responses) for the full list.
+
+## See Also
+
+- [Fetch URL Metadata](/v8/api-reference/utils/get-metadata): the endpoint

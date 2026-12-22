@@ -1,7 +1,7 @@
 ---
 title: "Sign Testing JWT"
 api: "POST /v8/:projectId/crypto/sign-testing-jwt"
-description: "Generate a signed RS256 JWT for development and testing"
+description: "Sign a short-lived RS256 user token for testing external authentication"
 ---
 
 | Request | `POST /v8/:projectId/crypto/sign-testing-jwt` |
@@ -10,20 +10,20 @@ description: "Generate a signed RS256 JWT for development and testing"
 | **Bundle** | None |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Signs a short-lived JWT (5 minutes) using your project's RSA private key. Use this during development to generate tokens for testing [external auth](/v8/sdk/authentication/external) without needing to implement JWT signing in your test environment.
+Signs a JWT with the RSA private key you send, in the shape [external authentication](/v8/sdk/authentication/external) expects, so you can try external sign-in before your own backend signs tokens. Anyone may call it, for any project, and it changes nothing: it doesn't check the key against your project's external-auth keys, create a user or start a session. Exchange the token it returns as you would one your backend signed ([Verify External User](/v8/api-reference/auth/verify-external-user)).
 
 <Warning>
-  Never use this endpoint in production. It requires your RSA private key in the request body, which must be kept secret. Use it only in local development or CI environments.
+  Use it only in development and testing. The request sends your private key to Sublay, and an app that calls it from the browser ships that key to every user. In production, sign tokens on your own server.
 </Warning>
 
 ## Body Parameters
 
 <ParamField body="privateKey" type="string" required>
-  Your RSA private key encoded as a Base64 string. This is the private key associated with the public key configured in your project's external auth settings.
+  Your RSA private key: the PEM key encoded as Base64, as the dashboard's external-auth settings give it. For the token to be accepted at sign-in, it must be the private half of the public key configured there. A missing or empty value is refused with `400 crypto/missing-params`. A value that isn't a readable RSA private key fails with `500 crypto/server-error`.
 </ParamField>
 
 <ParamField body="payload" type="object" required>
-  The JWT payload. Must include at least an `id` field (the user's ID in your system). All fields are included in the `userData` claim.
+  The user's data. Its `id`, the user's id in your system, becomes the token's `sub`; send it as a non-empty string, since sign-in refuses any other `sub`. The whole object, `id` included, becomes the token's `userData` claim, so add the [profile fields](/v8/sdk/authentication/external#userdata-fields) sign-in reads (`email`, `name`, `username`, `avatar` and the rest). A missing `payload`, or one without an `id`, is refused with `400 crypto/missing-params`.
 
   ```json
   {
@@ -34,48 +34,46 @@ Signs a short-lived JWT (5 minutes) using your project's RSA private key. Use th
   ```
 </ParamField>
 
-The project is the one in the URL path (`/v8/:projectId/...`); the token's `iss` is set from it. Don't send `projectId` in the body or the query string: either returns `400 project/wrong-location`.
-
 ## Response
 
-Returns the signed JWT as a plain text string (not JSON):
+Returns `200` with the signed JWT as plain text, not JSON:
 
 ```
 eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...
 ```
 
-The JWT is signed with `RS256`, expires in 5 minutes, and includes:
-- `sub` — the user's `id` from the payload
-- `iss` — the project ID from the URL path
-- `aud` — `"sublay.io"`
-- `userData` — the full payload object
+The token is signed with `RS256`, expires 5 minutes after it is signed, and carries these claims:
+
+- `sub`: `payload.id`
+- `iss`: the project id from the path
+- `aud`: `"sublay.io"`
+- `userData`: the whole `payload`
+- `iat` and `exp`: when it was signed and when it expires
 
 ## Error Responses
 
 <AccordionGroup>
   <Accordion title="Missing Parameters — 400">
+    Returned when `privateKey` or `payload` is missing or empty.
+
     ```json
     {
       "error": "Missing params in request body: privateKey and payload are required.",
       "code": "crypto/missing-params"
     }
     ```
-    Returned when `privateKey` or `payload` is missing.
-  </Accordion>
-  <Accordion title="Project ID in the Wrong Place — 400">
-    ```json
-    {
-      "error": "`projectId` is read from the URL path only (`/v8/:projectId/...`).",
-      "code": "project/wrong-location",
-      "param": "projectId"
-    }
-    ```
-    Returned when the request sends `projectId` in the body or the query string, or sends an `x-sublay-project-id` header.
   </Accordion>
   <Accordion title="Missing User ID — 400">
+    Returned when `payload` has no `id`, or an empty one.
+
     ```json
     { "error": "Missing user id in payload.", "code": "crypto/missing-params" }
     ```
-    Returned when the `payload` object does not include an `id` field.
   </Accordion>
 </AccordionGroup>
+
+## See Also
+
+- [`useSignTestingJwt`](/v8/hooks/crypto/use-sign-testing-jwt): the React hook
+- [External authentication](/v8/sdk/authentication/external)
+- [Verify External User](/v8/api-reference/auth/verify-external-user)

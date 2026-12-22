@@ -18,7 +18,7 @@ Every project always has the **`core`** bundle. It's installed automatically whe
 
 - **Users, authentication & identity** — email/password accounts, OAuth identities, and OAuth provider configuration. See [Authentication](/v8/authentication).
 
-Because OAuth identity lives in core, [OAuth sign-in](/v8/sdk/authentication/oauth) works on every project without installing anything extra.
+Because OAuth identity lives in core, [OAuth sign-in](/v8/sdk/authentication/oauth) works on every project without installing anything extra. These endpoints need no bundle: `/auth/*`, `/oauth/*`, the user profile endpoints (`/users/:userId`, `/users/by-foreign-id`, `/users/by-username`, `/users/check-username`, `/users/suggestions`), link metadata (`/utils/get-metadata`), [AI usage](/v8/api-reference/ai/usage) and [custom tables](/v8/custom-tables) (`/db/*`), which every project can create without installing anything.
 
 ## Available Bundles
 
@@ -26,7 +26,7 @@ On top of core, you choose which of these to install. Most are independent — i
 
 | Bundle | Feature | What it adds |
 |--------|---------|--------------|
-| `entities` | [Entities](/v8/sdk/entities/overview) | The base content unit — posts, articles, listings, anything your users create — with views, drafts, and publishing |
+| `entities` | [Entities](/v8/sdk/entities/overview) | The base content unit (articles, listings, links, anything your users create), with views, drafts, and publishing |
 | `comments` | [Comments](/v8/sdk/comments/overview) | Threaded comments on entities |
 | `reactions` | [Reactions](/v8/sdk/reactions/overview) | Reactions on entities and comments, from a fixed set of types (upvote, downvote, like, love, wow, sad, angry, funny) |
 | `files-images` | [Storage](/v8/sdk/storage/overview) | File and image uploads, including user avatars and banners |
@@ -37,10 +37,10 @@ On top of core, you choose which of these to install. Most are independent — i
 | `events` | [Events](/v8/sdk/events/overview) | Scheduled events with RSVPs, hosts and invites |
 | `chat` | [Chat](/v8/sdk/chat/overview) | Real-time 1:1 and group conversations with message reactions |
 | `collections` | [Collections](/v8/sdk/collections/overview) | User-owned bookmarking and folders for saving entities |
-| `moderation` | [Moderation](/v8/sdk/moderation/overview) | Reports, report resolution, and user suspensions |
+| `moderation` | [Moderation](/v8/sdk/moderation/overview) | Reports, report resolution, user suspensions and blocks |
 | `notifications` | [App Notifications](/v8/sdk/app-notifications/overview) | In-app notification system |
-| `push` | [Push Notifications](/v8/push-notifications) | Native OS push delivery to iOS, Android, and Web |
-| `ai-search` | [Semantic Search & AI](/v8/sdk/search/overview) | Content embeddings, semantic search, and the AI ask endpoint |
+| `push` | [Push Notifications](/v8/push-notifications) | Native OS push delivery to iOS, Android, and Web, with devices and per-user preferences |
+| `ai-search` | [Semantic Search & AI](/v8/sdk/search/overview) | Content, user and space embeddings: semantic search of content, users and spaces, and the AI ask endpoint |
 | `interest-matching` | [Interest Matching](/v8/interest-matching) | Activity-derived interest facets per user and the `POST /match/users` endpoint for matching people (requires `ai-search`) |
 | `reputation` | [Reputation](/v8/data-models/reputation), [ReputationGrant](/v8/data-models/reputation-grant) | Per-space reputation buckets with a maintained overall total on each user, plus reputation grants — reputation deliberately given by a user or minted by your app |
 
@@ -50,6 +50,32 @@ A couple of bundles build directly on another and can't be installed on their ow
 
 - **`comments` and `collections` require `entities`.** Comments attach to an entity and collections save entities, so both need the `entities` bundle installed first. The dashboard pre-checks `entities` for you when you select either, and won't install them without it. For the same reason, `entities` can't be removed while `comments` or `collections` are still installed — remove those first.
 - **`interest-matching` requires `ai-search`.** Interest matching builds on the content embeddings that `ai-search` provides, so `ai-search` must be installed first and can't be removed while `interest-matching` is present.
+
+### Endpoints Each Bundle Gates
+
+Each endpoint's page names its bundles in the table at the top. By path:
+
+| Bundle | Endpoints |
+|--------|-----------|
+| `entities` | `/entities/*` |
+| `comments` | `/comments/*`, `/users/:userId/comments` |
+| `reactions` | `/entities/:entityId/reactions*` (with `entities`), `/comments/:commentId/reactions*` (with `comments`) |
+| `files-images` | `/storage/*`, `/files/links` |
+| `follows` | `/follows/*`, `/users/:userId/follow`, `/users/:userId/followers*`, `/users/:userId/following*` |
+| `connections` | `/connections/*`, `/users/:userId/connection`, `/users/:userId/connections*` |
+| `spaces` | `/spaces/*` |
+| `workspaces` | `/workspaces/*`, `/workspace-invites/*` |
+| `events` | `/events/*` |
+| `chat` | `/chat/conversations/*`, and with `spaces`: `/spaces/:spaceId/conversation` and chat message moderation |
+| `collections` | `/collections/*` |
+| `moderation` | `/reports/*`, `/blocks`, `/users/:userId/block`, and with `spaces`: `/spaces/:spaceId/reports/:reportId` |
+| `notifications` | `/app-notifications/*` |
+| `push` | `/push-notifications/*` |
+| `ai-search` | `/search/*` (`/search/spaces` also needs `spaces`) |
+| `interest-matching` | `/match/users` |
+| `reputation` | `/reputation-grants/*` |
+
+Some endpoints need a second bundle for part of a request only: any upload (an avatar, a banner, an entity's or event's images, a chat attachment) needs `files-images`, and an event placed in a space needs `spaces`. Those requests are refused with the same error as a missing bundle (below), and each endpoint's page lists it. Asking for files with `include=files` on a project without `files-images` is not refused: the file fields come back empty (see [`include` and files](/v8/api-reference/getting-started#include-and-files)).
 
 ## Choosing Bundles when You Create a Project
 
@@ -62,7 +88,7 @@ Installed bundles are managed from the **Database** page of your project in the 
 Installing a bundle is an asynchronous operation — the dashboard shows it as **provisioning** while the tables are created, then **installed** once it's ready. This usually takes a moment.
 
 <Warning>
-  **Removing a bundle is destructive.** Uninstalling drops the bundle's tables and the data in them, and clears references to that data from other bundles. For example, removing the `spaces` bundle deletes all spaces and clears the `spaceId` on any entities, comments, or conversations that pointed at a space. Some bundles delete their files, stored blobs included: removing `entities` deletes every entity's files, removing `events` deletes every event's files, its cover included, removing `comments` deletes every comment's files, removing `chat` deletes every chat message's files and every conversation's avatar, and removing `files-images` deletes every file. Removing `spaces` deletes every space's avatar and banner files, stored blobs included; other files that carry a space keep their file and only lose that link (`spaceId`). There is no undo — back up anything you need first.
+  **Removing a bundle is destructive.** Uninstalling drops the bundle's tables and the data in them, and clears references to that data from other bundles. For example, removing the `spaces` bundle deletes all spaces and clears the `spaceId` on any entities, comments, files, conversations, chat messages and reports that pointed at a space. Removing a bundle also deletes the records other bundles keep about its data: removing `entities` deletes the reactions and reports on entities, removing `comments` those on comments, and removing `chat` the reports on chat messages. Removing `moderation` deletes every report, suspension and block, so blocked users can reach each other again and suspended users are no longer suspended. Some bundles delete their files, stored blobs included: removing `entities` deletes every entity's files, removing `events` deletes every event's files, its cover included, removing `comments` deletes every comment's files, removing `chat` deletes every chat message's files and every conversation's avatar, and removing `files-images` deletes every file. Removing `spaces` deletes every space's avatar and banner files, stored blobs included; other files that carry a space keep their file and only lose that link (`spaceId`). There is no undo — back up anything you need first.
 
   Uninstalling the `reputation` bundle is doubly lossy: it drops the reputation buckets table and the grants table — destroying all grant history — **and** zeroes the `reputation` column on every user. Reinstalling starts fresh from zero — past scores are not recomputed. See [Reputation](/v8/data-models/reputation).
 </Warning>
@@ -82,7 +108,7 @@ Feature endpoints and SDK hooks only work when their bundle is installed. If you
   "code": "database/tables-not-available",
   "missingTables": ["Files", "Images"],
   "bundleId": "files-images",
-  "dashboardUrl": "https://…/<projectId>/database"
+  "dashboardUrl": "https://dash.sublay.io/<projectId>/database"
 }
 ```
 
@@ -91,3 +117,10 @@ If you hit one of these while building, the fix is almost always to install the 
 <Note>
   This is why a feature can be fully documented and supported but still return `database/tables-not-available` on your project — the docs describe the whole platform, while your project only runs the bundles you've installed.
 </Note>
+
+## See Also
+
+- [Shared errors](/v8/api-reference/getting-started#missing-bundle): the missing-bundle error in full
+- [Semantic Search & AI](/v8/semantic-search-ai): a feature that needs a bundle and a paid plan
+- [Reputation](/v8/data-models/reputation)
+- [Custom tables](/v8/custom-tables)

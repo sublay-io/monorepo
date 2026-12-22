@@ -82,7 +82,6 @@ export function PhotoPicker() {
 }
 
 function messageFor(err: unknown): string {
-  // The upload hooks reject with the HTTP client's error: toSublayError reads the server's code from it.
   switch (toSublayError(err).code) {
     case "storage/unsupported-file-type":
     case "storage/invalid-image":
@@ -161,7 +160,7 @@ Passed to the returned `uploadImage` function, as one object.
 ## Returns
 
 <ResponseField name="uploadImage" type="(props: UploadImageProps) => Promise<File>">
-  Uploads and processes the image and resolves with the [File](/v8/data-models/file) (`201`), its `image` data included. When the server refuses the upload, it rejects with the HTTP client's error, not a `SublayError`: read it with `toSublayError(err)`, which gives the server's `code` (see [Error Codes](#error-codes)) and `status`. A suspended user's upload rejects with a `SuspendedError`. There is no timeout and no way to cancel an upload once it has started.
+  Uploads and processes the image and resolves with the [File](/v8/data-models/file) (`201`), its `image` data included. Rejects with a `SublayError` carrying the server's `code` (see [Error Codes](#error-codes)) and `status`, or with a `SuspendedError` for a suspended user. There is no timeout and no way to cancel an upload once it has started.
 </ResponseField>
 
 <ResponseField name="uploading" type="boolean">

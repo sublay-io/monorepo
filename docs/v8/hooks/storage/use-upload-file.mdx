@@ -78,7 +78,6 @@ export function AttachmentPicker() {
 }
 
 function messageFor(err: unknown): string {
-  // The upload hooks reject with the HTTP client's error: toSublayError reads the server's code from it.
   switch (toSublayError(err).code) {
     case "storage/unsupported-file-type":
       return "This kind of file can't be attached. Choose another file.";
@@ -119,7 +118,7 @@ Passed to the returned `uploadFile` function, as one object.
 ## Returns
 
 <ResponseField name="uploadFile" type="(props: UploadFileProps) => Promise<File>">
-  Uploads the file and resolves with the [File](/v8/data-models/file) (`201`), keyed `id`, the same shape [Fetch File](/v8/api-reference/storage/fetch-file) returns. The file is stored as uploaded, so `image` is `null`, even for an image; `originalPath` is its signed link. When the server refuses the upload, it rejects with the HTTP client's error, not a `SublayError`: read it with `toSublayError(err)`, which gives the server's `code` (see [Error Codes](#error-codes)) and `status`. A suspended user's upload rejects with a `SuspendedError`. There is no timeout and no way to cancel an upload once it has started.
+  Uploads the file and resolves with the [File](/v8/data-models/file) (`201`), keyed `id`, the same shape [Fetch File](/v8/api-reference/storage/fetch-file) returns. The file is stored as uploaded, so `image` is `null`, even for an image; `originalPath` is its signed link. Rejects with a `SublayError` carrying the server's `code` (see [Error Codes](#error-codes)) and `status`, or with a `SuspendedError` for a suspended user. There is no timeout and no way to cancel an upload once it has started.
 </ResponseField>
 
 <ResponseField name="uploading" type="boolean">

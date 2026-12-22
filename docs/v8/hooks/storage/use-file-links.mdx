@@ -18,10 +18,10 @@ Every file link Sublay returns stops working at its File's `linksExpireAt`: midn
 
 - **Batched:** every file on screen that needs fresh links is asked for in one request (up to 100 ids each), a moment after the first one.
 - **By id:** nothing else is read again, so lists and scroll positions stay as they are.
-- **Bounded:** each link is asked about at most twice: once when it expires, once if it fails to load. A file the viewer can no longer see gets no fresh link: the old one is returned and stops working. A failed request is retried once, five seconds later.
+- **Bounded:** each link is asked about at most twice: once when it expires, once if it fails to load. A file the viewer can no longer see gets no fresh link: the old one is returned and stops working. A failed request (a network error, a rate limit) is retried once, five seconds later; after that the link isn't asked about again until a newer read of the record brings a different link, or the account changes. `useReportFileLoadError` still gives it its one ask when the image fails to load.
 - **Checked on render:** whether the links have expired is worked out each time the component renders. A component that stays on screen without rendering keeps its links until something renders it; an image already loaded stays shown.
 
-`useReportFileLoadError` is for an image's `onError`: it asks once for a fresh link, in case the device's clock is off and the link expired earlier than it thinks. Wire it up wherever you use `useFileLinks`: it also covers a link that was refreshed in the last minutes of its UTC day, when the refresh still gives the same link.
+`useReportFileLoadError` is for an image's `onError`: it asks once for a fresh link, in case the device's clock is off and the link expired earlier than it thinks. Wire it up wherever you use `useFileLinks`.
 
 Both work signed in or out, under `SublayProvider`; signed out, only files anyone can see get fresh links. Fresh links are kept per account: switching accounts forgets them, and the next account asks again.
 

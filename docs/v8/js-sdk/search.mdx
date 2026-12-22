@@ -207,7 +207,7 @@ for await (const event of stream) {
   }
 }
 
-// Cancel early with controller.abort() — or simply `break` out of the loop.
+// Cancel early with controller.abort(). A `break` alone leaves the request open.
 ```
 
 <ParamField body="query" type="string" required>
@@ -246,7 +246,7 @@ for await (const event of stream) {
 </ParamField>
 
 <ParamField body="signal" type="AbortSignal">
-  Stops the answer, for example when the user navigates away: the `for await` loop then throws an `AbortError`. Leaving the loop with `break` also stops it, quietly.
+  Stops the answer, for example when the user navigates away: the `for await` loop then throws an `AbortError`. This is the only way to stop it. Leaving the loop with `break` ends the loop but leaves the request open: the server keeps writing the answer, and those tokens count against the user's AI limits.
 </ParamField>
 
 **Returns:** `AsyncGenerator<AskContentEvent, void, unknown>`. Each yielded event

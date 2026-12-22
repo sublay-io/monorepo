@@ -1,6 +1,6 @@
 ---
 title: "Search"
-description: "Full-text search across content, users, and spaces, plus AI-powered Q&A"
+description: "Semantic search across content, users, and spaces, plus AI-powered Q&A and interest matching"
 ---
 
 The `search` module searches entities, comments, chat messages, users and spaces by meaning, answers questions from your content, and matches users by shared interests. The `ai` module reads a user's AI usage. They need a paid plan and the `ai-search` bundle (space search also `spaces`; matching also `interest-matching`). See [Semantic Search & AI](/v8/semantic-search-ai) for what is indexed and when.
@@ -120,7 +120,7 @@ const { data: results } = await sublay.search.searchContent({
 </ParamField>
 
 <ParamField body="actingUserId" type="string" required>
-  The user this request acts as: the results are exactly what their own access token would get (their spaces, their chats, their blocks, the comment moderation details they may see), and the search counts against their AI limits. Required: without it the server refuses with `400 search/missing-user-id`.
+  The user this request acts as: the results are exactly what their own access token would get (their spaces, their chats, their blocks, the moderation details they may see), and the search counts against their AI limits. Required: without it the server refuses with `400 search/missing-user-id`.
 </ParamField>
 
 **Returns:** `Promise<{ data: ContentSearchResult[] }>`, most similar first. Each result is `{ sourceType, similarity, record }`, where `record`'s type follows `sourceType`: an [`Entity`](/v8/data-models/entity) for `"entity"`, a [`Comment`](/v8/data-models/comment) for `"comment"`, and for `"message"` a `ContentSearchChatMessage` — the stored [chat message](/v8/data-models/chat-message) with its sender as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without reactions, grants or the quoted message. Every record's author is a user summary; with `include: "files"` each record carries its own `files` and its author's `avatarFile`.

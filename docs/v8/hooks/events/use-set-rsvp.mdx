@@ -22,7 +22,7 @@ Anyone who can [see the event](/v8/data-models/event#visibility) may RSVP, excep
 
 The RSVP is refused on a cancelled event (`event/cancelled`), once the event has started (`event/rsvp-closed`), for `"maybe"` when `allowMaybe` is `false` (`event/maybe-disabled`), and for `"going"` when `rsvpCounts.going` has reached `capacity` (`event/full`). There is no waiting list. RSVPs close at a timed event's `startTime`, and at midnight starting an all-day event's first day in its `timezone`, or, for a [floating](/v8/data-models/event#event-times) event, in the `timezone` passed here (without one, when that day begins anywhere on earth).
 
-**What it updates locally:** nothing. Under [`EventProvider`](/v8/sdk/events/provider-and-hook), its `setRsvp` updates the provider's event but resolves to `undefined` on failure, with no code; use this hook when you need the reason, and pass its result to the provider's `setEvent`, or to whatever holds the event, as below. Lists such as [`useFetchManyEventsWrapper`](/v8/hooks/events/use-fetch-many-events-wrapper) keep the old counts until they reload.
+**What it updates locally:** nothing. Under [`EventProvider`](/v8/sdk/events/provider-and-hook), its `setRsvp` updates the provider's event but resolves to `undefined` on failure, with no code; use this hook when you need the reason, and merge its result into the provider's event (`setEvent((prev) => (prev ? { ...prev, ...updated } : prev))`, since the response leaves out the `space` the provider loaded), or into whatever holds the event, as below. Lists such as [`useFetchManyEventsWrapper`](/v8/hooks/events/use-fetch-many-events-wrapper) keep the old counts until they reload.
 
 ## Usage Example
 

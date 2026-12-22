@@ -24,13 +24,15 @@ A profile page reached at `/u/:username`:
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useFetchUserByUsername, useUser, SublayError, type User } from "@sublay/react-js";
+import { useFetchUserByUsername, useFileLinks, useUser, SublayError, type User } from "@sublay/react-js";
 
 export function ProfilePage({ username }: { username: string }) {
   const { user: me } = useUser();
   const fetchUserByUsername = useFetchUserByUsername();
   const [profile, setProfile] = useState<User | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "missing" | "failed">("loading");
+  // An uploaded avatar is `avatarFile` (it comes with `include: "files"`); `avatar` is only a URL set by hand.
+  const avatarFile = useFileLinks(profile?.avatarFile ?? null);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,7 +59,9 @@ export function ProfilePage({ username }: { username: string }) {
   if (status === "missing") return <p>No user called @{username}.</p>;
   if (status === "failed" || !profile) return <p>Couldn't load this profile. Try again later.</p>;
 
-  const avatarUrl = profile.avatar;
+  const avatarUrl = avatarFile
+    ? avatarFile.image?.variants.small?.publicPath ?? avatarFile.originalPath
+    : profile.avatar;
   return (
     <section>
       {avatarUrl && <img src={avatarUrl} alt="" width={64} height={64} />}

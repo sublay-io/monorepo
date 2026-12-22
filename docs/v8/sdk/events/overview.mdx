@@ -203,7 +203,7 @@ Hosts with that standing invite users with [`useAddInvite`](/v8/hooks/events/use
 
 [`useFetchEventRsvps`](/v8/hooks/events/use-fetch-event-rsvps) lists who RSVP'd. When `guestListVisible` is `false`, only the hosts (with standing in the event's space) and the admins and moderators of its space or of a space above it can read that list; anyone else who can see the event gets `event/guest-list-hidden` and has only the totals in `rsvpCounts`.
 
-None of these hooks updates an `EventProvider` or a list: pass the event they return to the provider's `setEvent`, or reload the list.
+None of these hooks updates an `EventProvider` or a list. Under a provider, merge the event they return into the held one, `setEvent((prev) => (prev ? { ...prev, ...updated } : prev))`: `setEvent` replaces the event, and these responses leave out the `space` (and, without `include: "files"`, the files) it was loaded with. After stepping down from an event the user can no longer see, `useRemoveHost` resolves to `{ id }` alone. For a list, reload it.
 
 ## Cancelling or Deleting
 

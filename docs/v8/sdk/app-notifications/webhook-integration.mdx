@@ -88,7 +88,10 @@ type NotificationCreated = {
 declare function lookUpEmail(userId: string): Promise<string | null>;
 declare function sendEmail(to: string, subject: string): Promise<void>;
 
+const MAX_AGE_MS = 5 * 60 * 1000;
+
 function isSignedBySublay(body: unknown, signature: string, timestamp: string, secret: string): boolean {
+  if (Math.abs(Date.now() - Number(timestamp)) > MAX_AGE_MS) return false;
   const expected = crypto
     .createHmac("sha256", secret)
     .update(`${timestamp}.${JSON.stringify(body)}`)
@@ -98,26 +101,31 @@ function isSignedBySublay(body: unknown, signature: string, timestamp: string, s
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-// Call with the parsed JSON body and the X-Signature and X-Timestamp headers.
-// Answer 200 for anything that passes the check, quickly: Sublay doesn't retry.
-export async function handleSublayWebhook(
-  body: NotificationCreated,
-  signature: string,
-  timestamp: string,
-): Promise<number> {
-  if (!isSignedBySublay(body, signature, timestamp, process.env.SUBLAY_WEBHOOK_SECRET!)) return 401;
-  if (body.type !== "notification.created") return 200;
-
-  const { userId, type, metadata } = body.data;
+async function emailAboutNotification(data: NotificationCreated["data"]): Promise<void> {
+  const { userId, type, metadata } = data;
   const who = metadata.initiatorName ?? metadata.initiatorUsername ?? "Someone";
 
   let subject: string | null = null;
   if (type === "new-follow") subject = `${who} started following you`;
   if (type === "connection-request") subject = `${who} wants to connect`;
-  if (!subject) return 200;
+  if (!subject) return;
 
   const email = await lookUpEmail(userId);
   if (email) await sendEmail(email, subject);
+}
+
+// Call with the parsed JSON body and the X-Signature and X-Timestamp headers,
+// and answer with the status it returns. It returns before the email is sent:
+// the notification's push waits for your answer.
+export function handleSublayWebhook(
+  body: NotificationCreated,
+  signature: string,
+  timestamp: string,
+): number {
+  if (!isSignedBySublay(body, signature, timestamp, process.env.SUBLAY_WEBHOOK_SECRET!)) return 401;
+  if (body.type !== "notification.created") return 200;
+
+  emailAboutNotification(body.data).catch((err) => console.error("Notification email failed", err));
   return 200;
 }
 ```

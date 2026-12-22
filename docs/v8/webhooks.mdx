@@ -12,9 +12,9 @@ Webhooks are set per project on the dashboard's **Settings → Webhooks** page:
 
 - **Webhook URL**: the endpoint on your server that Sublay calls with `POST`. Every event goes to this one URL; read `type` to tell them apart.
 - **Webhook Secret**: the shared secret Sublay signs each request with, and checks your answers to validation events against. Without both a URL and a secret, Sublay sends nothing.
-- **Events to Subscribe**: the events you want. Sublay calls you only for the events you tick (shown by their names, such as **Comment Created** for `comment.created` and **Comment Created (Complete)** for `comment.created.complete`). An event that belongs to a bundle can be ticked only when the project has that bundle. The list doesn't include the `workspace.*` events, and Sublay sends an event only to a project subscribed to it, so the workspace events can't be turned on from this page.
+- **Events to Subscribe**: the events you want. Sublay calls you only for the events you tick (shown by their names, such as **Comment Created** for `comment.created` and **Comment Created (Complete)** for `comment.created.complete`). An event that belongs to a bundle can be ticked only when the project has that bundle. The list doesn't include the `workspace.*` events, and there is no other way to subscribe to them, so no project receives them.
 
-The **Test Webhook** card on the same page sends a sample of the event you pick to the **Webhook URL**, signed with your webhook secret. It sends only an event the project is already subscribed to (ticked and saved). For any other event, nothing is sent.
+The **Test Webhook** card on the same page sends a sample of the event you pick to the address in the **Webhook URL** field, signed with your saved webhook secret. It sends only an event the project is already subscribed to (ticked and saved). For any other event, nothing is sent. The sample's `data` is made up: build your handler from the payloads described on this page, not from the sample.
 
 Only the events below are sent. Custom tables send none, and deleting a user, entity, comment, space or message has no event of its own. Deleting a user can still send `workspace.*` events for the workspaces it changes.
 
@@ -22,7 +22,7 @@ Only the events below are sent. Custom tables send none, and deleting a user, en
 
 ### Broadcast Events (Non-blocking)
 
-These are sent after the change is saved and the request that made it has answered. Your answer is ignored, a failed delivery is not retried, and nothing waits for you, so answer `2xx` quickly and do slow work afterwards.
+These are sent after the change is saved and the request that made it has answered. Your answer is ignored and a failed delivery is not retried. No request waits for you, but the push notification for a `notification.created` event is sent only after your endpoint has answered, so answer `2xx` quickly and do slow work afterwards.
 
 | Event | Bundle | Sent when |
 |-------|--------|-----------|

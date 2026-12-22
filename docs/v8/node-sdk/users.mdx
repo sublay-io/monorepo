@@ -81,7 +81,7 @@ const user = await sublay.users.fetchUserByForeignId({
 
 ### fetchOrCreateUserByForeignId
 
-Returns the user with your application's identifier, or creates them with the given profile when there is none: the way to give each of your users a Sublay user. An existing user comes back unchanged: the profile fields are used only to create. A created user has the `visitor` role and no email or password, so they can't sign in with Sublay's own sign-in; no webhook or notification is sent, and they don't count toward the project's records limit. The request sends everything in the body, so the profile never appears in a URL. Props type: `FetchOrCreateUserByForeignIdProps`.
+Returns the user with your application's identifier, or creates them with the given profile when there is none: the way to give each of your users a Sublay user. An existing user comes back unchanged: the profile fields are used only to create. A created user has the `visitor` role and no email or password, so they can't sign in with Sublay's own sign-in; no webhook or notification is sent, and creating isn't refused when the project is at its stored-records limit (the new user still counts toward it). The request sends everything in the body, so the profile never appears in a URL. Props type: `FetchOrCreateUserByForeignIdProps`.
 
 **Endpoint:** [`POST /users/by-foreign-id`](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)
 
@@ -98,7 +98,6 @@ A common place for it is your own sign-in: when a user signs in to your app, mak
 
 ```typescript
 import { SublayClient } from "@sublay/node";
-import axios from "axios";
 
 const sublay = await SublayClient.init({
   projectId: process.env.SUBLAY_PROJECT_ID!,
@@ -119,12 +118,12 @@ export async function ensureSublayUser(appUser: AppUser) {
       username: appUser.handle,
     });
     return user;
-  } catch (err) {
-    if (axios.isAxiosError(err) && err.response?.data?.code === "user/username-taken") {
+  } catch (error: any) {
+    if (error.response?.data?.code === "user/username-taken") {
       const { user } = await sublay.users.fetchOrCreateUserByForeignId(profile);
       return user;
     }
-    throw err;
+    throw error;
   }
 }
 ```
@@ -310,7 +309,7 @@ await sublay.users.updateUser({
 
 **Returns:** `Promise<AuthUser>` — the updated user as they see themselves (see [AuthUser](/v8/data-models/user#authuser)).
 
-**Errors:** `400 user/invalid-body` for a field that breaks its rules or nothing to change; `400 user/webhook-validation-failed` when your validation webhook refuses it; `403 user/forbidden` when `actingUserId` is not `userId`; `404 user/not-found`; `409 user/username-taken`; `422 user/invalid-image` and `400 user/unsupported-file-type` for an image that cannot be used; `429 project/quota-reached` when file storage is full.
+**Errors:** `400 user/invalid-body` for a field that breaks its rules or nothing to change; `400 user/webhook-validation-failed` when your validation webhook refuses it; `403 user/forbidden` when `actingUserId` is not `userId`; `404 user/user-not-found` when the user doesn't exist (`user/not-found` if they are deleted while the update runs); `409 user/username-taken`; `422 user/invalid-image` and `400 user/unsupported-file-type` for an image that cannot be used; `429 project/quota-reached` when file storage is full.
 
 ---
 
@@ -323,7 +322,7 @@ Permanently deletes a user, as your app: the same deletion as a user deleting th
 - **Passed on:** spaces they own go to the top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin; with nobody to take it, the spaces are left with no owner (see [Owner](/v8/data-models/space#owner)). Workspaces they own go to the nearest owner above or the most senior member, and one with no other members is deleted. An active event whose only host they were is cancelled.
 - Open reports on their content are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history.
 
-Nobody is notified and no `user.*` webhook is sent. An access token already issued to the user stays valid until it expires. [Delete User](/v8/api-reference/users/delete-user#what-is-deleted) has the full lists.
+Nobody is notified and no `user.*` webhook is sent. An access token already issued to the user still verifies until it expires, up to 30 minutes, but writes made with it are refused, most with a `404`. [Delete User](/v8/api-reference/users/delete-user#what-is-deleted) has the full lists.
 
 <Warning>
   This is a hard, irreversible delete — the user and their related data cannot be recovered.

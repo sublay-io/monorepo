@@ -20,7 +20,14 @@ What it does to what the user wrote:
 | **Chat messages** | Deleted as the author's own delete would: content, GIF, mentions and metadata cleared, files removed, and the sender set to `null`. Each stays in its conversation as a [deleted placeholder](/v8/data-models/chat-message#deleted-and-removed-messages). |
 | **AI search** | The [AI search](/v8/semantic-search-ai) entries of their entities, comments, chat messages and profile are removed. |
 
-It also removes their profile, files, sessions, reactions, follows, connections, blocks, collections, the notifications addressed to them, their own report filings, their memberships in spaces, chat conversations and workspaces, and their event RSVPs and invitations. Mentions of the user in other users' entities, comments and chat messages keep their text; only the link to the user is cleared. Spaces and workspaces they owned pass to someone else, and an event they alone hosted is cancelled. [Delete User](/v8/api-reference/users/delete-user) lists everything.
+It also removes their profile, the files attached to their profile and to what they wrote, sessions, reactions, follows, connections, blocks, collections, the notifications addressed to them, their own report filings, their memberships in spaces, chat conversations and workspaces, and their event RSVPs and invitations. Mentions of the user in other users' entities, comments and chat messages keep their text; only the link to the user is cleared. Spaces and workspaces they owned pass to someone else (a space with nobody to take it is left with no owner; a workspace with no other member is deleted), and an event they alone hosted is cancelled. [Delete User](/v8/api-reference/users/delete-user) lists everything.
+
+Some things the user wrote or uploaded stay, without the link to them:
+
+- **Spaces, events and group conversations they created** keep their name, description and other text; only the owner or creator is cleared.
+- **Reputation grants they sent** keep their amount, but lose their note and metadata.
+- **Files they uploaded that aren't attached to their profile or their content**, such as a space's avatar or a file uploaded through storage, stay, with no uploader.
+- **Rows in your [custom tables](/v8/custom-tables)** aren't touched, rows they own included: those keep the deleted user's id in `userId`. Delete them yourself with a service key.
 
 The deletion runs in the request: when it answers, the data is gone, apart from the stored file contents, which are removed a moment later.
 

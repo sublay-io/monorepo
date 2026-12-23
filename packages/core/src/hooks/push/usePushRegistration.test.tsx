@@ -586,6 +586,41 @@ describe("usePushRegistration", () => {
 
       expect(store.getState().sublay.accounts.deviceIdentifier).toEqual(DEVICE);
     });
+
+    it("unregister that learns a NEW identifier marks the other accounts that are on", async () => {
+      // An account turned on with the toggle before this device had a token
+      // has no binding to the token learned here; without a mark it would show
+      // on, unmarked and unbound until it happened to be opened.
+      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({}));
+      const axiosPublic = mockAxiosPublic();
+      const adapter = makeAdapter();
+      const { result, store } = renderHookWithStore(
+        () => usePushRegistration(adapter),
+        { projectId: "test-project" },
+      );
+      seedAccounts(store, null);
+
+      await act(async () => {
+        await result.current.unregister();
+      });
+
+      const accounts = store.getState().sublay.accounts.accounts;
+      expect(accounts["user-2"].needsPushRebind).toBe(true);
+      expect(accounts["user-3"].needsPushRebind).toBeUndefined();
+      expect(accounts["user-4"].needsPushRebind).toBeUndefined();
+      // The account that just turned off is not re-bound or marked.
+      expect(accounts["test-user-id"].needsPushRebind).toBeUndefined();
+      expect(
+        axiosPublic
+          .calls("post")
+          .filter((c) => c.url.endsWith("/push-notifications/devices")),
+      ).toHaveLength(0);
+      expect(
+        axiosPublic
+          .calls("post")
+          .filter((c) => c.url.includes("request-new-access-token")),
+      ).toHaveLength(0);
+    });
   });
 
   describe("device-token change detection", () => {

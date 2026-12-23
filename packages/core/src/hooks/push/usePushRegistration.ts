@@ -203,6 +203,8 @@ function usePushRegistration(
       // The adapter's value wins over whatever was stored: it is the identifier
       // this call is about to deregister, so it is the one the server has rows
       // for.
+      const previousIdentifier =
+        getState().sublay.accounts.deviceIdentifier ?? null;
       dispatch(setDeviceIdentifier(identifier));
 
       // Flag first, and deliberately so. "Off" is the safe direction to write
@@ -219,6 +221,15 @@ function usePushRegistration(
       // per-account toggle, or rotation detection for every other still-bound
       // account on this device.
       await persistAccountState();
+
+      // A NEW identifier learned here has the same consequence as one learned
+      // by `register()`: every other account that is on — including one turned
+      // on with the toggle before this device had a token — has no binding to
+      // it. Mark them, to be bound on their next activation. The active account
+      // was just turned off, so nothing is bound for it.
+      if (!pushIdentifiersEqual(previousIdentifier, identifier)) {
+        await markPushBindingsForRebind({ dispatch, getState, projectId });
+      }
     } catch (error) {
       handleError(error, "Failed to unregister from push notifications");
       throw toSublayError(error);
@@ -229,6 +240,7 @@ function usePushRegistration(
     adapter,
     deregisterPushDevice,
     dispatch,
+    getState,
     persistAccountState,
   ]);
 

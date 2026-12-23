@@ -39,10 +39,10 @@ export interface AccountEntry {
    * account on their behalf. The account is turned on by `register()` while it
    * is the active account, or by `useAccountPushToggle`.
    *
-   * Absent and `false` differ in one place only: the activation-time reconcile
-   * leaves an absent account completely alone, while a `false` account has
-   * any leftover binding removed. (An install bound by a release that stored
-   * no flag can hold a binding for an absent account; it is left in place.)
+   * Absent is treated like `false` everywhere: when the account is active,
+   * the activation-time reconcile removes any leftover binding (one left by a
+   * sign-out that could not reach the server, or by an older release that
+   * stored no flag) and then records an explicit `false`.
    *
    * Read the flag through `isAccountPushEnabled`, never as a bare truthiness
    * test.

@@ -76,6 +76,7 @@ import type { AppDispatch } from "../../store/types";
 import {
   accountNeedsPushRebind,
   isAccountPushEnabled,
+  setAccountPushEnabled,
   setAccountNeedsPushRebind,
   selectAccountMapSnapshot,
   type AccountEntry,
@@ -233,12 +234,19 @@ async function persistAccounts(ctx: PushReconcileContext): Promise<void> {
  *
  * Path (a) and path (b) in the header. Unknown accounts are a no-op.
  *
- * **An account that has never expressed a preference is left completely
- * alone** — not bound, not unbound. Absent is "never asked", and the activation
+ * **An account that never chose is treated as off: never bound, and UNBOUND
+ * if it is the active account.** Absent is not consent, and the activation
  * path is reached on every sign-in, so reading absent as consent here is what
  * bound a fresh account on a shared device to an identifier the previous user
- * left behind. It is also the rule `markPushBindingsForRebind` applies, so the
- * two cannot disagree about which accounts are in play.
+ * left behind. Unbinding is the other half: the switch shows such an account
+ * as off, but a binding can outlive the stored choice — a sign-out that could
+ * not reach the server tears down locally and leaves the binding live, and the
+ * account signs back in with no flag. Without the unbind the device would keep
+ * receiving that account's pushes under a switch that says off, with nothing
+ * left to fix it. Only the ACTIVE account is unbound this way, so the live
+ * session pays for it and no stored credential is spent; once the unbind went
+ * out the choice is recorded as an explicit `false`, so it is one request per
+ * account and device rather than one per launch.
  *
  * The marker is cleared only after `applyAccountPushBinding` RESOLVES WITH A
  * REQUEST HAVING GONE OUT: a throw leaves it standing, so the next activation
@@ -255,13 +263,33 @@ export async function reconcileAccountPushBinding(
     ctx.getState().sublay.accounts.accounts[userId];
   if (!entry) return;
 
-  if (entry.pushEnabled === undefined) return;
+  const neverChose = entry.pushEnabled === undefined;
+  // Never mint for a never-chose account: unbinding it is housekeeping, and
+  // only the active account's live session may pay for that.
+  if (neverChose && userId !== ctx.getState().sublay.accounts.activeAccountId) {
+    return;
+  }
 
   const bindingApplied = await applyAccountPushBinding(
     ctx,
     userId,
     isAccountPushEnabled(entry)
   );
+
+  // The unbind went out, so "never chose" is now known to be "off" on the
+  // server too. Record it — unless the account chose meanwhile. A sign-up
+  // followed straight away by "turn on notifications" can run `register()`
+  // while this unbind is in flight; if its bind reached the server first, the
+  // unbind just removed it, so bind again.
+  if (bindingApplied && neverChose) {
+    const latest = ctx.getState().sublay.accounts.accounts[userId];
+    if (latest && latest.pushEnabled === undefined) {
+      ctx.dispatch(setAccountPushEnabled({ userId, enabled: false }));
+      await persistAccounts(ctx);
+    } else if (latest && isAccountPushEnabled(latest)) {
+      await applyAccountPushBinding(ctx, userId, true);
+    }
+  }
 
   // NOTHING WENT OUT → NOTHING WAS REPAIRED. With no device identifier stored
   // `applyAccountPushBinding` resolves without a request, and clearing the

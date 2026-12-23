@@ -34,7 +34,8 @@
 //       is the ONE path that still mints for a non-active account, and it is
 //       allowed to: the user asked for it, it is foregrounded, it is one
 //       account, and it reports its own failure so a retry is available.
-//   (c) AFTER A SUCCESSFUL `register()`, OR A DEVICE-TOKEN CHANGE →
+//   (c) A SUCCESSFUL `register()` THAT GAVE THE DEVICE A NEW IDENTIFIER, OR A
+//       DEVICE-TOKEN CHANGE →
 //       `markPushBindingsForRebind`. MARKS the background accounts and binds
 //       only the active one. No exchange happens for anybody else; each marked
 //       account is repaired by (a) when the user next switches into it.
@@ -286,9 +287,9 @@ export async function reconcileAccountPushBinding(
  * Path (c): records that every opted-in BACKGROUND account needs re-binding,
  * and re-binds the active one on the spot.
  *
- * ⚠ Only two callers may ever reach this — a successful `register()` and a
- * device-token change. They are the only two moments the device identifier can
- * be new.
+ * ⚠ Only two callers may ever reach this — a successful `register()` that
+ * gave the device a new identifier, and a device-token change. They are the
+ * only two moments the device identifier can be new.
  *
  * **Nothing here exchanges a credential.** That is the whole difference from
  * the bulk loop this replaces: a background account is marked, not spent. The

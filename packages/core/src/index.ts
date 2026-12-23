@@ -179,8 +179,8 @@ export {
   MAX_ACCOUNTS,
   // `isAccountPushEnabled` is what a per-account push switch renders as
   // `checked`, and the same rule the SDK uses to decide whether to create a
-  // binding: `true` only for an account that explicitly turned push on, so a
-  // switch never shows "on" for an account with nothing bound.
+  // binding: `true` only for an account that explicitly turned push on, so the
+  // SDK binds only accounts whose switch shows on.
   isAccountPushEnabled,
   accountNeedsReauth,
   accountNeedsPushRebind,

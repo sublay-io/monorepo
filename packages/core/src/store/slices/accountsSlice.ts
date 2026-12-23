@@ -40,8 +40,9 @@ export interface AccountEntry {
    * is the active account, or by `useAccountPushToggle`.
    *
    * Absent and `false` differ in one place only: the activation-time reconcile
-   * leaves an absent account completely alone (there is nothing to undo),
-   * while a `false` account has any leftover binding removed.
+   * leaves an absent account completely alone, while a `false` account has
+   * any leftover binding removed. (An install bound by a release that stored
+   * no flag can hold a binding for an absent account; it is left in place.)
    *
    * Read the flag through `isAccountPushEnabled`, never as a bare truthiness
    * test.
@@ -100,7 +101,9 @@ export interface AccountEntry {
  *
  * One rule for both questions: what a per-account switch shows, and whether
  * the SDK may create a binding. An account that never chose reads `false` on
- * both, so the switch never shows "on" for an account with nothing bound.
+ * both, and the SDK binds only accounts whose switch shows on. (A switch can
+ * still show on with nothing bound yet: before the device has a token, or
+ * while the account is marked `needsPushRebind`.)
  *
  * Why never-chose is not "on": an absent preference is not consent. Treating
  * it as consent is what let a plain sign-in bind a brand-new account to a
@@ -342,8 +345,8 @@ const accountsSlice = createSlice({
       // every launch and every transition, since the server rotates it on each
       // exchange. A wholesale assignment therefore erased `pushEnabled` on a
       // cadence: switch into an account you had deliberately silenced, its entry
-      // is rebuilt without the flag, absent-reads-as-enabled, and it is
-      // re-registered. Client-owned fields have to be preserved by
+      // is rebuilt without the flag, and an account the user had turned on
+      // silently reads as off again. Client-owned fields have to be preserved by
       // construction, not by hoping the rebuilder repopulates them.
       state.accounts[userId] = existing
         ? mergeAccountEntry(existing, entry)

@@ -351,13 +351,12 @@ describe("node-sdk entities — response mapping", () => {
     ).resolves.toEqual(entity);
   });
 
-  it("incrementEntityViews returns response.data", async () => {
+  it("incrementEntityViews resolves with nothing (the server answers 204)", async () => {
     const { client, projectInstance } = makeClient();
-    const entity = { id: "e1", views: 4 };
-    projectInstance.post.mockResolvedValueOnce({ data: entity });
+    projectInstance.post.mockResolvedValueOnce({ data: "" });
     await expect(
       incrementEntityViews(client, { entityId: "e1" }),
-    ).resolves.toEqual(entity);
+    ).resolves.toBeUndefined();
   });
 
   it("deleteEntity resolves with response.data (void)", async () => {

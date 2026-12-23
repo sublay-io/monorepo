@@ -1,7 +1,6 @@
 import {
   addReaction as addEntityReaction,
   removeReaction as removeEntityReaction,
-  incrementEntityViews,
   createEntity,
   fetchReactions as fetchEntityReactions,
 } from "../src/modules/entities";
@@ -143,7 +142,6 @@ describe("node-sdk include=files — query on reads (comma string)", () => {
 describe("node-sdk include=files — body on writes", () => {
   const cases: Array<[string, (c: any) => Promise<unknown>, "post" | "patch", string]> = [
     ["entity create", (c) => createEntity(c, { ...A, title: "t", include: ["files"] }), "post", "/entities"],
-    ["increment views", (c) => incrementEntityViews(c, { entityId: "e1", include: ["files"] }), "post", "/entities/e1/increment-views"],
     ["entity reaction", (c) => addEntityReaction(c, { ...A, entityId: "e1", reactionType: "like", include: ["files"] }), "post", "/entities/e1/reactions"],
     ["comment create", (c) => createComment(c, { ...A, entityId: "e1", content: "hi", include: ["files"] }), "post", "/comments"],
     ["comment update", (c) => updateComment(c, { ...A, commentId: "c1", content: "hi", include: ["files"] }), "patch", "/comments/c1"],

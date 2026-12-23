@@ -20,6 +20,8 @@ import { setTokens } from "../../store/slices/authSlice";
 import {
   setAccountMap,
   setAccountPushEnabled,
+  setAccountNeedsPushRebind,
+  isAccountPushEnabled,
   setAccountsReady,
   registerAccountManager,
   type AccountEntry,
@@ -409,14 +411,10 @@ describe("usePushRegistration", () => {
       ).toHaveLength(0);
     });
 
-    it("records an explicit preference for EVERY account that never expressed one", async () => {
-      // `register()` has always documented that it turns push on for every
-      // stored account, and it wrote the flag for the active one only. That gap
-      // is what would strand an upgrading install: binding requires an EXPLICIT
-      // opt-in, every entry written before the flag existed is absent, and
-      // nothing else ever writes it except a deliberate per-account toggle — so
-      // those accounts would be neither marked nor bound, and opening them
-      // would not help either.
+    it("turns push on for the ACTIVE account only — every other account keeps its own choice", async () => {
+      // The permission prompt was answered by whoever is signed in, and that is
+      // no answer on behalf of the other stored accounts. An account that never
+      // chose stays off (and unbound) until it is turned on for itself.
       fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({}));
       const axiosPublic = mockAxiosPublic();
       axiosPublic.mockResponse("post", {});
@@ -433,17 +431,16 @@ describe("usePushRegistration", () => {
       });
 
       const accounts = store.getState().sublay.accounts.accounts;
-      // Never asked -> now explicitly on, so it has a route to push.
-      expect(accounts["user-4"].pushEnabled).toBe(true);
       expect(accounts["test-user-id"].pushEnabled).toBe(true);
+      // Never chose: still never chose, so still off.
+      expect(accounts["user-4"].pushEnabled).toBeUndefined();
+      expect(isAccountPushEnabled(accounts["user-4"])).toBe(false);
+      // Answered accounts keep their answers.
       expect(accounts["user-2"].pushEnabled).toBe(true);
-      // ...and an account the user DELIBERATELY SILENCED stays silenced. This
-      // call speaks for accounts that were never asked, not over accounts that
-      // answered.
       expect(accounts["user-3"].pushEnabled).toBe(false);
     });
 
-    it("marks the other accounts rather than exchanging their credentials", async () => {
+    it("on a NEW identifier, marks the other accounts that are on rather than exchanging their credentials", async () => {
       fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({}));
       const axiosPublic = mockAxiosPublic();
       axiosPublic.mockResponse("post", {});
@@ -475,72 +472,20 @@ describe("usePushRegistration", () => {
       }
 
       const accounts = store.getState().sublay.accounts.accounts;
+      // On, and its binding points at a token this device no longer holds.
       expect(accounts["user-2"].needsPushRebind).toBe(true);
-      // Just enabled by this very call, so it is marked too — it has an
-      // explicit preference now and no binding yet.
-      expect(accounts["user-4"].needsPushRebind).toBe(true);
+      // Never chose: off, so there is nothing to repair.
+      expect(accounts["user-4"].needsPushRebind).toBeUndefined();
       // Silenced: nothing to repair.
       expect(accounts["user-3"].needsPushRebind).toBeUndefined();
-      // Active: re-bound on the spot instead.
+      // Active: bound on the spot instead.
       expect(accounts["test-user-id"].needsPushRebind).toBeUndefined();
     });
 
-    it("re-registering the same device token marks ONLY the accounts it just enabled", async () => {
-      // THIS TEST USED TO ASSERT THE OPPOSITE, and pinned a bug in place. The
-      // reasoning it gave — "nothing about the other accounts\' bindings went
-      // stale" — is true of an account that was ALREADY bound and false of one
-      // that never had a binding at all. `register()` flips every
-      // never-asked account to enabled, and the marking was gated on the device
-      // token having changed, so on an unchanged token those accounts came out
-      // reported enabled by the public predicate, with no server binding and no
-      // mark: silent, and shown in the switcher as fine.
-      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({}));
-      const axiosPublic = mockAxiosPublic();
-      axiosPublic.mockResponse("post", {});
-
-      const adapter = makeAdapter();
-      const { result, store } = renderHookWithStore(
-        () => usePushRegistration(adapter),
-        { projectId: "test-project" },
-      );
-      // Already registered with the identifier this adapter is about to yield —
-      // a settings screen calling register() again, or a second tap on "Enable
-      // notifications".
-      seedAccounts(store, { platform: "ios", token: "device-token-1" });
-
-      await act(async () => {
-        await result.current.register();
-      });
-
-      const accounts = store.getState().sublay.accounts.accounts;
-      // NEVER ASKED until this very call flipped it on. It now reports as
-      // push-enabled and has no binding — only the active account was
-      // registered — so it is marked, and the activation-time reconcile is what
-      // will actually bind it.
-      expect(accounts["user-4"].pushEnabled).toBe(true);
-      expect(accounts["user-4"].needsPushRebind).toBe(true);
-      // ALREADY explicitly enabled and already bound to this same identifier:
-      // nothing went stale, so it must NOT be told its notifications are
-      // paused. Marking it would surface "open to resume" on an account that is
-      // working, clearing only when it is individually opened.
-      expect(accounts["user-2"].needsPushRebind).toBeUndefined();
-      // Silenced: nothing to repair.
-      expect(accounts["user-3"].needsPushRebind).toBeUndefined();
-      // Active: re-bound on the spot instead.
-      expect(accounts["test-user-id"].needsPushRebind).toBeUndefined();
-
-      // Still exchanges nothing, on the requests rather than on a call count.
-      expect(
-        axiosPublic
-          .calls("post")
-          .filter((c) => c.url.includes("request-new-access-token")),
-      ).toHaveLength(0);
-    });
-
-    it("marks nothing at all on a repeat register() once every account has answered", async () => {
-      // The case the unchanged-token gate was written for, kept intact: a
-      // second tap on "Enable notifications" when there is nothing new to
-      // enable must leave every account alone.
+    it("marks nothing on a repeat register() with the same device token", async () => {
+      // A second tap on "Enable notifications": every existing binding is as
+      // valid as it was, and the never-chose account is still off — so nothing
+      // is told its notifications are paused.
       fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({}));
       const axiosPublic = mockAxiosPublic();
       axiosPublic.mockResponse("post", {});
@@ -551,12 +496,6 @@ describe("usePushRegistration", () => {
         { projectId: "test-project" },
       );
       seedAccounts(store, { platform: "ios", token: "device-token-1" });
-      // Every account has now expressed a preference, so this call flips none.
-      act(() => {
-        store.dispatch(
-          setAccountPushEnabled({ userId: "user-4", enabled: true }),
-        );
-      });
 
       await act(async () => {
         await result.current.register();
@@ -566,7 +505,42 @@ describe("usePushRegistration", () => {
       expect(accounts["user-2"].needsPushRebind).toBeUndefined();
       expect(accounts["user-3"].needsPushRebind).toBeUndefined();
       expect(accounts["user-4"].needsPushRebind).toBeUndefined();
+      expect(accounts["user-4"].pushEnabled).toBeUndefined();
       expect(accounts["test-user-id"].needsPushRebind).toBeUndefined();
+      expect(
+        axiosPublic
+          .calls("post")
+          .filter((c) => c.url.includes("request-new-access-token")),
+      ).toHaveLength(0);
+    });
+
+    it("clears the active account's own re-bind marker, since it was just bound", async () => {
+      // A repeat register() on an unchanged token binds the active account
+      // directly; a marker left from an earlier failed re-bind would otherwise
+      // keep reporting "notifications paused" on the account the user is in.
+      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({}));
+      const axiosPublic = mockAxiosPublic();
+      axiosPublic.mockResponse("post", {});
+
+      const adapter = makeAdapter();
+      const { result, store } = renderHookWithStore(
+        () => usePushRegistration(adapter),
+        { projectId: "test-project" },
+      );
+      seedAccounts(store, { platform: "ios", token: "device-token-1" });
+      act(() => {
+        store.dispatch(
+          setAccountNeedsPushRebind({ userId: "test-user-id", needsRebind: true }),
+        );
+      });
+
+      await act(async () => {
+        await result.current.register();
+      });
+
+      expect(
+        store.getState().sublay.accounts.accounts["test-user-id"].needsPushRebind,
+      ).toBeUndefined();
     });
 
     it("unregister durably silences the account and keeps the device identifier", async () => {
@@ -611,6 +585,41 @@ describe("usePushRegistration", () => {
       });
 
       expect(store.getState().sublay.accounts.deviceIdentifier).toEqual(DEVICE);
+    });
+
+    it("unregister that learns a NEW identifier marks the other accounts that are on", async () => {
+      // An account turned on with the toggle before this device had a token
+      // has no binding to the token learned here; without a mark it would show
+      // on, unmarked and unbound until it happened to be opened.
+      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({}));
+      const axiosPublic = mockAxiosPublic();
+      const adapter = makeAdapter();
+      const { result, store } = renderHookWithStore(
+        () => usePushRegistration(adapter),
+        { projectId: "test-project" },
+      );
+      seedAccounts(store, null);
+
+      await act(async () => {
+        await result.current.unregister();
+      });
+
+      const accounts = store.getState().sublay.accounts.accounts;
+      expect(accounts["user-2"].needsPushRebind).toBe(true);
+      expect(accounts["user-3"].needsPushRebind).toBeUndefined();
+      expect(accounts["user-4"].needsPushRebind).toBeUndefined();
+      // The account that just turned off is not re-bound or marked.
+      expect(accounts["test-user-id"].needsPushRebind).toBeUndefined();
+      expect(
+        axiosPublic
+          .calls("post")
+          .filter((c) => c.url.endsWith("/push-notifications/devices")),
+      ).toHaveLength(0);
+      expect(
+        axiosPublic
+          .calls("post")
+          .filter((c) => c.url.includes("request-new-access-token")),
+      ).toHaveLength(0);
     });
   });
 

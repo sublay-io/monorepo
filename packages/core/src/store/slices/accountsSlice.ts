@@ -30,24 +30,22 @@ export interface AccountEntry {
    * and `useAccountSync` Phase B writes a fresh entry whenever it changes.
    * That is why `upsertAccount` merges rather than replaces.
    *
-   * **Three states, not two.** `true` and `false` are explicit user choices;
-   * ABSENT means "never expressed a preference", which every entry written
-   * before this field existed carries.
+   * **Off unless this account turned it on.** Only `true` means on. `false`
+   * is an explicit "off"; ABSENT means the account never chose, and it is
+   * off too — nothing is bound for it, and the switch shows off. An absent
+   * preference is not consent: the device's notification permission and its
+   * token may have been granted by someone else (a previous user of a shared
+   * device, or another account on this one), so the SDK never binds an
+   * account on their behalf. The account is turned on by `register()` while it
+   * is the active account, or by `useAccountPushToggle`.
    *
-   * Which way absent reads depends on the question being asked, and the two
-   * questions have separate predicates on purpose:
+   * Absent is treated like `false` everywhere: when the account is active,
+   * the activation-time reconcile removes any leftover binding (one left by a
+   * sign-out that could not reach the server, or by an older release that
+   * stored no flag).
    *
-   *   - *"What does this account's push state look like?"* —
-   *     `isAccountPushEnabled`. Absent reads as ENABLED. It is the value a
-   *     per-account toggle renders as `checked`, and reading an upgrading
-   *     install's accounts as off would flip every one of those switches.
-   *   - *"May we create a push binding for this account?"* —
-   *     `accountOptedIntoPush`. Absent reads as NO, because a binding routes
-   *     message content to a device and nobody asked for it. This is the one
-   *     that decides whether anything is bound, and it is deliberately NOT
-   *     exported from the package.
-   *
-   * Never test the field directly; the absent case is what gets it wrong.
+   * Read the flag through `isAccountPushEnabled`, never as a bare truthiness
+   * test.
    */
   pushEnabled?: boolean;
   /**
@@ -99,41 +97,23 @@ export interface AccountEntry {
 }
 
 /**
- * `true` unless the account was explicitly silenced on this device.
+ * `true` only when this account has EXPLICITLY turned push on for this device.
  *
- * **Reported state, not a binding decision.** This is what a per-account push
- * switch renders as its `checked` value, and it answers the absent case with
- * `true` so an account that predates the preference does not display as off.
- * Deciding whether to actually CREATE a binding is a different and stricter
- * question — see `accountOptedIntoPush`.
+ * One rule for both questions: what a per-account switch shows, and whether
+ * the SDK may create a binding. An account that never chose reads `false` on
+ * both, and the SDK binds only accounts whose switch shows on. (A switch can
+ * still show on with nothing bound yet: before the device has a token, or
+ * while the account is marked `needsPushRebind`.)
  *
- * Read the flag through this, never as `entry.pushEnabled` — absent and `true`
- * report the same thing and a bare truthiness test gets the absent case wrong.
+ * Why never-chose is not "on": an absent preference is not consent. Treating
+ * it as consent is what let a plain sign-in bind a brand-new account to a
+ * device whose identifier happened to survive the previous user's sign-out —
+ * nobody granted anything and the app never called `register()`. Showing it
+ * as on while refusing to bind it was the other half of the same mistake: the
+ * switch said "on" for an account that received nothing, and nothing would
+ * ever bind it.
  */
 export function isAccountPushEnabled(entry: AccountEntry): boolean {
-  return entry.pushEnabled !== false;
-}
-
-/**
- * `true` only when this account has EXPLICITLY asked for push on this device.
- *
- * Internal, and deliberately not exported from the package: it is the rule for
- * *acting*, and publishing it alongside `isAccountPushEnabled` would invite
- * call sites to pick whichever one they read first.
- *
- * The difference is the absent case, and it is the whole point. An absent
- * preference is not consent. Treating it as consent is what let a plain
- * sign-in bind a brand-new account to a device whose identifier happened to
- * survive the previous user's sign-out — nobody granted anything, the app
- * never called `register()`, and the binding survived a restart. It is also
- * what would mark an upgrading install's accounts as needing a re-bind that
- * the activation path, which applies this same rule, would then never clear.
- *
- * **Both sides use this one.** Marking and binding have to agree, or a mark is
- * either raised for something that will never be repaired or dropped for
- * something that needed repairing.
- */
-export function accountOptedIntoPush(entry: AccountEntry): boolean {
   return entry.pushEnabled === true;
 }
 
@@ -365,8 +345,8 @@ const accountsSlice = createSlice({
       // every launch and every transition, since the server rotates it on each
       // exchange. A wholesale assignment therefore erased `pushEnabled` on a
       // cadence: switch into an account you had deliberately silenced, its entry
-      // is rebuilt without the flag, absent-reads-as-enabled, and it is
-      // re-registered. Client-owned fields have to be preserved by
+      // is rebuilt without the flag, and an account the user had turned on
+      // silently reads as off again. Client-owned fields have to be preserved by
       // construction, not by hoping the rebuilder repopulates them.
       state.accounts[userId] = existing
         ? mergeAccountEntry(existing, entry)

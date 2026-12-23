@@ -1390,14 +1390,16 @@ describe("useAccountSync — lazy push re-binding", () => {
     });
   });
 
-  it("does not bind an account that has never expressed a push preference", async () => {
+  it("does not bind an account that has never expressed a push preference — it unbinds it", async () => {
     // S11: the device identifier deliberately survives a sign-out-all — it is
     // device state, not account state — and activation-time reconciliation runs
     // on every activation, a plain sign-in included. Reading an absent
     // preference as consent meant that on a shared device, the next person to
     // sign in was push-bound to the identifier the previous user left behind,
-    // having granted nothing, with the app never calling `register()`, and it
-    // survived a restart.
+    // having granted nothing, with the app never calling `register()`.
+    //
+    // Never-chose is OFF, so the reconcile removes any binding a sign-out that
+    // never reached the server left behind, with the live session.
     const storage = makeFakeStorage({
       activeAccountId: null,
       accounts: {},
@@ -1408,6 +1410,7 @@ describe("useAccountSync — lazy push re-binding", () => {
       () => useAccountSync(storage, "test-project"),
       { accessToken: "access-9" },
     );
+    axiosPublic.mockResponse("post", {});
 
     await waitFor(() =>
       expect(store.getState().sublay.accounts.isReady).toBe(true),
@@ -1421,17 +1424,21 @@ describe("useAccountSync — lazy push re-binding", () => {
     await waitFor(() =>
       expect(store.getState().sublay.accounts.activeAccountId).toBe("user-9"),
     );
-    // Give the reconcile effect every chance to fire.
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await waitFor(() =>
+      expect(
+        axiosPublic.calls("post").filter((c) => c.url.endsWith("/deregister")),
+      ).toHaveLength(1),
+    );
+    expect(store.getState().sublay.accounts.accounts["user-9"].pushEnabled).toBeUndefined();
 
-    expect(
-      axiosPublic
-        .calls("post")
-        .filter((c) => c.url.includes("push-notifications/devices")),
-    ).toHaveLength(0);
-    // Not silenced either — absent means "never asked", so nothing is unbound
-    // out from under an upgrading install that is working fine.
-    expect(axiosPublic.calls("post").filter((c) => c.url.endsWith("/deregister"))).toHaveLength(0);
+    const posts = axiosPublic.calls("post");
+    // Never bound...
+    expect(posts.filter((c) => c.url.endsWith("/push-notifications/devices"))).toHaveLength(0);
+    // ...unbound once, with the live session — no stored credential spent.
+    const unbinds = posts.filter((c) => c.url.endsWith("/deregister"));
+    expect(unbinds).toHaveLength(1);
+    expect(unbinds[0].config?.headers.Authorization).toBe("Bearer access-9");
+    expect(posts.filter((c) => c.url.includes("request-new-access-token"))).toHaveLength(0);
     expect(
       store.getState().sublay.accounts.accounts["user-9"].needsPushRebind,
     ).toBeUndefined();

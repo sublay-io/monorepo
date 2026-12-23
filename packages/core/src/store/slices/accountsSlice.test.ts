@@ -15,7 +15,6 @@ import accountsReducer, {
   setAccountNeedsPushRebind,
   setAccountCredential,
   isAccountPushEnabled,
-  accountOptedIntoPush,
   accountNeedsReauth,
   accountNeedsPushRebind,
   MAX_ACCOUNTS,
@@ -244,29 +243,13 @@ describe("accountsSlice", () => {
 });
 
 describe("accountsSlice — Phase 5 map shape", () => {
-  it("isAccountPushEnabled reads an absent flag as enabled", () => {
-    // Every entry written before this field existed is absent. Reading those as
-    // disabled would unbind accounts that are working fine.
-    expect(isAccountPushEnabled(makeEntry())).toBe(true);
+  it("isAccountPushEnabled is true only for an explicit opt-in", () => {
+    // An account that never chose is OFF — on the switch and for binding alike.
+    // Absent is not consent, and reading it as "on" made a switch show on for
+    // an account nothing would ever bind.
+    expect(isAccountPushEnabled(makeEntry())).toBe(false);
     expect(isAccountPushEnabled(makeEntry({ pushEnabled: true }))).toBe(true);
     expect(isAccountPushEnabled(makeEntry({ pushEnabled: false }))).toBe(false);
-  });
-
-  it("accountOptedIntoPush reads an absent flag as NOT opted in", () => {
-    // The stricter half of the pair, and the difference is the absent case.
-    // `isAccountPushEnabled` answers "what does this look like" and says yes;
-    // this answers "may we bind" and says no, because absent means the account
-    // was never asked and a binding routes message content to a device.
-    expect(accountOptedIntoPush(makeEntry())).toBe(false);
-    expect(accountOptedIntoPush(makeEntry({ pushEnabled: true }))).toBe(true);
-    expect(accountOptedIntoPush(makeEntry({ pushEnabled: false }))).toBe(false);
-
-    // The two genuinely disagree, and only on absent. If they ever stop
-    // disagreeing, one of them has been changed in place — which is exactly
-    // what must not happen: tightening the exported one flips every upgrading
-    // install's toggle UI to off.
-    expect(isAccountPushEnabled(makeEntry())).toBe(true);
-    expect(accountOptedIntoPush(makeEntry())).toBe(false);
   });
 
   it("upsertAccount MERGES, so pushEnabled survives the refresh-token rotation that rebuilds the entry", () => {

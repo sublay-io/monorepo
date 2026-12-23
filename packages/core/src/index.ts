@@ -177,11 +177,10 @@ export {
 } from "./config/storedAccountMap";
 export {
   MAX_ACCOUNTS,
-  // `isAccountPushEnabled` is REPORTED STATE — what a per-account push switch
-  // renders as `checked`, with an absent preference reading as enabled. It is
-  // not the rule the SDK uses to decide whether to create a binding; that one
-  // requires an explicit opt-in and is internal, so a binding is never created
-  // for an account that has not asked for one.
+  // `isAccountPushEnabled` is what a per-account push switch renders as
+  // `checked`, and the same rule the SDK uses to decide whether to create a
+  // binding: `true` only for an account that explicitly turned push on, so the
+  // SDK binds only accounts whose switch shows on.
   isAccountPushEnabled,
   accountNeedsReauth,
   accountNeedsPushRebind,

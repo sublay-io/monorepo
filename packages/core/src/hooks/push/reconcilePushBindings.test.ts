@@ -368,64 +368,7 @@ describe("markPushBindingsForRebind", () => {
     expect(lastWritten().accounts["user-1"].needsPushRebind).toBeUndefined();
   });
 
-  it("restricted to named accounts, marks only those — for a repeat register() on an unchanged token", async () => {
-    const axiosPublic = mockAxiosPublic();
-    axiosPublic.mockResponse("post", {});
-
-    // `user-4` is the shape `register()` produces: an absent preference it has
-    // just flipped to enabled, with no binding behind it. `user-2` was already
-    // enabled and already bound to this same identifier, so it is working and
-    // must not be told otherwise.
-    store.dispatch(
-      setAccountPushEnabled({ userId: "user-4", enabled: true }),
-    );
-
-    await markPushBindingsForRebind(ctx(), { accountIds: ["user-4"] });
-
-    const accounts = store.getState().sublay.accounts.accounts;
-    expect(accounts["user-4"].needsPushRebind).toBe(true);
-    expect(accounts["user-2"].needsPushRebind).toBeUndefined();
-    expect(accounts["user-3"].needsPushRebind).toBeUndefined();
-  });
-
-  it("restricted to named accounts, does NOT re-POST for the active account", async () => {
-    // The restriction governs the active account too. A narrow call only ever
-    // comes from a repeat `register()` on an unchanged identifier, and that
-    // call has already bound the active account itself — so a request here is
-    // work nobody asked for. (Idempotent, so never a live bug; it read as half
-    // the loop's rule being forgotten.)
-    const axiosPublic = mockAxiosPublic();
-    axiosPublic.mockResponse("post", {});
-
-    store.dispatch(setAccountPushEnabled({ userId: "user-4", enabled: true }));
-
-    await markPushBindingsForRebind(ctx(), { accountIds: ["user-4"] });
-
-    expect(axiosPublic.calls("post")).toHaveLength(0);
-  });
-
-  it("restricted, still re-binds the active account when it is CARRYING A MARK", async () => {
-    // The one exception, and the reason this is not a bare membership test: the
-    // mark comes off only after a bind resolves, so skipping the request would
-    // leave the account the user is looking at reporting "notifications paused"
-    // with nothing left able to clear it.
-    const axiosPublic = mockAxiosPublic();
-    axiosPublic.mockResponse("post", {});
-
-    store.dispatch(setAccountPushEnabled({ userId: "user-4", enabled: true }));
-    store.dispatch(
-      setAccountNeedsPushRebind({ userId: "user-1", needsRebind: true }),
-    );
-
-    await markPushBindingsForRebind(ctx(), { accountIds: ["user-4"] });
-
-    expect(axiosPublic.calls("post")).toHaveLength(1);
-    expect(
-      store.getState().sublay.accounts.accounts["user-1"].needsPushRebind,
-    ).toBeUndefined();
-  });
-
-  it("unrestricted, DOES re-bind the active account — the identifier really changed", async () => {
+  it("re-binds the active account — the identifier really changed", async () => {
     const axiosPublic = mockAxiosPublic();
     axiosPublic.mockResponse("post", {});
 
@@ -547,7 +490,7 @@ describe("the re-bind marker's lifecycle", () => {
 });
 
 describe("reconcileAccountPushBinding — explicit preference required", () => {
-  it("leaves an account that never expressed a preference completely alone", async () => {
+  it("leaves a BACKGROUND account that never expressed a preference completely alone", async () => {
     const axiosPublic = mockAxiosPublic();
     // Queued up front, deliberately: user-4 is not the active account, so if
     // the absent case ever starts binding again it MINTS first. Without these
@@ -567,9 +510,118 @@ describe("reconcileAccountPushBinding — explicit preference required", () => {
     // push-bound having granted nothing and with the app never calling
     // `register()`.
     expect(axiosPublic.calls("post")).toHaveLength(0);
-    // ...and not UNBOUND either. Absent is "never asked", not "turn it off" —
-    // an upgrading install's working binding must not be torn down.
+    // ...and not unbound either: unbinding a background account would spend
+    // its stored credential, which only the explicit toggle may do.
     expect(axiosPublic.calls("post").filter((c) => c.url.endsWith("/deregister"))).toHaveLength(0);
+  });
+
+  it("UNBINDS the active account when it never chose", async () => {
+    // A sign-out that could not reach the server leaves the binding live; the
+    // account signs back in with no flag and its switch shows off. The unbind
+    // makes the server agree, using the live session — nothing is minted.
+    store.dispatch(
+      setAccountMap({
+        activeAccountId: "user-4",
+        accounts: makeAccounts(),
+        deviceIdentifier: DEVICE,
+      }),
+    );
+    store.dispatch(setTokens({ accessToken: "access-4", refreshToken: "refresh-4" }));
+    const axiosPublic = mockAxiosPublic();
+    axiosPublic.mockResponse("post", {});
+
+    await reconcileAccountPushBinding(ctx(), "user-4");
+
+    const posts = axiosPublic.calls("post");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url.endsWith("/deregister")).toBe(true);
+    expect(posts[0].config?.headers.Authorization).toBe("Bearer access-4");
+    // Nothing recorded on the user's behalf: absent is already off.
+    expect(store.getState().sublay.accounts.accounts["user-4"].pushEnabled).toBeUndefined();
+  });
+
+  it("re-binds when the account turned push on while that unbind was in flight", async () => {
+    // Sign-up, then "turn on notifications" straight away: `register()` can
+    // bind while the activation unbind is still on its way and be undone by it.
+    store.dispatch(
+      setAccountMap({
+        activeAccountId: "user-4",
+        accounts: makeAccounts(),
+        deviceIdentifier: DEVICE,
+      }),
+    );
+    store.dispatch(setTokens({ accessToken: "access-4", refreshToken: "refresh-4" }));
+    const axiosPublic = mockAxiosPublic();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (axiosPublic.instance.post as any).mockImplementationOnce(async () => {
+      store.dispatch(setAccountPushEnabled({ userId: "user-4", enabled: true }));
+      return { data: {}, status: 200, statusText: "OK", headers: {}, config: {} };
+    });
+    axiosPublic.mockResponse("post", {});
+
+    await reconcileAccountPushBinding(ctx(), "user-4");
+
+    const urls = axiosPublic.calls("post").map((c) => c.url);
+    expect(urls).toHaveLength(2);
+    expect(urls[0].endsWith("/deregister")).toBe(true);
+    expect(urls[1].endsWith("/push-notifications/devices")).toBe(true);
+    expect(store.getState().sublay.accounts.accounts["user-4"].pushEnabled).toBe(true);
+  });
+
+  it("MARKS instead of re-binding when the racing account is no longer active — nothing is minted", async () => {
+    store.dispatch(
+      setAccountMap({
+        activeAccountId: "user-4",
+        accounts: makeAccounts(),
+        deviceIdentifier: DEVICE,
+      }),
+    );
+    store.dispatch(setTokens({ accessToken: "access-4", refreshToken: "refresh-4" }));
+    const axiosPublic = mockAxiosPublic();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (axiosPublic.instance.post as any).mockImplementationOnce(async () => {
+      // Turned on, then switched to another account, while the unbind is out.
+      store.dispatch(setAccountPushEnabled({ userId: "user-4", enabled: true }));
+      store.dispatch(
+        setAccountMap({
+          activeAccountId: "user-1",
+          accounts: store.getState().sublay.accounts.accounts,
+          deviceIdentifier: DEVICE,
+        }),
+      );
+      return { data: {}, status: 200, statusText: "OK", headers: {}, config: {} };
+    });
+
+    await reconcileAccountPushBinding(ctx(), "user-4");
+
+    const urls = axiosPublic.calls("post").map((c) => c.url);
+    expect(urls).toHaveLength(1);
+    expect(urls[0].endsWith("/deregister")).toBe(true);
+    expect(store.getState().sublay.accounts.accounts["user-4"].needsPushRebind).toBe(true);
+    expect(lastWritten().accounts["user-4"].needsPushRebind).toBe(true);
+  });
+
+  it("MARKS the account when the racing re-bind fails", async () => {
+    store.dispatch(
+      setAccountMap({
+        activeAccountId: "user-4",
+        accounts: makeAccounts(),
+        deviceIdentifier: DEVICE,
+      }),
+    );
+    store.dispatch(setTokens({ accessToken: "access-4", refreshToken: "refresh-4" }));
+    const axiosPublic = mockAxiosPublic();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (axiosPublic.instance.post as any).mockImplementationOnce(async () => {
+      store.dispatch(setAccountPushEnabled({ userId: "user-4", enabled: true }));
+      return { data: {}, status: 200, statusText: "OK", headers: {}, config: {} };
+    });
+    axiosPublic.mockNetworkError("post");
+
+    await reconcileAccountPushBinding(ctx(), "user-4");
+
+    expect(axiosPublic.calls("post")).toHaveLength(2);
+    expect(store.getState().sublay.accounts.accounts["user-4"].needsPushRebind).toBe(true);
   });
 
   it("still binds an account that explicitly enabled push", async () => {

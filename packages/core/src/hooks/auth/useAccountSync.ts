@@ -291,8 +291,9 @@ export default function useAccountSync(
   // meant the next person to sign in was push-bound to an identifier the
   // previous user left behind, having granted nothing, with the app never
   // calling `register()`, and it survived a restart. `reconcileAccountPushBinding`
-  // leaves an account with no expressed preference completely alone; enabling
-  // push still takes the deliberate `register()` call it always did.
+  // never binds an account with no expressed preference — it treats it as off
+  // and removes any binding left behind; it stays off until
+  // `register()` (while active) or the per-account toggle turns it on.
   //
   // Gated on the live session actually belonging to the active account, so a
   // transition still mid-flight (tokens swapped, `user` not yet caught up) does

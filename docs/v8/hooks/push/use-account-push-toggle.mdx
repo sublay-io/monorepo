@@ -15,8 +15,8 @@ icon: "toggle-on"
 A device can hold several signed-in accounts ([Multi-Account](/v8/sdk/authentication/multi-account)), each bound to the device separately. `useAccountPushToggle` turns push on or off for one of them on this device, including accounts the user isn't signed into right now. Use it for a switch per account in your notification settings.
 
 - **The choice is remembered on the device**, stored with the account, and survives switches and relaunches until changed. The SDK keeps the server's binding in line with it.
-- **An account that never chose reads as on** (`isAccountPushEnabled` returns `true`), so a switch shows it on. But nothing is bound for it until it chooses: here, or through a [`register()`](/v8/hooks/push/use-push-registration#what-register-changes), which turns on every account that never chose.
-- **Nothing is bound or unbound until the device has a token.** Until [`usePushRegistration`](/v8/hooks/push/use-push-registration) has registered this device (or read its token on launch), the hook only saves the choice, and `register()` applies it later.
+- **Every account starts off.** An account that never chose reads as off (`isAccountPushEnabled` returns `false`), and the SDK binds nothing for it, whether it is signed in or not. The SDK never turns an account on by itself, because the device's notification permission may have been granted by someone else. Whenever an account that is off becomes the signed-in one, the SDK removes any binding the device still has for it: one left by a sign-out that couldn't reach the server, or one made by an earlier SDK version, which stored no choice on the device. Such an account gets notifications here again once it turns push on.
+- **For the signed-in account, turn push on with [`register()`](/v8/hooks/push/use-push-registration#what-register-changes).** It asks for permission when needed, gets the device's token and binds the account. This hook doesn't ask for permission: on a device that has no token yet, turning an account on here only saves the choice (the switch shows it, and nothing is bound). It is bound once `register()` gives the device a token: right away for the signed-in account, and the next time the user switches to it for any other. Turning off works the same for every account.
 - **For an account the user isn't signed into**, the SDK makes one sign-in exchange with that account's stored credential to act as it for the request. It is a network round trip per change, and the current session isn't touched.
 
 This decides whether an account gets anything on this device. Which types of push an account gets is [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences): an account turned off here gets nothing on this device whatever its preferences, and its preferences are kept for when it is turned on again.
@@ -24,10 +24,12 @@ This decides whether an account gets anything on this device. Which types of pus
 ## Usage Example
 
 ```tsx
-import { useAccounts, useAccountPushToggle } from "@sublay/react-js";
+import { useAccounts, useAccountPushToggle, type UsePushRegistrationValues } from "@sublay/react-js";
 
-export function AccountNotificationSettings() {
-  const { accounts } = useAccounts();
+// `push` is what usePushRegistration returns, mounted once at your app root
+// (see the usePushRegistration example).
+export function AccountNotificationSettings({ push }: { push: UsePushRegistrationValues }) {
+  const { accounts, activeAccount } = useAccounts();
   const { setAccountPushEnabled, isAccountPushEnabled, updating, error } =
     useAccountPushToggle();
 
@@ -40,10 +42,16 @@ export function AccountNotificationSettings() {
           <input
             type="checkbox"
             checked={isAccountPushEnabled(account.id)}
-            disabled={updating}
+            disabled={updating || push.registering}
             onChange={(e) => {
-              // On failure the choice stays as it was and `error` says why.
-              setAccountPushEnabled({ userId: account.id, enabled: e.target.checked }).catch(() => {});
+              const enabled = e.target.checked;
+              // The signed-in account turns on through register(), which asks for
+              // permission and binds it. On failure the choice stays as it was.
+              const change =
+                enabled && account.id === activeAccount?.id
+                  ? push.register()
+                  : setAccountPushEnabled({ userId: account.id, enabled });
+              change.catch(() => {});
             }}
           />
           {account.name ?? account.username ?? account.email ?? "Account"}
@@ -69,7 +77,7 @@ export function AccountNotificationSettings() {
 </ResponseField>
 
 <ResponseField name="isAccountPushEnabled" type="(userId: string) => boolean">
-  Whether a stored account has push on for this device: the value to show on its switch. `true` for an account that never chose, `false` for an id that isn't stored. Updates when the choice changes.
+  Whether a stored account has push on for this device: the value to show on its switch. `true` only for an account that was turned on, here or with `register()`; `false` for an account that never chose, one turned off, and an id that isn't stored. Updates when the choice changes.
 </ResponseField>
 
 <ResponseField name="updating" type="boolean">

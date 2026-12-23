@@ -128,15 +128,13 @@ function useSpaceData({
     return values.some((v) => v.trim() === "files") ? ("files" as const) : undefined;
   }, [stableInclude]);
 
-  // Compute permissions. The setting defaults only satisfy the props' types:
-  // the standing flags come from the space's `userStatus` / `isMember`, the
-  // powers from its `memberPermissions`, all from the server.
+  // Compute permissions: the standing flags come from the space's
+  // `userStatus` / `isMember`, the powers from its `memberPermissions`, all
+  // from the server.
   const permissions = useSpacePermissions({
     memberPermissions: space?.memberPermissions,
     userStatus: space?.userStatus,
     isMember: space?.isMember,
-    postingPermission: space?.postingPermission || "members",
-    readingPermission: space?.readingPermission || "anyone",
   });
 
   // Show a changed space and keep the cache in step, so switching to another

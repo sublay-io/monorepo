@@ -16,7 +16,7 @@ function makePermissions(overrides: Partial<SpaceMemberPermissions> = {}): Space
 }
 
 describe("useSpacePermissions", () => {
-  it("allows nothing without memberPermissions or a userStatus, whatever the space's settings", () => {
+  it("allows nothing without memberPermissions or a userStatus", () => {
     const allFalse = {
       isMember: false,
       isAdmin: false,
@@ -31,8 +31,6 @@ describe("useSpacePermissions", () => {
     const { result: nullResult } = renderHook(() =>
       useSpacePermissions({
         memberPermissions: null,
-        postingPermission: "anyone",
-        readingPermission: "anyone",
       }),
     );
     expect(nullResult.current).toEqual(allFalse);
@@ -40,22 +38,19 @@ describe("useSpacePermissions", () => {
     const { result: undefinedResult } = renderHook(() =>
       useSpacePermissions({
         memberPermissions: undefined,
-        postingPermission: "anyone",
       }),
     );
     expect(undefinedResult.current).toEqual(allFalse);
   });
 
-  it("follows the server for a non-member, not the space's settings", () => {
-    // An open space whose server answer still denies posting (e.g. a banned
+  it("follows the server for a non-member", () => {
+    // E.g. an open space whose server answer still denies posting (a banned
     // ancestor, or reading inherited from a members-only parent).
     const { result } = renderHook(() =>
       useSpacePermissions({
         memberPermissions: makePermissions({ canPost: false, canRead: false }),
         userStatus: null,
         isMember: false,
-        postingPermission: "anyone",
-        readingPermission: "anyone",
       }),
     );
 
@@ -70,7 +65,6 @@ describe("useSpacePermissions", () => {
         memberPermissions: makePermissions({ isAdmin: true, isModerator: true, canModerate: true }),
         userStatus: "active",
         isMember: true,
-        postingPermission: "team",
       }),
     );
 
@@ -90,7 +84,6 @@ describe("useSpacePermissions", () => {
         memberPermissions: makePermissions({ canPost: false, canRead: false }),
         userStatus: "pending",
         isMember: false,
-        postingPermission: "members",
       }),
     );
     expect(pendingResult.current.isPending).toBe(true);
@@ -103,7 +96,6 @@ describe("useSpacePermissions", () => {
         memberPermissions: makePermissions({ canPost: false, canRead: false }),
         userStatus: "banned",
         isMember: false,
-        postingPermission: "members",
       }),
     );
     expect(bannedResult.current.isBanned).toBe(true);
@@ -115,7 +107,6 @@ describe("useSpacePermissions", () => {
       useSpacePermissions({
         memberPermissions: makePermissions(),
         userStatus: "active",
-        postingPermission: "members",
       }),
     );
     expect(active.current.isMember).toBe(true);
@@ -124,7 +115,6 @@ describe("useSpacePermissions", () => {
       useSpacePermissions({
         memberPermissions: makePermissions(),
         userStatus: "banned",
-        postingPermission: "members",
       }),
     );
     expect(banned.current.isMember).toBe(false);

@@ -2,8 +2,6 @@ import { useMemo } from "react";
 import {
   SpaceMemberPermissions,
   SpaceMemberStatus,
-  PostingPermission,
-  ReadingPermission,
 } from "../../interfaces/models/Space";
 
 export interface UseSpacePermissionsProps {
@@ -19,10 +17,6 @@ export interface UseSpacePermissionsProps {
    * `"active"`.
    */
   isMember?: boolean;
-  // The space's settings. They never stand in for `memberPermissions`: the
-  // flags come only from the server's calculation.
-  postingPermission: PostingPermission;
-  readingPermission?: ReadingPermission;
 }
 
 export interface UseSpacePermissionsValues {

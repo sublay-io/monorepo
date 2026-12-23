@@ -214,6 +214,16 @@ function usePushRegistration(
       // writes "on" only after its bind succeeds.
       dispatch(setAccountPushEnabled({ userId: user.id, enabled: false }));
 
+      // A NEW identifier learned here has the same consequence as one learned
+      // by `register()`: every other account that is on — including one turned
+      // on with the toggle before this device had a token — has no binding to
+      // it. Mark them, to be bound on their next activation. Before the request,
+      // so a failed unbind does not lose the marks. The active account was just
+      // turned off, so nothing is bound for it.
+      if (!pushIdentifiersEqual(previousIdentifier, identifier)) {
+        await markPushBindingsForRebind({ dispatch, getState, projectId });
+      }
+
       await deregisterPushDevice({ projectId, ...identifier }).unwrap().catch(rethrowAsSublayError);
 
       // The device identifier is NOT cleared here. It is device state, and one
@@ -221,15 +231,6 @@ function usePushRegistration(
       // per-account toggle, or rotation detection for every other still-bound
       // account on this device.
       await persistAccountState();
-
-      // A NEW identifier learned here has the same consequence as one learned
-      // by `register()`: every other account that is on — including one turned
-      // on with the toggle before this device had a token — has no binding to
-      // it. Mark them, to be bound on their next activation. The active account
-      // was just turned off, so nothing is bound for it.
-      if (!pushIdentifiersEqual(previousIdentifier, identifier)) {
-        await markPushBindingsForRebind({ dispatch, getState, projectId });
-      }
     } catch (error) {
       handleError(error, "Failed to unregister from push notifications");
       throw toSublayError(error);

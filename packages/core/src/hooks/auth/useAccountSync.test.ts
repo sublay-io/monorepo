@@ -1390,7 +1390,7 @@ describe("useAccountSync — lazy push re-binding", () => {
     });
   });
 
-  it("does not bind an account that has never expressed a push preference — it unbinds it and records off", async () => {
+  it("does not bind an account that has never expressed a push preference — it unbinds it", async () => {
     // S11: the device identifier deliberately survives a sign-out-all — it is
     // device state, not account state — and activation-time reconciliation runs
     // on every activation, a plain sign-in included. Reading an absent
@@ -1399,8 +1399,7 @@ describe("useAccountSync — lazy push re-binding", () => {
     // having granted nothing, with the app never calling `register()`.
     //
     // Never-chose is OFF, so the reconcile removes any binding a sign-out that
-    // never reached the server left behind, then records the choice as `false`
-    // so the unbind is not repeated on every launch.
+    // never reached the server left behind, with the live session.
     const storage = makeFakeStorage({
       activeAccountId: null,
       accounts: {},
@@ -1426,8 +1425,11 @@ describe("useAccountSync — lazy push re-binding", () => {
       expect(store.getState().sublay.accounts.activeAccountId).toBe("user-9"),
     );
     await waitFor(() =>
-      expect(store.getState().sublay.accounts.accounts["user-9"].pushEnabled).toBe(false),
+      expect(
+        axiosPublic.calls("post").filter((c) => c.url.endsWith("/deregister")),
+      ).toHaveLength(1),
     );
+    expect(store.getState().sublay.accounts.accounts["user-9"].pushEnabled).toBeUndefined();
 
     const posts = axiosPublic.calls("post");
     // Never bound...

@@ -76,7 +76,6 @@ import type { AppDispatch } from "../../store/types";
 import {
   accountNeedsPushRebind,
   isAccountPushEnabled,
-  setAccountPushEnabled,
   setAccountNeedsPushRebind,
   selectAccountMapSnapshot,
   type AccountEntry,
@@ -243,10 +242,19 @@ async function persistAccounts(ctx: PushReconcileContext): Promise<void> {
  * not reach the server tears down locally and leaves the binding live, and the
  * account signs back in with no flag. Without the unbind the device would keep
  * receiving that account's pushes under a switch that says off, with nothing
- * left to fix it. Only the ACTIVE account is unbound this way, so the live
- * session pays for it and no stored credential is spent; once the unbind went
- * out the choice is recorded as an explicit `false`, so it is one request per
- * account and device rather than one per launch.
+ * left to fix it (the same holds for a binding made by an earlier SDK release
+ * that stored no flag). Only the ACTIVE account is unbound this way, so the
+ * live session pays for it and no stored credential is spent. Nothing is
+ * recorded: absent and `false` are both off, and both are unbound on each
+ * activation, as a silenced account always has been.
+ *
+ * **An unbind can race a turn-on.** A sign-up followed straight away by "turn
+ * on notifications" runs `register()` while this unbind is in flight, and if
+ * its bind reached the server first the unbind just removed it. So after any
+ * unbind, an account that is now on is bound again — only while it is still
+ * the active account, so no stored credential is ever spent here. If it is no
+ * longer active, or the re-bind fails, it is MARKED instead, and repaired on
+ * its next activation.
  *
  * The marker is cleared only after `applyAccountPushBinding` RESOLVES WITH A
  * REQUEST HAVING GONE OUT: a throw leaves it standing, so the next activation
@@ -276,18 +284,32 @@ export async function reconcileAccountPushBinding(
     isAccountPushEnabled(entry)
   );
 
-  // The unbind went out, so "never chose" is now known to be "off" on the
-  // server too. Record it — unless the account chose meanwhile. A sign-up
-  // followed straight away by "turn on notifications" can run `register()`
-  // while this unbind is in flight; if its bind reached the server first, the
-  // unbind just removed it, so bind again.
-  if (bindingApplied && neverChose) {
+  // An unbind that raced a turn-on (see the doc comment). Re-read: the
+  // request above awaited a round trip.
+  if (bindingApplied && !isAccountPushEnabled(entry)) {
     const latest = ctx.getState().sublay.accounts.accounts[userId];
-    if (latest && latest.pushEnabled === undefined) {
-      ctx.dispatch(setAccountPushEnabled({ userId, enabled: false }));
-      await persistAccounts(ctx);
-    } else if (latest && isAccountPushEnabled(latest)) {
-      await applyAccountPushBinding(ctx, userId, true);
+    if (latest && isAccountPushEnabled(latest)) {
+      const stillActive =
+        userId === ctx.getState().sublay.accounts.activeAccountId;
+      let rebound = false;
+      if (stillActive) {
+        try {
+          rebound = await applyAccountPushBinding(ctx, userId, true);
+        } catch (error) {
+          handleError(
+            error,
+            `Failed to re-bind the push binding for account ${userId}`
+          );
+        }
+      }
+      if (!rebound) {
+        if (ctx.getState().sublay.accounts.accounts[userId]) {
+          ctx.dispatch(setAccountNeedsPushRebind({ userId, needsRebind: true }));
+          await persistAccounts(ctx);
+        }
+        return;
+      }
+      // Re-bound: fall through, so a marker it carried comes off.
     }
   }
 

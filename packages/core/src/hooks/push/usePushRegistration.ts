@@ -11,6 +11,7 @@ import {
   setDeviceIdentifier,
   markPushIdentifierProbed,
   setAccountPushEnabled,
+  setAccountNeedsPushRebind,
   selectDeviceIdentifier,
   selectActiveAccountId,
   selectAccountsReady,
@@ -38,15 +39,18 @@ export interface UsePushRegistrationValues {
    * both expected outcomes. Throws on a failed API call.
    *
    * On success it also records this device's identifier and turns push on for
-   * every stored account that has never expressed a preference — so the first
-   * `register()` on a device that already holds several accounts turns push on
-   * for all of them. An account the user deliberately silenced stays silenced.
+   * the ACTIVE account only. Every other stored account keeps its own choice;
+   * one that never chose stays off until it is turned on — by `register()`
+   * while it is the active account, or with `useAccountPushToggle`. The
+   * device's permission was granted by whoever tapped, and that is not
+   * consent for anyone else's notifications.
    *
-   * Only the ACTIVE account is bound here. The others are marked as needing a
-   * re-bind and are bound the next time the user switches into them, using the
-   * live session that switch establishes. Binding them now would mean spending
-   * each one's stored refresh token on a one-time-use exchange in the
-   * background, which can permanently lock an account out if it is interrupted.
+   * When this device's identifier is NEW, the other accounts that are on are
+   * marked as needing a re-bind and are bound the next time the user switches
+   * into them, using the live session that switch establishes. Binding them
+   * now would mean spending each one's stored refresh token on a one-time-use
+   * exchange in the background, which can permanently lock an account out if
+   * it is interrupted.
    */
   register: () => Promise<boolean>;
   /**
@@ -139,80 +143,27 @@ function usePushRegistration(
       // cannot unbind its push and the per-account toggle silently no-ops.
       dispatch(setDeviceIdentifier(identifier));
 
-      // EVERY stored account that has never expressed a preference, not just
-      // the active one — which is what this call has always documented and is
-      // the only thing that keeps an upgrading install reachable.
+      // `register()` OWNS the flag for the account it was called for — and for
+      // that account ONLY. The permission prompt was answered by whoever is
+      // signed in, which is no answer on behalf of the other stored accounts:
+      // one that never chose stays off until it is turned on for itself.
       //
-      // Binding is gated on an EXPLICIT `pushEnabled === true` (see
-      // `accountOptedIntoPush`), and every entry written before that field
-      // existed is absent. Without this loop those accounts would be neither
-      // marked nor bound by anything, and opening them would not help either,
-      // because nothing else ever writes the flag except a deliberate toggle.
-      // `register()` is the deliberate, foregrounded, permission-granting
-      // action for this device, so it is the right place to record what it
-      // enabled — for all of it, not for one account.
-      //
-      // ABSENT ONLY. An account the user explicitly silenced keeps its `false`:
-      // this call speaks for accounts that were never asked, not over accounts
-      // that answered.
-      //
-      // RECORDED, not just applied: an account this call flips from "never
-      // asked" to enabled is now REPORTED as push-enabled and has no server
-      // binding — only the active account was registered above — so it needs
-      // marking even when this device's identifier is unchanged. See the
-      // marking call below.
-      const newlyEnabled: string[] = [];
-      for (const [userId, entry] of Object.entries(
-        getState().sublay.accounts.accounts
-      )) {
-        if (entry.pushEnabled === undefined) {
-          dispatch(setAccountPushEnabled({ userId, enabled: true }));
-          newlyEnabled.push(userId);
-        }
-      }
-
-      // `register()` OWNS the flag for the account it was called for. Without
-      // this the legacy API fights the toggle: the row exists, the flag still
-      // says whatever it said, and the next reconcile can immediately undo what
-      // this call just did.
+      // The active account was just bound above, so whatever re-bind it was
+      // waiting on has happened: its marker comes off with the flag going on.
       dispatch(setAccountPushEnabled({ userId: user.id, enabled: true }));
+      dispatch(setAccountNeedsPushRebind({ userId: user.id, needsRebind: false }));
 
       await persistAccountState();
 
-      // One of exactly two moments the device token can be new. The active
-      // account was just registered above; every OTHER opted-in account is
-      // MARKED as needing a re-bind rather than having its stored credential
-      // exchanged for a background session. Each is repaired on its next
-      // activation.
-      //
-      // TWO REASONS AN ACCOUNT CAN NEED THIS, AND THEY ARE NOT THE SAME SET.
-      //
-      //   1. The identifier genuinely CHANGED — every opted-in background
-      //      account's binding now points at a token this device no longer
-      //      holds, so all of them are marked.
-      //   2. The identifier is UNCHANGED but this call just flipped some
-      //      accounts from "never asked" to enabled. Marking every opted-in
-      //      account here would raise "notifications paused — open to resume"
-      //      on accounts that are working perfectly, clearing only when each is
-      //      individually opened. But the newly flipped ones are NOT working:
-      //      they are reported enabled by the public predicate, they have no
-      //      binding, and nothing else would ever create one — `register()`
-      //      registered the ACTIVE account only, and the activation-time
-      //      reconcile is what repairs a MARKED account. Leaving them unmarked
-      //      is exactly the "a mark is never dropped for something that needed
-      //      repairing" invariant this seam is built on, broken.
-      //
-      // A repeat `register()` that flips nothing still marks nothing, which is
-      // the case the second-tap gate was written for.
-      const identifierChanged = !pushIdentifiersEqual(
-        previousIdentifier,
-        identifier
-      );
-      if (identifierChanged || newlyEnabled.length > 0) {
-        await markPushBindingsForRebind(
-          { dispatch, getState, projectId },
-          identifierChanged ? undefined : { accountIds: newlyEnabled }
-        );
+      // One of exactly two moments the device token can be new. If it is,
+      // every OTHER account that is on now has a binding pointing at a token
+      // this device no longer holds, so each is MARKED as needing a re-bind
+      // rather than having its stored credential exchanged for a background
+      // session, and is repaired on its next activation. An unchanged
+      // identifier leaves every existing binding valid, so a repeat
+      // `register()` marks nothing.
+      if (!pushIdentifiersEqual(previousIdentifier, identifier)) {
+        await markPushBindingsForRebind({ dispatch, getState, projectId });
       }
 
       return true;

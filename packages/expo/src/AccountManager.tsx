@@ -264,9 +264,8 @@ function serializeEntry(userId: string, entry: AccountEntry): string {
  * Writing `false`/`null` for any of them would assert something v1 never
  * recorded — and for `pushEnabled` in particular, a migrated account that
  * genuinely never chose must not be treated as having consented to a push
- * binding. It reads as enabled where the SDK REPORTS state and as not-opted-in
- * where the SDK decides whether to BIND; a deliberate `register()` is what
- * turns the absent case into a recorded choice.
+ * binding. It reads as off, and turning push on (`register()` while it is the
+ * active account, or the per-account toggle) is what records a choice.
  */
 function readV1Entry(userId: string, value: unknown): AccountEntry | null {
   const entry = readStoredAccountEntry(userId, value);

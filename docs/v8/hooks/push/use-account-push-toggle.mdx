@@ -15,8 +15,8 @@ icon: "toggle-on"
 A device can hold several signed-in accounts ([Multi-Account](/v8/sdk/authentication/multi-account)), each bound to the device separately. `useAccountPushToggle` turns push on or off for one of them on this device, including accounts the user isn't signed into right now. Use it for a switch per account in your notification settings.
 
 - **The choice is remembered on the device**, stored with the account, and survives switches and relaunches until changed. The SDK keeps the server's binding in line with it.
-- **An account that never chose reads as on** (`isAccountPushEnabled` returns `true`), so a switch shows it on. But nothing is bound for it until it chooses: here, or through a [`register()`](/v8/hooks/push/use-push-registration#what-register-changes), which turns on every account that never chose.
-- **Nothing is bound or unbound until the device has a token.** Until [`usePushRegistration`](/v8/hooks/push/use-push-registration) has registered this device (or read its token on launch), the hook only saves the choice, and `register()` applies it later.
+- **Every account starts off.** An account that never chose reads as off (`isAccountPushEnabled` returns `false`) and nothing is bound for it, whether it is signed in or not. The SDK never turns an account on by itself, because the device's notification permission may have been granted by someone else. It turns on here, or with [`register()`](/v8/hooks/push/use-push-registration#what-register-changes) while it is the signed-in account.
+- **Nothing is bound or unbound until the device has a token.** Until [`usePushRegistration`](/v8/hooks/push/use-push-registration) has registered this device (or read its token on launch), the hook only saves the choice, and the switch shows it. When `register()` then gives the device a token, the signed-in account is bound right away and every other account turned on here is bound the next time the user switches to it. Call `register()` first if the switch should mean "receiving" from the start.
 - **For an account the user isn't signed into**, the SDK makes one sign-in exchange with that account's stored credential to act as it for the request. It is a network round trip per change, and the current session isn't touched.
 
 This decides whether an account gets anything on this device. Which types of push an account gets is [`useNotificationPreferences`](/v8/hooks/push/use-notification-preferences): an account turned off here gets nothing on this device whatever its preferences, and its preferences are kept for when it is turned on again.
@@ -69,7 +69,7 @@ export function AccountNotificationSettings() {
 </ResponseField>
 
 <ResponseField name="isAccountPushEnabled" type="(userId: string) => boolean">
-  Whether a stored account has push on for this device: the value to show on its switch. `true` for an account that never chose, `false` for an id that isn't stored. Updates when the choice changes.
+  Whether a stored account has push on for this device: the value to show on its switch. `true` only for an account that was turned on, here or with `register()`; `false` for an account that never chose, one turned off, and an id that isn't stored. Updates when the choice changes.
 </ResponseField>
 
 <ResponseField name="updating" type="boolean">

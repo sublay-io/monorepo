@@ -46,23 +46,22 @@
 // and cannot destroy an account.
 //
 // ─────────────────────────────────────────────────────────────────────────────
-// WHICH ACCOUNTS: `accountOptedIntoPush`, NOT `isAccountPushEnabled`
+// WHICH ACCOUNTS: `isAccountPushEnabled` — an EXPLICIT `pushEnabled === true`
 // ─────────────────────────────────────────────────────────────────────────────
-// Binding is gated on an EXPLICIT `pushEnabled === true`. An absent preference
-// is not consent — it means the account has never been asked — and acting on it
-// caused two distinct failures:
+// An account that never chose is OFF: not bound, not marked, and its switch
+// shows off. An absent preference is not consent — the device's permission and
+// token may have been granted by someone else — and acting on it caused two
+// distinct failures:
 //
 //   - A plain sign-in on a shared device bound the new account to an identifier
 //     the previous user left behind. Nobody granted anything and the app never
 //     called `register()`.
-//   - Marking and binding disagreed. If a mark were raised on the looser rule
-//     while activation applied the stricter one, an account that predates the
-//     preference would be marked, never repaired, and would show "notifications
+//   - Marking and binding disagreed. A mark raised on a looser rule than the
+//     one activation applies is never repaired, and would show "notifications
 //     paused — open to resume" forever on an account that opening never fixes.
 //
-// Both sides of that seam read `accountOptedIntoPush`. `isAccountPushEnabled`
-// stays what it always was — the value a toggle renders — and is not consulted
-// here.
+// Both sides of that seam, and the per-account switch, read the same
+// predicate, so what the switch shows is what is bound.
 //
 // An explicitly SILENCED account is skipped by (c) rather than deregistered:
 // on a token change the new token has no bindings at all, and on the
@@ -74,8 +73,8 @@ import axios from "../../config/axios";
 import { getAuthorizedTokenForAccount } from "../../config/authGate";
 import type { AppDispatch } from "../../store/types";
 import {
-  accountOptedIntoPush,
   accountNeedsPushRebind,
+  isAccountPushEnabled,
   setAccountNeedsPushRebind,
   selectAccountMapSnapshot,
   type AccountEntry,
@@ -260,7 +259,7 @@ export async function reconcileAccountPushBinding(
   const bindingApplied = await applyAccountPushBinding(
     ctx,
     userId,
-    accountOptedIntoPush(entry)
+    isAccountPushEnabled(entry)
   );
 
   // NOTHING WENT OUT → NOTHING WAS REPAIRED. With no device identifier stored
@@ -307,38 +306,19 @@ export async function reconcileAccountPushBinding(
  * a later reconcile binds it.
  */
 export async function markPushBindingsForRebind(
-  ctx: PushReconcileContext,
-  options?: {
-    /**
-     * Restrict marking to these background accounts. Omit to mark every
-     * opted-in background account, which is what a genuine identifier change
-     * calls for.
-     *
-     * The narrow form exists for the other reason an account can need a
-     * binding it does not have: a repeat `register()` on an UNCHANGED
-     * identifier, which flips accounts that had never expressed a preference
-     * to enabled. Those have no binding and nothing else would ever create
-     * one, while every already-bound account is exactly as valid as it was and
-     * must not be told its notifications are paused.
-     */
-    accountIds?: readonly string[];
-  }
+  ctx: PushReconcileContext
 ): Promise<void> {
   const { sublay } = ctx.getState();
   if (!sublay.accounts.deviceIdentifier) return;
 
   const activeAccountId = sublay.accounts.activeAccountId;
-  const restrictTo = options?.accountIds
-    ? new Set(options.accountIds)
-    : null;
   let dirty = false;
 
   for (const [userId, entry] of Object.entries(sublay.accounts.accounts)) {
     // Explicit opt-in only, and the active account is repaired rather than
     // marked — see the header for both.
     if (userId === activeAccountId) continue;
-    if (restrictTo && !restrictTo.has(userId)) continue;
-    if (!accountOptedIntoPush(entry)) continue;
+    if (!isAccountPushEnabled(entry)) continue;
 
     ctx.dispatch(setAccountNeedsPushRebind({ userId, needsRebind: true }));
     dirty = true;
@@ -348,27 +328,9 @@ export async function markPushBindingsForRebind(
     ? sublay.accounts.accounts[activeAccountId]
     : undefined;
 
-  // The restriction governs the active account too. A narrow call names the
-  // accounts a repeat `register()` just flipped from "never asked" to enabled,
-  // and that same `register()` has already bound the active account itself — so
-  // re-POSTing for it here is work nobody asked for. (Idempotent, so this was
-  // never a live bug; it read as one half of the loop's rule being forgotten.)
-  // A full call passes no restriction and still re-binds, which is the case
-  // that matters: on a genuine identifier change the active account's binding
-  // points at a token this device no longer holds.
-  //
-  // ONE EXCEPTION, and it is why this is not a bare `restrictTo.has(...)`: an
-  // active account CARRYING A MARK still runs. The mark comes off only after a
-  // bind resolves, so skipping the request would leave the account the user is
-  // looking at reporting "notifications paused" with nothing left to clear it.
-  const activeIsInScope =
-    !!activeAccountId &&
-    !!activeEntry &&
-    (!restrictTo ||
-      restrictTo.has(activeAccountId) ||
-      accountNeedsPushRebind(activeEntry));
-
-  if (activeIsInScope && activeAccountId && activeEntry && accountOptedIntoPush(activeEntry)) {
+  // On a genuine identifier change the active account's binding points at a
+  // token this device no longer holds, so it is re-bound here, on the spot.
+  if (activeAccountId && activeEntry && isAccountPushEnabled(activeEntry)) {
     try {
       await applyAccountPushBinding(ctx, activeAccountId, true);
 

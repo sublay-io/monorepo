@@ -433,11 +433,11 @@ await setAccountPushEnabled({ userId: "other-account-id", enabled: false });
 
 The preference is **durable**. An account silenced on this device stays silenced across switches and relaunches — including through the refresh-token rotation that rebuilds its stored entry on every launch — until it is turned back on. It is stored per account in the account map, alongside the credential, and merged rather than overwritten every time that entry is rebuilt. See [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle).
 
-<Warning>
-  **`register()` turns push on for every stored account that has never expressed a preference.** Permission is a device-level grant, so the call records what it enabled for the whole device: an account you deliberately silenced keeps its `false`, but the four other accounts that were never asked all become enabled. If your UI implies per-account opt-in, follow the first `register()` with explicit toggles.
+<Note>
+  **Every account starts off, and each one is turned on for itself.** `register()` turns push on for the signed-in account only; the other stored accounts keep their own choice, and one that never chose stays off (its switch shows off) until it is turned on with the toggle, or with `register()` while it is the signed-in account. Notification permission belongs to the device, so it may have been granted by another account or a previous user, and the SDK never treats it as anyone else's choice. A plain sign-in on a device that already has a push token binds nothing.
 
-  The account the call was made from is bound immediately. The others are marked as needing a re-bind and are bound the next time the user switches into each — see [When notifications are paused](#when-notifications-are-paused). Nothing is ever bound for an account that has *not* expressed a preference: a plain sign-in on a device that already holds a push identifier creates no binding.
-</Warning>
+  When `register()` gives the device a new token, the other accounts that are on are marked as needing a re-bind and are bound the next time the user switches into each — see [When notifications are paused](#when-notifications-are-paused).
+</Note>
 
 ### Signing Out Unbinds Automatically
 
@@ -599,7 +599,7 @@ If the built-in hooks do not fit, the transition primitives are exported directl
 
 The raw `setActiveAccount`, `upsertAccount` and `removeAccount` reducers are deliberately **not** exported. They only mutate local state: dispatching `setActiveAccount` can point the active id at an account that is not in the map, and dispatching `removeAccount` drops an account without signing it out server-side. Use `activateStoredAccount` and the `useRemoveAccount` hook instead — they perform the whole flow.
 
-`accountNeedsReauth(entry)`, `accountNeedsPushRebind(entry)` and `isAccountPushEnabled(entry)` are exported for reading those fields off a raw `AccountEntry`, since absent and `false` do not always mean the same thing there. `isAccountPushEnabled` is **reported state** — the value a per-account switch renders as `checked`, with an absent preference reading as enabled. It is not the rule the SDK uses to decide whether to create a binding; that one requires an explicit opt-in and is internal, so no binding is ever created for an account that never asked.
+`accountNeedsReauth(entry)`, `accountNeedsPushRebind(entry)` and `isAccountPushEnabled(entry)` are exported for reading those fields off a raw `AccountEntry`, since absent and `false` do not always mean the same thing there. `isAccountPushEnabled` is `true` only for an account that was turned on; an absent preference (the account never chose) reads as off. It is both the value a per-account switch renders as `checked` and the rule the SDK uses to decide whether to bind, so a switch never shows on for an account with nothing bound behind it.
 
 ## One Project Per App
 

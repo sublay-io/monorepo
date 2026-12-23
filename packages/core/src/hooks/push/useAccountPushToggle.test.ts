@@ -236,9 +236,9 @@ describe("useAccountPushToggle", () => {
     );
   });
 
-  it("reads absent as enabled", () => {
+  it("reads an account that never chose as off", () => {
     const { result } = render();
-    expect(result.current.isAccountPushEnabled("user-2")).toBe(true);
+    expect(result.current.isAccountPushEnabled("user-2")).toBe(false);
     expect(result.current.isAccountPushEnabled("user-missing")).toBe(false);
   });
 

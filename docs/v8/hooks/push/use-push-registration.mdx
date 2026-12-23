@@ -121,10 +121,10 @@ Besides binding the device for the signed-in account, a successful `register()`:
 
 - **remembers this device's token or subscription**, so sign-out, account removal and [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle) can unbind it later;
 - **turns push on for the signed-in account**, as a choice remembered on the device;
-- **turns push on for every other stored account that never made a choice.** Permission belongs to the device, so `register()` answers for accounts that were never asked. An account the user turned off stays off. To let users choose per account, follow with [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle).
-- **marks other accounts to be bound later.** Only the signed-in account is bound now. When the token differs from the one remembered, every other account with push on is marked; when it is the same, only the accounts this call just turned on are marked. A marked account shows `needsPushRebind` in [`useAccounts`](/v8/hooks/auth/use-accounts) and is bound the next time the user switches to it, with the session that switch starts. Binding it now would spend its stored sign-in in the background, which can lock the account out if interrupted.
+- **leaves every other stored account as it was.** The person who answered the permission prompt answered for the signed-in account only. An account that never chose stays off until it turns push on for itself: with `register()` while it is the signed-in account, or with [`useAccountPushToggle`](/v8/hooks/push/use-account-push-toggle).
+- **marks other accounts to be bound later, when the token is new.** Only the signed-in account is bound now. When the token differs from the one remembered, every other account with push on is marked. A marked account shows `needsPushRebind` in [`useAccounts`](/v8/hooks/auth/use-accounts) and is bound the next time the user switches to it, with the session that switch starts. Binding it now would spend its stored sign-in in the background, which can lock the account out if interrupted.
 
-A second `register()` with the same token that turns nothing on marks nothing.
+A second `register()` with the same token marks nothing, and clears `needsPushRebind` on the signed-in account, since it was just bound.
 
 ## `unregister()` Is a Choice the SDK Remembers
 
@@ -196,7 +196,7 @@ export const myPushAdapter: PushTokenAdapter = {
 
 ## Automatic Token Rotation
 
-A device's token can change (reinstall, restore from backup, a refresh by the OS), and bindings to the old token stop working. While the hook is mounted, the SDK handles it: it unbinds the old token for the signed-in account, remembers the new one, binds the signed-in account to it if push is on for that account, and marks every other account with push on as `needsPushRebind`, to be bound when the user next switches to it. Accounts turned off stay off; accounts that never chose are neither marked nor bound. Nothing here asks the user anything.
+A device's token can change (reinstall, restore from backup, a refresh by the OS), and bindings to the old token stop working. While the hook is mounted, the SDK handles it: it unbinds the old token for the signed-in account, remembers the new one, binds the signed-in account to it if push is on for that account, and marks every other account with push on as `needsPushRebind`, to be bound when the user next switches to it. Accounts turned off, and accounts that never chose, are off: they are neither marked nor bound. Nothing here asks the user anything.
 
 How a change is noticed:
 

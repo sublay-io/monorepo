@@ -10,7 +10,7 @@ description: "Add to an entity's view count"
 | **Bundle** | [`entities`](/v8/bundles) |
 | **Rate limit** | 1000 requests per 5 minutes per IP |
 
-Adds to an entity's `views` counter and returns the updated entity.
+Adds to an entity's `views` counter. The answer has no body: to read the new count, [fetch the entity](/v8/api-reference/entities/fetch-entity).
 
 <Warning>
   This endpoint takes a **service key** only, never a user token. Count views from your own backend rather than from the client, so a browser can't inflate the number.
@@ -34,13 +34,9 @@ It always acts as your app: sending `actingUserId` is refused with `400 entity/u
   ```
 </ParamField>
 
-<ParamField body="include" type="string | string[]">
-  Extra data to add to the response. The only value is `files`, in any letter case, as a string or an array: it adds the entity's `files` (images with their variants, `[]` for none and without the `files-images` bundle). Without it the key isn't returned. Any other value is refused with `400 entity/invalid-body`. See [`include` and files](/v8/api-reference/getting-started#include-and-files).
-</ParamField>
-
 ## Response
 
-Returns the stored [Entity](/v8/data-models/entity) record, with `views` after the increment. The fields an entity fetch computes or joins, such as `user`, `commentsCount`, `userReaction` and `nsfwEffective`, aren't included, and the moderation details (`moderationReason`, `moderatedById`, `moderatedByType`) read as `null`.
+`204 No Content`, with no body.
 
 ## Error Responses
 
@@ -55,14 +51,10 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
     ```
   </Accordion>
   <Accordion title="Invalid Body — 400">
-    `count` isn't a JSON integer of at least `1`, or `include` has a value other than `files`. `param` names the field.
+    `count` isn't a JSON integer of at least `1`.
 
     ```json
     { "error": "count: Count must be a positive integer.", "code": "entity/invalid-body", "param": "count" }
-    ```
-
-    ```json
-    { "error": "include: Unknown include `user`. Allowed: files.", "code": "entity/invalid-body", "param": "include" }
     ```
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">

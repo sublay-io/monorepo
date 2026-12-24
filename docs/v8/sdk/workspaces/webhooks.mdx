@@ -5,7 +5,7 @@ description: "The workspace webhook events, their payloads, the member.* vs invi
 
 The `workspaces` bundle sends webhooks across the invitation lifecycle, on workspace deletion, and on roster changes, so your server can keep its own seat or roster copy and workspace-tagged data in sync. This page lists every event, when it fires and what it carries, then shows a receiver.
 
-Events use the project [webhook](/v8/webhooks) mechanism: set the URL and secret in the dashboard; nothing is sent for events the project isn't subscribed to. The dashboard's event list doesn't include the workspace events, so they can't be turned on from it. Every request is signed with HMAC-SHA256 ([Signature verification](/v8/webhooks#signature-verification)). All workspace events are **notifications**, sent after the change is saved: none of them is a validation webhook, your answer changes nothing, and a failed delivery is not retried.
+Events use the project [webhook](/v8/webhooks) mechanism: set the URL and secret on the dashboard's **Settings → Webhooks** page and tick the events you want under **Workspaces** in **Events to Subscribe**; nothing is sent for events the project isn't subscribed to. Every request is signed with HMAC-SHA256 ([Signature verification](/v8/webhooks#signature-verification)). All workspace events are **notifications**, sent after the change is saved through the [delivery queue](/v8/webhooks#delivery): none of them is a validation webhook, your answer changes nothing, and a failed delivery is tried again, up to 8 times over about 24 hours. Events about the same workspace arrive in the order they happened; delivery is at least once, so skip an event whose `id` you already handled.
 
 ## Event Catalog
 
@@ -25,6 +25,8 @@ There are exactly **7** events:
 
 ```json
 {
+  "id": "1c9e5b7a-2d4f-4a6b-8e0c-3f5a7b9d1e2c",
+  "occurredAt": "2026-12-24T10:15:30.120Z",
   "type": "workspace.member.added",
   "projectId": "your-project-id",
   "actingUserId": "f2a9c4d1-7b3e-4e58-a6c0-1d8b5e3f9a24",
@@ -65,7 +67,7 @@ So `member.*` is the stream to mirror your live seat or roster set: only it hear
   Treat **`workspace.deleted` as removing that workspace's entire roster**: on receiving it, drop every seat you hold for that workspace id wholesale. Because the cascade fires one `workspace.deleted` per node, doing this for each event you receive clears the whole subtree.
 </Warning>
 
-This is deliberate. A workspace delete tears down every membership in the subtree at once, so per-member events would be a burst of requests, with no retry, each redundant with the `workspace.deleted` that accompanies it.
+This is deliberate. A workspace delete tears down every membership in the subtree at once, so per-member events would be a burst of requests, each redundant with the `workspace.deleted` that accompanies it.
 
 **User deletion** is different: deleting a user fires `member.removed` for each of their memberships, because the workspaces survive and only their seats disappear. Their pending invitations are deleted without `invite.*` events. A workspace they owned passes to the nearest owner above it or, with none, to its most senior member (that member's `member.removed` fires); one with no member of its own to pass to is deleted with its subtree, with a `workspace.deleted` for each workspace and, unlike a workspace delete, a `member.removed` for each membership in them.
 
@@ -76,10 +78,13 @@ A handler that keeps a seat table in sync. Verify the signature first, as on the
 ```ts
 import crypto from "crypto";
 
-type WorkspaceEvent =
-  | { type: "workspace.invite.created" | "workspace.invite.accepted" | "workspace.invite.declined" | "workspace.invite.revoked"; projectId: string; actingUserId: string | null; data: { invitationId: string; workspaceId: string } }
-  | { type: "workspace.member.added" | "workspace.member.removed"; projectId: string; actingUserId: string | null; data: { workspaceId: string; userId: string } }
-  | { type: "workspace.deleted"; projectId: string; actingUserId: string | null; data: { workspaceId: string } };
+type Envelope = { id: string; occurredAt: string; projectId: string; actingUserId: string | null };
+
+type WorkspaceEvent = Envelope & (
+  | { type: "workspace.invite.created" | "workspace.invite.accepted" | "workspace.invite.declined" | "workspace.invite.revoked"; data: { invitationId: string; workspaceId: string } }
+  | { type: "workspace.member.added" | "workspace.member.removed"; data: { workspaceId: string; userId: string } }
+  | { type: "workspace.deleted"; data: { workspaceId: string } }
+);
 
 // Your own storage: replace with your database.
 const seats = new Map<string, Set<string>>(); // workspaceId -> userIds

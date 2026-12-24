@@ -15,7 +15,7 @@ Approves or removes a published entity in a space. The caller must be an admin o
 - **`remove`** hides the entity. Its author still reads it in full; everyone else, moderators included, gets a placeholder from a fetch by id, and lists, search and AI Ask leave it out. See [Removed entities](/v8/data-models/entity#removed-entities).
 - **`approve`** marks the entity `"approved"`. On a removed entity it brings it back for everyone, in lists and search too.
 
-Each action records `moderationStatus`, `moderatedAt`, `moderatedById` (the acting user), `moderatedByType: "user"` and `moderationReason` on the entity, replacing what an earlier action recorded, and updates `updatedAt`. Nothing else changes: the author isn't notified, no webhook is sent, the author's [reputation](/v8/data-models/reputation) stays as it is, and the entity's comments, reactions and counts are left as they are.
+Each action records `moderationStatus`, `moderatedAt`, `moderatedById` (the acting user), `moderatedByType: "user"` and `moderationReason` on the entity, replacing what an earlier action recorded, and updates `updatedAt`. The [`entity.updated.complete`](/v8/webhooks) webhook is sent with `change: "moderation"`, the entity as saved and the moderator as `actingUserId`. Nothing else changes: the author isn't notified, the author's [reputation](/v8/data-models/reputation) stays as it is, and the entity's comments, reactions and counts are left as they are.
 
 Removing an entity that's already removed succeeds and changes nothing: the first removal's record (who, when, why) stays. A soft-deleted entity (see [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes)) takes no moderation change at all, and the response carries its existing status. An entity deleted in ghost mode can still be moderated; reads keep returning it as a [deleted entity](/v8/data-models/entity#deleted-entities).
 
@@ -133,7 +133,7 @@ Removing an entity that's already removed succeeds and changes nothing: the firs
     ```
   </Accordion>
   <Accordion title="Entity Not Found — 404">
-    No published entity with this id is in this space: the id names nothing, names an entity in another space, or names a draft (a draft is its author's private work, so moderators can't act on it). All answer the same way.
+    No published entity with this id is in this space: the id names nothing, names an entity in another space, or names a draft (a draft is its author's private work, so moderators can't act on it). All answer the same way. Also returned when the entity is deleted for good while the request runs; nothing is changed.
     ```json
     { "error": "Entity not found.", "code": "moderation/entity-not-found" }
     ```

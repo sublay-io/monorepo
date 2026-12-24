@@ -15,7 +15,7 @@ Permanently deletes a workspace and every workspace below it. Only the workspace
 The whole subtree goes in one transaction: for each workspace, its pending and past invitations, its member rows (the owner's profile included) and the workspace itself. Nothing can be restored. Every deleted workspace sends one `workspace.deleted` webhook.
 
 <Note>
-  **No per-member webhooks fire on this path.** The cascade does **not** emit `workspace.member.removed` for the memberships it tears down — one POST per member across a large subtree would flood a delivery layer with no retry or batching, and `workspace.deleted` already says the whole roster is gone. Treat each `workspace.deleted` as removing that node's entire roster. See [Webhooks & lifecycle](/v8/sdk/workspaces/webhooks#deleting-a-workspace-does-not-emit-per-member-events).
+  **No per-member webhooks fire on this path.** The cascade does **not** emit `workspace.member.removed` for the memberships it tears down — one event per member across a large subtree would be a burst of redundant events, and `workspace.deleted` already says the whole roster is gone. Treat each `workspace.deleted` as removing that node's entire roster. See [Webhooks & lifecycle](/v8/sdk/workspaces/webhooks#deleting-a-workspace-does-not-emit-per-member-events).
 </Note>
 
 <Warning>

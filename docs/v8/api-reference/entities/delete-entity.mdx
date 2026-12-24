@@ -89,6 +89,10 @@ The project's switch that turns off [space deletion](/v8/api-reference/spaces/de
 
 Deleting a space erases its entities permanently, soft-deleted ones included, whatever the mode. A deleted user account turns their published entities into deleted entities, as a ghost delete does (see [Delete User](/v8/api-reference/users/delete-user)), in every mode. They have no author, so they belong to your app: a service key naming nobody gets `404 entity/delete-failed`, and any other caller gets the usual refusal for an entity with no author (`403 entity/forbidden`, or `404 entity/not-found` without read access to its space). Only deleting their space, or the dashboard's **Database** editor, erases them.
 
+## Webhooks
+
+A delete sends [`entity.deleted.complete`](/v8/webhooks#deletes-and-cascades) with the entity as it was just before the delete and `deletion` set by the mode: `"hard"` for a permanent delete, `"soft"` for a soft delete, `"ghost"` for a ghost delete, except a draft in ghost mode, which is deleted for good (`"hard"`). A delete that removes the entity for good (a permanent delete, or a draft in ghost mode) also sends `comment.deleted.complete` (`"hard"`) for each of the entity's comments, and `comment.updated.complete` with `change: "comment-deleted"` for each comment elsewhere that quoted one of them. A soft delete of an entity already in the trash sends nothing. Every event names the caller in `actingUserId` (`null` for a service key naming nobody).
+
 ## Response
 
 Returns `204 No Content` on success. A permanent delete removes the entity's reports with it; a soft or ghost delete keeps them and [closes](/v8/api-reference/reports/create-report) the open one (`status: "auto-closed"`).

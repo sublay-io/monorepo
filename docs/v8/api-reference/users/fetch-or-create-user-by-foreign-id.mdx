@@ -18,7 +18,9 @@ Everything goes in the JSON request body, so the profile, `secureMetadata` inclu
 - **No user:** the user is created with the body's profile, `201`.
 - **Two concurrent calls for the same new `foreignId`:** one user is created. The call that loses the race answers `200` with that user.
 
-A created user has the role `visitor`, no email and no password; the profile fields are all it gets. Creating sends no webhook and no notification, and isn't held back by the project's stored-records limit.
+A created user has the role `visitor`, no email and no password; the profile fields are all it gets. Creating sends no notification, and isn't held back by the project's stored-records limit.
+
+Before a user is created, your `user.created` [validation webhook](/v8/webhooks#validation-events-blocking) can refuse them (`400 user/webhook-validation-failed`); it gets the profile fields that will be saved, fields with no value left out, and `actingUserId` `null`. An existing user is returned without it. Once the user is created, `user.created.complete` is sent with the user as saved and `actingUserId` `null`. When two concurrent calls both create, each runs `user.created`, and only the call whose user is saved sends `user.created.complete`; a call refused by your webhook still answers `200` with the user the other call created.
 
 <Note>
   If the user exists and has blocked the viewer — the user named in `actingUserId` — this returns `404`, the same response as the read. Nothing is created. Requires the `moderation` bundle.
@@ -197,6 +199,13 @@ Returns HTTP `200` (an existing user) or `201` (a user this request created), wi
       "code": "user/wrong-location",
       "param": "foreignId"
     }
+    ```
+  </Accordion>
+  <Accordion title="Rejected by Validation Webhook — 400">
+    Returned when no user has the `foreignId` and your `user.created` [validation webhook](/v8/webhooks#validation-events-blocking) rejects the new user. `error` carries the `message` your webhook returned, as described in [Validation events](/v8/webhooks#validation-events-blocking) (`Validation rejected.` when it returned none). No user is created.
+
+    ```json
+    { "error": "Validation rejected.", "code": "user/webhook-validation-failed" }
     ```
   </Accordion>
   <Accordion title="Service Key Required — 403">

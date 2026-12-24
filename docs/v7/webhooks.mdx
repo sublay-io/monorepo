@@ -14,7 +14,9 @@ Webhooks are configured per project in the dashboard. You need to set:
 
 - **Webhook URL** — the endpoint on your server that Sublay will call
 - **Webhook secret** — a shared secret used to sign outgoing requests and verify incoming responses
-- **Subscribed events** — the specific event types you want to receive (you only get called for events you opt into)
+- **Subscribed events** — the specific event types you want to receive (you only get called for events you opt into), ticked under **Events to Subscribe**, grouped by record: Users, Entities, Comments, Spaces, Messages, Notifications and Workspaces. The [workspace events](/v7/sdk/workspaces/webhooks) are ticked there too. An event that belongs to a bundle can be ticked only when the project has that bundle.
+
+The **Test Webhook** card on the same page sends a sample of the event you pick, whether or not the project subscribes to it, to the address in the **Webhook URL** field, signed with your saved secret. The samples use the layout of the events the dashboard's own actions send (see [Changes made from the dashboard](#changes-made-from-the-dashboard)), with `id`, `occurredAt`, `change` and `deletion` where they apply, so they can differ from what the v7 API sends; their `data` is made up, and their file links are signed but point to no stored file. The test reports success only when your endpoint answers with a `2xx` status within 10 seconds (redirects aren't followed); otherwise it shows the status your endpoint answered, `timeout`, or the connection error. Your answer's body isn't read.
 
 ---
 
@@ -36,6 +38,14 @@ These fire after an operation completes. Your server is notified but the origina
 | `space.updated.complete` | A space has been updated |
 | `message.created.complete` | A new chat message has been sent |
 | `notification.created` | An app notification was created for a user |
+| `user.deleted.complete` | A user was deleted from the dashboard (only from there: see below) |
+| `entity.deleted.complete` | An entity was deleted from the dashboard |
+| `comment.deleted.complete` | A comment was deleted from the dashboard |
+| `space.deleted.complete` | A space was deleted from the dashboard |
+| `message.updated.complete` | A chat message was removed while handling its report in the dashboard, or a user deletion made from the dashboard cleared a mention of the user in it (`change: "user-deleted"`) |
+| `message.deleted.complete` | A chat message was deleted with its sender's account from the dashboard |
+
+The six events above, and the update events the dashboard's own actions send, are described in [Changes made from the dashboard](#changes-made-from-the-dashboard). Requests to the v7 API never send them.
 
 The `notification.created` event is the primary mechanism for bridging Sublay's in-app notification system to push notifications, email, or any other delivery channel your app uses.
 
@@ -68,6 +78,33 @@ These fire before an operation is committed. Sublay waits for your response. If 
 <Warning>
   Validation webhooks are synchronous. A slow or unavailable webhook endpoint will block the operation and cause it to fail. Ensure your webhook handler is fast and reliable.
 </Warning>
+
+---
+
+## Changes Made from the Dashboard
+
+Some actions in the Sublay dashboard change records, and send webhooks to every project subscribed to them, in the layout v8 projects receive. Requests to the v7 API keep the layout described on the rest of this page.
+
+| Dashboard action | Events |
+|---|---|
+| Handling a report by removing the content, or changing the entity's metadata | `entity.updated.complete`, `comment.updated.complete` or `message.updated.complete`, with `change: "moderation"` |
+| Switching NSFW on an entity | `entity.updated.complete`, `change: "nsfw"` |
+| Switching NSFW on a space | `space.updated.complete`, `change: "nsfw"`, for the space and for each space below it whose effective NSFW value changed |
+| Restoring an entity in the **Database** editor | `entity.updated.complete`, `change: "restore"` |
+| Deleting an entity in the **Database** editor | `entity.deleted.complete` (`"hard"`), plus `comment.deleted.complete` (`"hard"`) for each of its comments |
+| Deleting a comment in the **Database** editor | `comment.deleted.complete` (`"hard"`) for the comment and each of its replies |
+| Deleting a space in the **Database** editor | `"hard"` delete events for each space of the tree, each entity, each comment and each message of the spaces' chats |
+| Deleting a user (one, several, or in the **Database** editor) | `user.deleted.complete` (`"hard"`); `entity.deleted.complete` for each of the user's entities (`"ghost"` for published ones, `"hard"` for drafts); `comment.deleted.complete` and `message.deleted.complete` (`"ghost"`) for each of their comments and messages; `space.updated.complete` (`change: "user-deleted"`) for each space the user owned, passed to a new owner or left with none; `entity.updated.complete`, `comment.updated.complete` or `message.updated.complete` (`change: "user-deleted"`) for each record of someone else that mentioned the user or named them as its moderator; and the [workspace events](/v7/sdk/workspaces/webhooks), in the envelope below (with `id` and `occurredAt`) and through the same queue |
+
+Whenever one of these removes a comment for good, each comment that quoted it gets `comment.updated.complete` with `change: "comment-deleted"`. Dismissing a report, or deleting a file in the **Database** editor, sends nothing.
+
+What these events carry:
+
+- **The envelope** has `id` (the event's unique id, the same on every try), `occurredAt` (when the change happened, as an ISO date), `type`, `projectId`, `actingUserId` (always `null`: no user acted), `data`, and `change` on update events or `deletion` on delete events. Message events also carry `conversationType` beside `data`.
+- **`change`** says what kind of change it was: `"moderation"`, `"nsfw"`, `"restore"`, `"user-deleted"` or `"comment-deleted"`. **`deletion`** says what happened to the record: `"ghost"` (it stays as a placeholder with its content cleared), `"hard"` (it is gone).
+- **`data`** is the record as saved, or, on a delete event, as it was just before the delete. An entity carries every stored field, its author as `user` and, with the files-images bundle, its `files` with signed links that stop working 24 to 48 hours after the event was sent. A comment carries every stored field, with its parent in `parentCommentId` (no `parentId`) and its author as `user`. A message carries the stored message, its sender as `user` and, with the files-images bundle, its `files`. A user carries the stored user without password data, `email` and `secureMetadata` included. A space carries the same fields as the other space events. A delete event can carry links to files the delete removed: those don't open.
+
+These events are sent through a queue. Your endpoint must answer with a `2xx` status within 10 seconds, and redirects aren't followed; otherwise the event is tried again, up to 8 times over about 24 hours (waits of 30 seconds, 2 and 10 minutes, 30 minutes, 2, 6 and 15 hours), then dropped. Events about the same record arrive in the order they happened, events about different records in any order. An event can arrive twice, so skip an `id` you already handled. Saving the webhook settings drops the waiting events of the types you unticked, and all of them when you clear the URL or the secret. After 20 failed sends in a row, sending to the project pauses for a while and resumes with one try; saving the webhook settings ends the pause. A project can have at most 100,000 events or 50 MB of event data waiting: a change made past that is still saved, but its events are dropped.
 
 ---
 

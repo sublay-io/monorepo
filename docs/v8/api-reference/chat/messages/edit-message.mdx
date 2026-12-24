@@ -16,7 +16,7 @@ A suspended user can't edit (`403 user/suspended`), also when a service key acts
 
 If no fields actually changed — including resending the GIF, metadata or mentions the message already has — the endpoint returns the current message without updating `editedAt`, and no `message:updated` event is sent.
 
-When something changed, `editedAt` is set to the current time and every connected socket in the conversation's room gets `message:updated` with the message's `content`, `gif`, `mentions`, `metadata` and `editedAt` (see [Real-time](/v8/sdk/chat/real-time)). The conversation's `lastMessage` shows the new text on the next read; `lastMessageAt` doesn't change. No webhook is sent, and nobody is notified.
+When something changed, `editedAt` is set to the current time and every connected socket in the conversation's room gets `message:updated` with the message's `content`, `gif`, `mentions`, `metadata` and `editedAt` (see [Real-time](/v8/sdk/chat/real-time)). The conversation's `lastMessage` shows the new text on the next read; `lastMessageAt` doesn't change. The [`message.updated.complete`](/v8/webhooks) webhook is sent with `change: "edit"` and the message as saved. Nobody is notified.
 
 An edit keeps no earlier version. When it changes the text, the old text's [AI search](/v8/semantic-search-ai) entry is removed as part of the edit, and the new text is indexed after the response (when the project's plan includes AI search), so it can take a moment to become searchable.
 

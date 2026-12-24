@@ -15,7 +15,7 @@ Approves or removes a comment in a space; a comment is in its entity's space. Th
 - **`remove`** turns the comment into a [placeholder](/v8/data-models/comment#placeholders) for everyone but its author, moderators included: it keeps its place in the thread, and the replies under it stay as they are. Its author still reads it in full. Search and AI Ask leave it out, and it can't take new replies or reactions.
 - **`approve`** marks the comment `"approved"`. On a removed comment it brings it back for everyone.
 
-Each action records `moderationStatus`, `moderatedAt`, `moderatedById` (the acting user), `moderatedByType: "user"` and `moderationReason` on the comment, replacing what an earlier action recorded, and updates `updatedAt`. Nothing else changes: the author isn't notified, no webhook is sent, the author's [reputation](/v8/data-models/reputation) stays as it is, and `repliesCount` and the entity's `commentsCount` still count the comment.
+Each action records `moderationStatus`, `moderatedAt`, `moderatedById` (the acting user), `moderatedByType: "user"` and `moderationReason` on the comment, replacing what an earlier action recorded, and updates `updatedAt`. The [`comment.updated.complete`](/v8/webhooks) webhook is sent with `change: "moderation"`, the comment as saved and the moderator as `actingUserId`. Nothing else changes: the author isn't notified, the author's [reputation](/v8/data-models/reputation) stays as it is, and `repliesCount` and the entity's `commentsCount` still count the comment.
 
 Removing a comment that's already removed succeeds and changes nothing: the first removal's record (who, when, why) stays. A comment its author deleted takes no moderation change at all, removal or approval: it stays deleted, and the response carries its existing status. A comment on a soft-deleted entity is found and moderated as usual.
 
@@ -121,7 +121,7 @@ Removing a comment that's already removed succeeds and changes nothing: the firs
     ```
   </Accordion>
   <Accordion title="Comment Not Found — 404">
-    No comment with this id is in this space (a comment is in its entity's space): the id names nothing, or names a comment in another space. Both answer the same way.
+    No comment with this id is in this space (a comment is in its entity's space): the id names nothing, or names a comment in another space. Both answer the same way. Also returned when the comment is deleted for good while the request runs; nothing is changed.
     ```json
     { "error": "Comment not found.", "code": "moderation/comment-not-found" }
     ```

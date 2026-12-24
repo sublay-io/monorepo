@@ -94,7 +94,7 @@ Every broadcast event's `data` is the record as saved, built without any viewer'
 
 - **User events** (`user.created.complete`, `user.updated.complete`, `user.deleted.complete`): the saved user, `email` and `secureMetadata` included, without its password data. No file rows: the avatar and banner are `avatarFileId` and `bannerFileId`.
 - **Entity events** (`entity.created.complete`, `entity.updated.complete`, `entity.deleted.complete`): the saved entity with every stored field, `commentsCount`, `userReaction` (always `null`: a webhook has no viewer) and `nsfwEffective`, its author as `user` (the author's public profile fields, with `avatarFile` and `bannerFile` when the files-images bundle is installed, `null` for an entity with no author), and its `files` (signed links, in order, images with their variants) whenever the files-images bundle is installed, whatever the request asked for. An entity's `nsfwEffective` is its own `nsfw` or its space's `nsfwEffective`, so it also changes when a space's NSFW value changes, and that sends no entity event: each space whose `nsfwEffective` changes gets a `space.updated.complete` instead (`change: "nsfw"`, or `"edit"` for a space whose own `nsfw` was edited through the API). When one arrives with a new `nsfwEffective`, recompute `nsfwEffective` for the entities you store in that space.
-- **Comment events** (`comment.created.complete`, `comment.updated.complete`, `comment.deleted.complete`): the saved comment with every stored field, including `parentCommentId` (the parent comment on a reply, `null` on a top-level comment), `referencedCommentId`, `mentions`, `attachments`, `gif`, `spaceId`, `userDeletedAt`, `parentDeletedAt`, `deletedAt` and the moderation fields. The author is `user`, in the same shape as on entity events (`null` for a comment with no author). `upvotes` and `downvotes` are legacy columns (use `reactionCounts`). `reactionCounts` holds the comment's reaction counts as stored when the event was made; reactions send no event of their own, so it can be out of date.
+- **Comment events** (`comment.created.complete`, `comment.updated.complete`, `comment.deleted.complete`): the saved comment with every stored field, including `parentCommentId` (the parent comment on a reply, `null` on a top-level comment), `referencedCommentId`, `mentions`, `attachments`, `gif`, `spaceId`, `userDeletedAt`, `parentDeletedAt`, `deletedAt` and the moderation fields. The author is `user`, in the same shape as on entity events (`null` for a comment with no author), and the comment's `files` (signed links, in order, images with their variants) come whenever the files-images bundle is installed, whatever the request asked for. `upvotes` and `downvotes` are legacy columns (use `reactionCounts`). `reactionCounts` holds the comment's reaction counts as stored when the event was made; reactions send no event of their own, so it can be out of date.
 - **Space events** (`space.created.complete`, `space.updated.complete`, `space.deleted.complete`): `id`, `shortId`, `userId`, `name`, `slug`, `description`, `readingPermission`, `postingPermission`, `visibility`, `nsfw`, `nsfwEffective`, `requireJoinApproval`, `metadata`, `parentSpaceId`, `depth`, `createdAt` and `updatedAt`. `postingPermission` is `"anyone"`, `"members"`, or `"team"` (only the space's admins and moderators, including those of the spaces above it, may post). The avatar, the banner and the access fields aren't in it.
 - **Message events** (`message.created.complete`, `message.updated.complete`, `message.deleted.complete`): `data` is the saved message: `id`, `conversationId`, `spaceId` (the space of a space chat, otherwise `null`), `userId` (the sender), `content`, `gif`, `mentions`, `metadata`, `parentMessageId`, `quotedMessageId`, `threadReplyCount`, `editedAt`, `userDeletedAt`, `moderationStatus`, `moderatedAt`, `moderatedById`, `moderatedByType`, `moderationReason`, `createdAt` and `updatedAt`; the sender as `user`, in the same shape as an entity's author (`null` when the sender no longer exists); and, when the files-images bundle is installed, the message's `files`. Reactions aren't in it. Beside `data`, every message event carries `conversationType` (`"direct"`, `"group"` or `"space"`), and `message.created.complete` also `recipientIds` and `totalRecipientCount`.
 - **`notification.created`**: `{ projectId, userId, type, action, metadata }`: the recipient, the [notification type](/v8/data-models/app-notification), its action and its metadata. It has no notification `id`, `isRead` or `createdAt`. Use it to deliver notifications through a channel of your own, such as email or SMS; [Webhook integration](/v8/sdk/app-notifications/webhook-integration) has the details. Push notifications don't need it: with the [`push` bundle](/v8/push-notifications), Sublay sends them itself, without waiting for this webhook.
@@ -127,8 +127,29 @@ The update validation events carry `change` in the envelope, like the broadcast 
 `data` carries the record as it will be saved (see [Fields with no value](#fields-with-no-value)):
 
 - **`entity.updated`** has two shapes. With `change: "edit"` it carries `{ id, foreignId, userId }` and only the fields the request changes: a field left out is unchanged, and `null` means cleared. With `change: "publish"` it carries the whole entity as it will go live, with `isDraft: false` and the new `createdAt` (publishing resets it); here a field left out has no value.
-- **`comment.created`** and **`comment.updated`** carry the comment in the same shape as the comment broadcast events, with its author as `user`. `comment.created` has no `id` or `createdAt` yet, and leaves out fields with no value, so a top-level comment has no `parentCommentId`.
-- **`message.created`** has its own layout: `{ message, sender, conversationType, recipientIds, totalRecipientCount }`. `message` has `conversationId`, `content`, `gif`, `mentions`, `parentMessageId` and `metadata` (no `id` or `createdAt` yet), `sender` has only the sender's `id` (`name`, `username` and `avatar` are `null`), `recipientIds` is empty and `totalRecipientCount` is `0`.
+- **`comment.created`** and **`comment.updated`** carry the comment in the same shape as the comment broadcast events, with its author as `user` but without `files`. `comment.created` has no `id` or `createdAt` yet, and leaves out fields with no value, so a top-level comment has no `parentCommentId`.
+- **`message.created`** carries the message in the same shape as the message broadcast events, with its sender as `user`, and `conversationType` beside `data`. The message isn't saved yet, so `data` has `conversationId`, `spaceId` (in a space chat), `userId`, `content`, `gif`, `mentions`, `metadata`, `parentMessageId` and `quotedMessageId`, leaving out those with no value; it has no `id`, timestamps, `threadReplyCount` or moderation fields. The envelope has no `recipientIds` or `totalRecipientCount`.
+
+The `entity.created`, `comment.created` and `message.created` checks run before the request's files are uploaded, so they carry no `files`.
+
+```json
+{
+  "type": "message.created",
+  "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
+  "actingUserId": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+  "conversationType": "group",
+  "data": {
+    "conversationId": "3b4c5d6e-7f8a-4b9c-8d0e-1f2a3b4c5d6e",
+    "userId": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+    "content": "Hello, world!",
+    "mentions": [],
+    "metadata": { "topic": "trail-runs" },
+    "user": { "id": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f", "name": "Maya Cohen", "username": "maya" }
+  }
+}
+```
+
+(`user` is shortened here; it has the same fields as on the broadcast events.)
 
 When the project requires email verification before sign-in, the `user.created` validation webhook runs on every email/password sign-up, including one for an email that already has an account, where nothing is then created. `user.created.complete` is sent when the account is created at sign-up, before the user has confirmed their email.
 
@@ -263,7 +284,7 @@ A validation event has no `id` or `occurredAt`:
 | `actingUserId` | The user who acted: the signed-in user, or the user a service key acts as (named in `actingUserId`). `null` when no user acted. See [Who acted](#who-acted) |
 | `change` | Update events only (`*.updated.complete`, and the update validation events): what kind of change it was. See the [`change` values](#broadcast-events-non-blocking) |
 | `deletion` | Delete events only (`*.deleted.complete`): `"ghost"`, `"soft"` or `"hard"` |
-| `conversationType` | Message broadcast events only: `"direct"`, `"group"` or `"space"` |
+| `conversationType` | Message events only (the message broadcast events and `message.created`): `"direct"`, `"group"` or `"space"` |
 | `recipientIds`, `totalRecipientCount` | `message.created.complete` only: who the message is for, and how many |
 | `data` | The event's payload, described above for each event |
 
@@ -290,7 +311,7 @@ The update events, the delete events and the user, entity, comment and space `.c
 
 Validation events carry the write as it will be saved, and broadcast events carry the saved record. A field with no value appears like this:
 
-- **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`. In `message.created` the rule covers the `message` object, so a message that isn't a reply has no `parentMessageId`. `entity.updated` with `change: "publish"` follows the same rule.
+- **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`, and a message that isn't a reply has no `parentMessageId`. `entity.updated` with `change: "publish"` follows the same rule.
 - **Broadcast events** carry the saved record, so the same fields arrive there as `null` instead of being left out. Read a missing key and `null` the same way.
 - **`user.updated`, and `entity.updated` with `change: "edit"`**, carry the record's `id` and the fields the request changes (`entity.updated` also its `foreignId` and `userId`). A field the request cleared is `null`; a field it didn't touch is absent.
 - **`space.updated` and `comment.updated`** carry the record as it will be saved, so a field with no value, such as a space's `slug` or `description`, is `null`.

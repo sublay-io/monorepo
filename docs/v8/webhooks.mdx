@@ -24,7 +24,7 @@ Only the events below are sent. Custom tables, calendar events and collections s
 
 ### Broadcast Events (Non-blocking)
 
-These are sent after the change is saved, through a delivery queue: no request waits for your endpoint, a failed delivery is tried again, and your answer changes nothing except whether Sublay counts the delivery as done ([Delivery](#delivery)). Answer `2xx` quickly and do slow work afterwards.
+These are sent after the change is saved, through a delivery queue: no request waits for your endpoint, a failed delivery is tried again, and your answer changes nothing except whether Sublay counts the delivery as done ([Delivery](#delivery)). Answer `2xx` quickly and do slow work afterwards. Store the event (its `id` and payload) durably before you answer `2xx`, then process it from that store: Sublay doesn't retry an event you answered, so an event held only in memory is lost if your server stops before handling it.
 
 | Event | Bundle | Sent when |
 |-------|--------|-----------|
@@ -346,8 +346,9 @@ import http from "node:http";
 const WEBHOOK_SECRET = process.env.SUBLAY_WEBHOOK_SECRET!;
 const MAX_AGE_MS = 5 * 60 * 1000;
 
-// Ids of the broadcast events already handled. Use a database table in production.
-const handledEventIds = new Set<string>();
+// Broadcast events received, by id. Use a database table in production, so an
+// event survives a crash after you answer, and process the events from it.
+const storedEvents = new Map<string, string>();
 
 function isValidSignature(rawBody: string, signature: string, timestamp: string): boolean {
   const expected = crypto
@@ -411,10 +412,11 @@ http
         return;
       }
 
-      // A broadcast event: acknowledge first, then do the slow work.
+      // A broadcast event: store it, answer, then do the slow work from the store.
+      const isRepeat = !!event.id && storedEvents.has(event.id); // a repeat delivery
+      if (event.id && !isRepeat) storedEvents.set(event.id, rawBody);
       sendJson(res, 200, { received: true });
-      if (event.id && handledEventIds.has(event.id)) return; // a repeat delivery
-      if (event.id) handledEventIds.add(event.id);
+      if (isRepeat) return;
       console.log(`Received ${event.type}`, event.change ?? event.deletion ?? "", event.data);
     });
   })

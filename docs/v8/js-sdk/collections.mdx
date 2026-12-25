@@ -34,12 +34,12 @@ const recipes = await sublay.collections.createNewCollection({
 </ParamField>
 
 <ParamField body="name" type="string" required>
-  The collection's name: 1 to 255 characters after trimming. No other collection in the same parent may have it, case included: a repeated name fails and creates nothing.
+  The collection's name: 1 to 255 characters after trimming. No other collection in the same parent may have it, case included: a repeated name is refused with `409 collection/name-taken` and creates nothing.
 </ParamField>
 
 **Returns:** `Promise<Collection>`, the new [collection](/v8/data-models/collection), with an `entityCount` of `0`.
 
-**Errors:** `400 collection/invalid-parent` (the parent doesn't exist, or isn't the signed-in user's), `400 collection/invalid-body` (`name` is blank or too long), `403 user/suspended`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Sub-Collection](/v8/api-reference/collections/create-sub-collection#error-responses) for the full list.
+**Errors:** `400 collection/invalid-parent` (the parent doesn't exist, or isn't the signed-in user's), `400 collection/invalid-body` (`name` is blank or too long), `403 user/suspended`, `409 collection/name-taken` (another collection in the same parent has this name). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Sub-Collection](/v8/api-reference/collections/create-sub-collection#error-responses) for the full list.
 
 ---
 
@@ -170,12 +170,12 @@ const collection = await sublay.collections.updateCollection({
 </ParamField>
 
 <ParamField body="name" type="string" required>
-  The new name, under the same rules as in [`createNewCollection`](#createnewcollection). A name already used in the same parent fails and changes nothing.
+  The new name, under the same rules as in [`createNewCollection`](#createnewcollection). A name already used in the same parent is refused with `409 collection/name-taken` and changes nothing.
 </ParamField>
 
 **Returns:** `Promise<Collection>`, the updated [collection](/v8/data-models/collection).
 
-**Errors:** `404 collection/not-found` (missing, not the signed-in user's, or the root collection), `400 collection/invalid-body` (`name` is blank or too long), `403 user/suspended`.
+**Errors:** `404 collection/not-found` (missing, not the signed-in user's, or the root collection), `400 collection/invalid-body` (`name` is blank or too long), `403 user/suspended`, `409 collection/name-taken` (another collection in the same parent has this name).
 
 ---
 

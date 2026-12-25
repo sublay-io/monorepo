@@ -74,7 +74,7 @@ Every `*.updated.complete` event carries `change`, which says what kind of chang
 
 Changes that change no saved record send nothing: dismissing a report, a ban or kick that a report decision applies, a removal of something already removed, a soft delete of an entity already in the trash.
 
-A few changes alter what an event carries and still send nothing: counters (reactions, votes, views, reputation, a user's `lastActive`), deleting a file in the dashboard's data editor, and an entity's `nsfwEffective` when a space above it changes its NSFW value. For the last one, the space gets a `space.updated.complete`: recompute `nsfwEffective` for the entities you store in it.
+A few changes alter what an event carries and still send nothing: counters (reactions, votes, views, reputation, a user's `lastActive`), deleting a file in the dashboard's data editor, and an entity's `nsfwEffective` when a space above it changes its NSFW value. A record's `updatedAt` also moves on writes that send no event, such as a password change. For the last one, the space gets a `space.updated.complete`: recompute `nsfwEffective` for the entities you store in it.
 
 #### Deletes and Cascades
 
@@ -130,9 +130,9 @@ How `changedFields` is worked out:
 - Computed fields are listed when they differ: `files` on entity and comment events when files were added or removed, `avatarFile` and `bannerFile` with `avatarFileId` and `bannerFileId` when a user's or space's avatar or banner changes, and a user's `suspensions` and `identities`.
 - Three computed fields are read when the event is made and can change without the request: `commentsCount` (a comment added at the same moment), an entity's `nsfwEffective` (its space's NSFW value) and a user's `suspensions` (a suspension that ended between the two reads). They can turn up in `changedFields` for a request that didn't touch them. This is rare.
 
-For two events about the same record, the later event's `previous` equals the earlier event's `data` in the record's own fields, unless something in between changed the record and sent no event:
+For two events about the same record, the later event's `previous` equals the earlier event's `data` in the record's own fields, unless something in between changed the record and sent no event. Compare file objects (`avatarFile`, `bannerFile`, each of `files`, and those inside `user`) by their `id`: their links are signed again on every send, so they never match as text. `updatedAt` can also move on writes that send no event, such as a password change or a `lastActive` update. The changes that send no event:
 
-- counters: `reactionCounts`, `upvotes` and `downvotes`, `commentsCount`, `threadReplyCount`, an entity's `score`, `scoreUpdatedAt`, `views` and `sharesCount`, and a user's `reputation`;
+- counters: `reactionCounts`, `upvotes` and `downvotes`, `commentsCount`, `threadReplyCount`, an entity's `score`, `scoreUpdatedAt`, `views` and `sharesCount`, a user's `reputation`, and a user's `lastActive`;
 - a suspension that ends, which changes `suspensions` with no event;
 - an entity's `nsfwEffective` following its space;
 - a space's access settings changed from a space above it, which sends no event for the spaces below;

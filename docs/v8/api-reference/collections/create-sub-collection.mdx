@@ -12,7 +12,7 @@ description: "Create a new sub-collection inside an existing collection"
 
 Creates a collection inside one of the user's collections. Collections are private: each belongs to one user, and only that user, or a service key naming them, can read or change it.
 
-The parent can be the [root collection](/v8/api-reference/collections/fetch-root) or any collection under it: there is no limit on depth, or on how many collections a user has. Names are unique within a parent: two collections under the same parent can't have the same name. The comparison is exact, so `Recipes` and `recipes` are different names, and the same name can be used under another parent. A create that repeats a name fails and creates nothing, so check the names under the parent first.
+The parent can be the [root collection](/v8/api-reference/collections/fetch-root) or any collection under it: there is no limit on depth, or on how many collections a user has. Names are unique within a parent: two collections under the same parent can't have the same name. The comparison is exact, so `Recipes` and `recipes` are different names, and the same name can be used under another parent. A create that repeats a name is refused with `409 collection/name-taken` and creates nothing.
 
 ## Path Parameters
 
@@ -137,6 +137,13 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Name Taken — 409">
+    Another collection under the same parent already has this name, case included. Nothing is created.
+
+    ```json
+    { "error": "A collection with this name already exists in this collection.", "code": "collection/name-taken", "param": "name" }
     ```
   </Accordion>
 </AccordionGroup>

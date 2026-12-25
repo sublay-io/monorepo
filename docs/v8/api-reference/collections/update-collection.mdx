@@ -12,7 +12,7 @@ description: "Rename a collection"
 
 Renames a collection. Only its owner may, and the name is the only thing that can be changed: a collection can't be moved to another parent.
 
-The root collection can't be renamed: it answers `404 collection/not-found`. Names are unique within a parent: two collections under the same parent can't have the same name. The comparison is exact, so `Recipes` and `recipes` are different names, and the same name can be used under another parent. A rename to a name already used there fails and changes nothing.
+The root collection can't be renamed: it answers `404 collection/not-found`. Names are unique within a parent: two collections under the same parent can't have the same name. The comparison is exact, so `Recipes` and `recipes` are different names, and the same name can be used under another parent. A rename to a name already used there is refused with `409 collection/name-taken` and changes nothing. Renaming a collection to the name it already has isn't a conflict.
 
 ## Path Parameters
 
@@ -125,6 +125,13 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
 
     ```json
     { "error": "No user with this actingUserId exists in this project.", "code": "collection/user-not-found" }
+    ```
+  </Accordion>
+  <Accordion title="Name Taken — 409">
+    Another collection under the same parent already has this name, case included. Nothing is renamed.
+
+    ```json
+    { "error": "A collection with this name already exists in this collection.", "code": "collection/name-taken", "param": "name" }
     ```
   </Accordion>
 </AccordionGroup>

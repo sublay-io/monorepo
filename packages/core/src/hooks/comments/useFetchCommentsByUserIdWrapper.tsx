@@ -28,7 +28,7 @@ export interface UseFetchCommentsByUserIdWrapperProps
   limit?: number;
   include?: CommentIncludeParam;
   defaultSortBy?: CommentsSortByOptions;
-  /** Applies to every sort. Defaults to `"desc"`. */
+  /** For `"createdAt"` and `"top"`; ignored with `"controversial"`. Defaults to `"desc"`. */
   defaultSortDir?: "asc" | "desc";
   /** With `sortBy: "top"`: rank by this reaction's raw count (server default `"upvote"`). */
   defaultSortByReaction?: ReactionType;

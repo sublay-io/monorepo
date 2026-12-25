@@ -22,7 +22,7 @@ interface FetchManyCommentsBaseProps extends SpaceReputationContextParams {
   cursor?: string | null;
   /** Sort for the level being fetched (server default "createdAt"). */
   sortBy?: CommentsSortBy;
-  /** Applies to every sort (server default "desc"). */
+  /** For "createdAt" and "top"; not accepted with "controversial" (server default "desc"). */
   sortDir?: "asc" | "desc";
   /** With `sortBy: "top"` only: rank by this reaction's raw count (server default "upvote"). Not sent with any other sort. */
   sortByReaction?: ReactionType;

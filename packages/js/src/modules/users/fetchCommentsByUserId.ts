@@ -28,7 +28,7 @@ export interface FetchCommentsByUserIdBaseProps extends SpaceReputationContextPa
   blockedFilter?: "exclude" | "include-outbound-blocked";
   /** Server default "createdAt". */
   sortBy?: CommentsSortBy;
-  /** Applies to every sort (server default "desc"). */
+  /** For "createdAt" and "top"; not accepted with "controversial" (server default "desc"). */
   sortDir?: "asc" | "desc";
   /** With `sortBy: "top"` only (server default "upvote"); not sent with any other sort. */
   sortByReaction?: ReactionType;

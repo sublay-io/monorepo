@@ -297,7 +297,7 @@ await sublay.workspaces.deleteWorkspace({
 });
 ```
 
-Only the workspace's owner, or the owner of a workspace above it, can delete it. One `workspace.deleted` webhook is sent for each deleted workspace, and no `workspace.member.removed` for the members that went with them (see [Webhooks](/v8/sdk/workspaces/webhooks)).
+Only the workspace's owner, or the owner of a workspace above it, can delete it. One `workspace.deleted.complete` webhook is sent for each deleted workspace, and no `workspace.member.removed.complete` for the members that went with them (see [Webhooks](/v8/sdk/workspaces/webhooks)).
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="actingUserId" type="string" required>The user to act as: the workspace's owner or the owner of a workspace above it. Sent in the query string.</ParamField>
@@ -324,7 +324,7 @@ const workspace = await sublay.workspaces.transferWorkspaceOwnership({
 });
 ```
 
-The new owner doesn't have to be a member. If they were, their member row keeps only its `title` and `metadata`, and a `workspace.member.removed` webhook is sent for their old membership. The previous owner keeps their `title` and `metadata` when demoted and loses them when removed. Naming the current owner as `newOwnerId` changes nothing. See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership).
+The new owner doesn't have to be a member. If they were, their member row keeps only its `title` and `metadata`, and a `workspace.member.removed.complete` webhook is sent for their old membership. The previous owner keeps their `title` and `metadata` when demoted and loses them when removed. Naming the current owner as `newOwnerId` changes nothing. See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership).
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="actingUserId" type="string" required>The user to act as: the workspace's owner or the owner of a workspace above it.</ParamField>
@@ -522,7 +522,7 @@ await sublay.workspaces.removeWorkspaceMember({
 });
 ```
 
-Needs `remove-member`. An acting user with a member row here, who isn't an owner or ancestor owner, can remove only members ranked below them. The owner can't be removed (`409 workspace/sole-owner`). Fires `workspace.member.removed`.
+Needs `remove-member`. An acting user with a member row here, who isn't an owner or ancestor owner, can remove only members ranked below them. The owner can't be removed (`409 workspace/sole-owner`). Fires `workspace.member.removed.complete`.
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="targetUserId" type="string" required>The member to remove. The acting user's own id is refused with `400 workspace/own-member-id`: use [leaveWorkspace](#leaveworkspace).</ParamField>
@@ -547,7 +547,7 @@ await sublay.workspaces.leaveWorkspace({
 });
 ```
 
-The owner can't leave (`409 workspace/sole-owner`): transfer or delete the workspace first. Fires `workspace.member.removed`.
+The owner can't leave (`409 workspace/sole-owner`): transfer or delete the workspace first. Fires `workspace.member.removed.complete`.
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="actingUserId" type="string" required>The user leaving, sent in the query string.</ParamField>
@@ -578,7 +578,7 @@ if (skipped.length > 0) {
 }
 ```
 
-Needs `remove-member`, judged on each workspace. Act as the owner to clear every workspace below; a non-owner's sweep stops where their reach does (an equal or senior row anywhere they share one refuses the whole call with `403 workspace/insufficient-rank`), and each membership left behind has an entry in `skipped` (with `id` and `name` `null` where the acting user has no standing). If the target owns this workspace or one below it, nothing is removed and the call fails with `409 workspace/owns-descendants`, listing them in `ownedWorkspaces`. Fires `workspace.member.removed` once per removed membership.
+Needs `remove-member`, judged on each workspace. Act as the owner to clear every workspace below; a non-owner's sweep stops where their reach does (an equal or senior row anywhere they share one refuses the whole call with `403 workspace/insufficient-rank`), and each membership left behind has an entry in `skipped` (with `id` and `name` `null` where the acting user has no standing). If the target owns this workspace or one below it, nothing is removed and the call fails with `409 workspace/owns-descendants`, listing them in `ownedWorkspaces`. Fires `workspace.member.removed.complete` once per removed membership.
 
 <ParamField body="workspaceId" type="string" required>The workspace to sweep from.</ParamField>
 <ParamField body="targetUserId" type="string" required>The user to remove. The acting user's own id is refused with `400 workspace/own-member-id`.</ParamField>
@@ -594,7 +594,7 @@ Needs `remove-member`, judged on each workspace. Act as the owner to clear every
 
 ### createWorkspaceInvite
 
-Invites someone into a workspace, by **exactly one** of `email`, `userId` or `username` (here `userId` and `username` name the invitee; the inviter is `actingUserId`). Sublay emails the invitee a link to your `workspaces.inviteAcceptUrl` and fires `workspace.invite.created`. Inviting someone who already has a live invitation updates it in place and emails them again ([what changes](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant)).
+Invites someone into a workspace, by **exactly one** of `email`, `userId` or `username` (here `userId` and `username` name the invitee; the inviter is `actingUserId`). Sublay emails the invitee a link to your `workspaces.inviteAcceptUrl` and fires `workspace.invite.created.complete`. Inviting someone who already has a live invitation updates it in place and emails them again ([what changes](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant)).
 
 **Endpoint:** [`POST /workspaces/:workspaceId/invites`](/v8/api-reference/workspaces/invitations/create-invite)
 
@@ -661,7 +661,7 @@ const { data } = await sublay.workspaces.fetchWorkspaceInvites({
 
 ### revokeWorkspaceInvite
 
-Marks a pending invitation `revoked`, including one past its expiry, and fires `workspace.invite.revoked`. Any user with `invite` may revoke any pending invitation on the workspace; there is no rank check.
+Marks a pending invitation `revoked`, including one past its expiry, and fires `workspace.invite.revoked.complete`. Any user with `invite` may revoke any pending invitation on the workspace; there is no rank check.
 
 **Endpoint:** [`POST /workspaces/:workspaceId/invites/:inviteId/revoke`](/v8/api-reference/workspaces/invitations/revoke-invite)
 
@@ -709,7 +709,7 @@ const invite = await sublay.workspaces.resendWorkspaceInvite({
 
 ### acceptWorkspaceInvite
 
-Accepts an invitation as the user it is addressed to, creating their member row with its grant. A service key gets no bypass: the invitation must be addressed to `actingUserId` and that user's email must be verified. Fires `workspace.invite.accepted`, and `workspace.member.added` when a member row was created. See [Accepting an invite on someone's behalf](/v8/sdk/workspaces/overview#consequence-accepting-an-invite-on-someone’s-behalf).
+Accepts an invitation as the user it is addressed to, creating their member row with its grant. A service key gets no bypass: the invitation must be addressed to `actingUserId` and that user's email must be verified. Fires `workspace.invite.accepted.complete`, and `workspace.member.added.complete` when a member row was created. See [Accepting an invite on someone's behalf](/v8/sdk/workspaces/overview#consequence-accepting-an-invite-on-someone’s-behalf).
 
 **Endpoint:** [`POST /workspace-invites/:inviteId/accept`](/v8/api-reference/workspaces/invitations/accept-invite)
 
@@ -734,7 +734,7 @@ const standing = await sublay.workspaces.acceptWorkspaceInvite({
 
 ### declineWorkspaceInvite
 
-Declines an invitation as the user it is addressed to, under the same rules as accept: the invitation must be addressed to `actingUserId` and that user's email must be verified. Fires `workspace.invite.declined`.
+Declines an invitation as the user it is addressed to, under the same rules as accept: the invitation must be addressed to `actingUserId` and that user's email must be verified. Fires `workspace.invite.declined.complete`.
 
 **Endpoint:** [`POST /workspace-invites/:inviteId/decline`](/v8/api-reference/workspaces/invitations/decline-invite)
 

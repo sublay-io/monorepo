@@ -4,7 +4,7 @@ description: "How Sublay calls your server: the events it sends, how they are de
 icon: "webhook"
 ---
 
-Sublay can call your server when things happen in your project: to tell it about a change after it is saved (**broadcast events**), or to ask it to approve a change before it is saved (**validation events**). This page lists every event, what it carries, how broadcast events are delivered, how to verify that a request came from Sublay, and how to answer a validation event.
+Sublay can call your server when things happen in your project: to tell it about a change after it is saved (**broadcast events**), or to ask it to approve a change before it is saved (**validation events**). The name says which: an event whose name ends in `.complete` reports a change already saved, and an event without it is a check that approves or blocks a change before it is saved. This page lists every event, what it carries, how broadcast events are delivered, how to verify that a request came from Sublay, and how to answer a validation event.
 
 ## Configuration
 
@@ -12,7 +12,7 @@ Webhooks are set per project on the dashboard's **Settings → Webhooks** page:
 
 - **Webhook URL**: the endpoint on your server that Sublay calls with `POST`. Every event goes to this one URL; read `type` to tell them apart.
 - **Webhook Secret**: the shared secret Sublay signs each request with, and checks your answers to validation events against. Without both a URL and a secret, Sublay sends nothing.
-- **Events to Subscribe**: the events you want, grouped by record: Users, Entities, Comments, Spaces, Messages, Notifications and Workspaces. Sublay calls you only for the events you tick (shown by their names, such as **Comment Created** for `comment.created`, **Comment Created (Complete)** for `comment.created.complete` and **Workspace Member Added** for `workspace.member.added`). An event that belongs to a bundle can be ticked only when the project has that bundle.
+- **Events to Subscribe**: the events you want, grouped by record: Users, Entities, Comments, Spaces, Messages, Notifications and Workspaces. Sublay calls you only for the events you tick (shown by their names, such as **Comment Created** for `comment.created`, **Comment Created (Complete)** for `comment.created.complete` and **Workspace Member Added (Complete)** for `workspace.member.added.complete`). An event that belongs to a bundle can be ticked only when the project has that bundle.
 
 A broadcast event is queued only when the project is subscribed to it at the moment of the change, so ticking an event later doesn't bring back the changes made before. Saving the webhook settings drops the waiting events of every type you unticked, and every waiting event when the URL or the secret is cleared (see [Delivery](#delivery)).
 
@@ -29,7 +29,7 @@ These are sent after the change is saved, through a delivery queue: no request w
 | Event | Bundle | Sent when |
 |-------|--------|-----------|
 | `user.created.complete` | None | A user was created: by email sign-up, a provider (OAuth) sign-in, an external-auth sign-in, or [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id) when no user had the foreign id |
-| `user.updated.complete` | None | A user's profile was updated, or an external-auth sign-in changed an existing account's profile or linked it (`"edit"`); the dashboard changed their role (`"role"`); their email was confirmed (`"verification"`); or the dashboard suspended them, from the Users page or a report decision, or lifted a suspension (`"moderation"`) |
+| `user.updated.complete` | None | A user's profile was updated, an external-auth sign-in changed an existing account's profile or linked it, a provider (OAuth) sign-in linked a new provider to an existing account, or the user unlinked a sign-in (`"edit"`); the dashboard changed their role (`"role"`); their email was confirmed (`"verification"`); or the dashboard suspended them, from the Users page or a report decision, or lifted a suspension (`"moderation"`) |
 | `user.deleted.complete` | None | A user was deleted, by [Delete User](/v8/api-reference/users/delete-user), [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion) or the dashboard (`deletion: "hard"`) |
 | `entity.created.complete` | `entities` | An entity was created, drafts included (check `isDraft`), or [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id) created one because none had the foreign id. Not sent again when a draft is published |
 | `entity.updated.complete` | `entities` | An entity was edited (`"edit"`), a draft was published (`"publish"`), a moderator or a report decision approved or removed it (`"moderation"`), a space moderator or the dashboard set its NSFW flag (`"nsfw"`), it was restored from the trash (`"restore"`), or a user deletion cleared a mention of, or a moderator field naming, the deleted user (`"user-deleted"`) |
@@ -43,20 +43,20 @@ These are sent after the change is saved, through a delivery queue: no request w
 | `message.created.complete` | `chat` | A chat message was sent |
 | `message.updated.complete` | `chat` | A message was edited (`"edit"`); a space moderator, a report decision or a group admin removed it (`"moderation"`); or a user deletion cleared a mention of, or a moderator field naming, the deleted user (`"user-deleted"`) |
 | `message.deleted.complete` | `chat` | A message was deleted: by its sender, with its sender's account, with its conversation, or with its space. See [Deletes and cascades](#deletes-and-cascades) |
-| `notification.created` | `notifications` | An app notification was created for a user, once per notification (none for `system` notifications) |
-| `workspace.invite.created` | `workspaces` | A workspace invitation was created, or a pending one renewed by inviting the same person again |
-| `workspace.invite.accepted` | `workspaces` | An invitation was accepted |
-| `workspace.invite.declined` | `workspaces` | An invitation was declined |
-| `workspace.invite.revoked` | `workspaces` | An invitation was revoked |
-| `workspace.deleted` | `workspaces` | A workspace was deleted, once per workspace in the deleted subtree |
-| `workspace.member.added` | `workspaces` | Someone became a member of a workspace |
-| `workspace.member.removed` | `workspaces` | Someone stopped being a member of a workspace |
+| `notification.created.complete` | `notifications` | An app notification was created for a user, once per notification (none for `system` notifications) |
+| `workspace.invite.created.complete` | `workspaces` | A workspace invitation was created, or a pending one renewed by inviting the same person again |
+| `workspace.invite.accepted.complete` | `workspaces` | An invitation was accepted |
+| `workspace.invite.declined.complete` | `workspaces` | An invitation was declined |
+| `workspace.invite.revoked.complete` | `workspaces` | An invitation was revoked |
+| `workspace.deleted.complete` | `workspaces` | A workspace was deleted, once per workspace in the deleted subtree |
+| `workspace.member.added.complete` | `workspaces` | Someone became a member of a workspace |
+| `workspace.member.removed.complete` | `workspaces` | Someone stopped being a member of a workspace |
 
 Every `*.updated.complete` event carries `change`, which says what kind of change it was, and every `*.deleted.complete` event carries `deletion`, which says what happened to the record. Both are in the [envelope](#payload-format), next to `data`.
 
 | `change` | Meaning |
 |----------|---------|
-| `"edit"` | An update request: Update User, Update Entity, Update Comment, Update Space, Edit Message, or the edit of a draft; on a user, also an [external-auth sign-in](/v8/api-reference/auth/verify-external-user) that changes an existing account's stored profile or links it |
+| `"edit"` | An update request: Update User, Update Entity, Update Comment, Update Space, Edit Message, or the edit of a draft; on a user, also an [external-auth sign-in](/v8/api-reference/auth/verify-external-user) that changes an existing account's stored profile or links it, a provider (OAuth) sign-in that links a new provider to an existing account without confirming its email, and [Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity) (both change its `identities`) |
 | `"publish"` | A draft was published (entities only) |
 | `"moderation"` | A moderator or a report decision approved or removed the record, (on an entity) the dashboard changed its metadata while handling a report, or (on a user) the dashboard suspended the user, from the Users page or a report decision, or lifted a suspension |
 | `"role"` | The dashboard changed the user's `role` (users only; setting the role it already has sends nothing) |
@@ -74,7 +74,7 @@ Every `*.updated.complete` event carries `change`, which says what kind of chang
 
 Changes that change no saved record send nothing: dismissing a report, a ban or kick that a report decision applies, a removal of something already removed, a soft delete of an entity already in the trash.
 
-A few changes alter what an event carries and still send nothing: counters (reactions, votes, views, reputation, a user's `lastActive`), deleting a file in the dashboard's data editor, a provider (OAuth) sign-in that links a new provider to an existing account without confirming its email (its `identities` change), and an entity's `nsfwEffective` when a space above it changes its NSFW value. For the last one, the space gets a `space.updated.complete`: recompute `nsfwEffective` for the entities you store in it.
+A few changes alter what an event carries and still send nothing: counters (reactions, votes, views, reputation, a user's `lastActive`), deleting a file in the dashboard's data editor, and an entity's `nsfwEffective` when a space above it changes its NSFW value. For the last one, the space gets a `space.updated.complete`: recompute `nsfwEffective` for the entities you store in it.
 
 #### Deletes and Cascades
 
@@ -104,8 +104,8 @@ Every broadcast event's `data` is the record as saved, built without any viewer'
 - **Comment events** (`comment.created.complete`, `comment.updated.complete`, `comment.deleted.complete`): the saved comment with every stored field, including `parentCommentId` (the parent comment on a reply, `null` on a top-level comment), `referencedCommentId`, `mentions`, `attachments`, `gif`, `spaceId`, `userDeletedAt`, `parentDeletedAt`, `deletedAt` and the moderation fields. The author is `user`, in the same shape as on entity events (`null` for a comment with no author), and the comment's `files` (signed links, in order, images with their variants) come whenever the files-images bundle is installed, whatever the request asked for. `upvotes` and `downvotes` are legacy columns (use `reactionCounts`). `reactionCounts` holds the comment's reaction counts as stored when the event was made; reactions send no event of their own, so it can be out of date.
 - **Space events** (`space.created.complete`, `space.updated.complete`, `space.deleted.complete`): `id`, `shortId`, `userId`, `name`, `slug`, `description`, `readingPermission`, `postingPermission`, `visibility`, `nsfw`, `nsfwEffective`, `requireJoinApproval`, `metadata`, `parentSpaceId`, `depth`, `createdAt`, `updatedAt`, `avatarFileId` and `bannerFileId`, and, when the files-images bundle is installed, `avatarFile` and `bannerFile`: the files as [File](/v8/data-models/file) objects with signed links (`null` for none). `postingPermission` is `"anyone"`, `"members"`, or `"team"` (only the space's admins and moderators, including those of the spaces above it, may post). The access fields aren't in it.
 - **Message events** (`message.created.complete`, `message.updated.complete`, `message.deleted.complete`): `data` is the saved message: `id`, `conversationId`, `spaceId` (the space of a space chat, otherwise `null`), `userId` (the sender), `content`, `gif`, `mentions`, `metadata`, `parentMessageId`, `quotedMessageId`, `threadReplyCount`, `editedAt`, `userDeletedAt`, `moderationStatus`, `moderatedAt`, `moderatedById`, `moderatedByType`, `moderationReason`, `createdAt` and `updatedAt`; the sender as `user`, in the same shape as an entity's author (`null` when the sender no longer exists); and, when the files-images bundle is installed, the message's `files`. Reactions aren't in it. Beside `data`, every message event carries `conversationType` (`"direct"`, `"group"` or `"space"`), and `message.created.complete` also `recipientIds` and `totalRecipientCount`.
-- **`notification.created`**: the saved notification: `id`, `userId` (the recipient), `type` (the [notification type](/v8/data-models/app-notification)), `isRead` (always `false`: it was just created), `action`, `metadata`, `createdAt` and `updatedAt`. The project is the envelope's `projectId`. Use it to deliver notifications through a channel of your own, such as email or SMS; [Webhook integration](/v8/sdk/app-notifications/webhook-integration) has the details. Push notifications don't need it: with the [`push` bundle](/v8/push-notifications), Sublay sends them itself, without waiting for this webhook.
-- **The `workspace.*` events**: ids only, `{ invitationId, workspaceId }` on the `invite` events, `{ workspaceId }` on `workspace.deleted` and `{ workspaceId, userId }` on the `member` events. [Workspace webhooks](/v8/sdk/workspaces/webhooks) explains when each is sent.
+- **`notification.created.complete`**: the saved notification: `id`, `userId` (the recipient), `type` (the [notification type](/v8/data-models/app-notification)), `isRead` (always `false`: it was just created), `action`, `metadata`, `createdAt` and `updatedAt`. The project is the envelope's `projectId`. Use it to deliver notifications through a channel of your own, such as email or SMS; [Webhook integration](/v8/sdk/app-notifications/webhook-integration) has the details. Push notifications don't need it: with the [`push` bundle](/v8/push-notifications), Sublay sends them itself, without waiting for this webhook.
+- **The `workspace.*` events**: ids only, `{ invitationId, workspaceId }` on the `invite` events, `{ workspaceId }` on `workspace.deleted.complete` and `{ workspaceId, userId }` on the `member` events. [Workspace webhooks](/v8/sdk/workspaces/webhooks) explains when each is sent.
 
 `recipientIds` on `message.created.complete` lists who the message is for: the conversation's active members who can see it, other than the sender and the members connected to chat in real time when it was sent, who receive it live. In a space chat, only active members of the space who can see it ([visibility](/v8/data-models/space#visibility)) are listed, even if someone else still holds an active conversation membership. Muted members are included. Leaving out connected members is best effort, so a member who received the message live can still be listed. `recipientIds` holds at most 500 ids; `totalRecipientCount` is the full count.
 
@@ -131,8 +131,9 @@ These are sent before the change is saved, and the request waits for your answer
 
 The update validation events carry `change` in the envelope, like the broadcast update events: `"edit"` for an update request, and `"publish"` on `entity.updated` when a draft is published. Publishing a draft sends `entity.updated`, not `entity.created` (the draft went through `entity.created` when it was made): to keep checking publishes, subscribe to `entity.updated`. A project subscribed to `entity.created` but not `entity.updated` publishes drafts without a check.
 
-`data` carries the record as it will be saved (see [Fields with no value](#fields-with-no-value)):
+`data` carries the record as it will be saved (see [Fields with no value](#fields-with-no-value)). A created check runs before anything is saved, so it never carries an id: not the record's own, and not those of the files the request uploads.
 
+- **`user.created`** carries the user as it will be saved, and leaves out fields with no value. It has no `id`, `avatarFileId`, `bannerFileId` or dates yet.
 - **`user.updated`** carries `{ id }`, the user's `avatarFileId` and `bannerFileId` as stored (and, with the files-images bundle, `avatarFile` and `bannerFile`), and only the fields the request changes: a field left out is unchanged, and `null` means cleared. An avatar or banner the request uploads or removes isn't in it yet.
 - **`space.created`** carries the space as it will be saved, `userId` included (the creator for a top-level space, the tree's owner for a sub-space), and leaves out fields with no value. It has no `id`, `shortId` or dates yet.
 - **`space.updated`** carries the whole space as it will be saved, `nsfwEffective` included, with `avatarFileId` and `bannerFileId` as stored (and, with the files-images bundle, `avatarFile` and `bannerFile`): an avatar or banner the request uploads or removes isn't in it yet.
@@ -312,10 +313,10 @@ Every event carries `actingUserId`, so your handler can decide based on who is m
 - **Moderation and NSFW events** (`change: "moderation"` or `"nsfw"`): the moderator who acted. `null` when the change was made from the dashboard, as on a report handled there.
 - **Delete events**: whoever asked for the delete, and every event of its cascade names the same user: the space's deleter on every `entity.deleted.complete` a space delete sends, for example. `null` for a delete made from the dashboard.
 - **The events a user deletion sends**, workspace events included: the deleted user when they deleted their own account ([Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion)), and `null` when a service key or the dashboard deleted them.
-- **`notification.created`**: the user whose action caused the notification (the commenter, the follower, …): the same id as `data.metadata.initiatorId`, or `data.metadata.granterId` on a `reputation-grant`. On `space-member-added` and `space-membership-approved` it's the moderator who added or approved the member. `null` when nobody caused it, as on a reputation grant issued by the app or a reaction milestone.
-- **Workspace events**: the user who made the change. On `workspace.member.removed` that is the member on a leave and whoever removed them otherwise.
+- **`notification.created.complete`**: the user whose action caused the notification (the commenter, the follower, …): the same id as `data.metadata.initiatorId`, or `data.metadata.granterId` on a `reputation-grant`. On `space-member-added` and `space-membership-approved` it's the moderator who added or approved the member. `null` when nobody caused it, as on a reputation grant issued by the app or a reaction milestone.
+- **Workspace events**: the user who made the change. On `workspace.member.removed.complete` that is the member on a leave and whoever removed them otherwise.
 
-The update events, the delete events and the user, entity, comment and space `.complete` events name their record in `data.id`, as do the message broadcast events. The create validation events run before the record is saved, so their `data` usually has no `id`; `user.created` on an email sign-up carries the id the new user will get.
+The update events, the delete events and the user, entity, comment and space `.complete` events name their record in `data.id`, as do the message broadcast events. The create validation events run before the record is saved, so their `data` has no `id`.
 
 ### Fields with No Value
 
@@ -488,7 +489,7 @@ The receiver above does this in `signResponse`.
 
 ### Push Notification Bridge
 
-Sublay already sends a push for each in-app notification it creates (see [Automatic Pushes](/v8/push-notifications#automatic-pushes)). To send these through your own push service instead, subscribe to `notification.created` and forward each notification to it, and switch that notification type off under **Notification Templates** in the dashboard's push settings. Otherwise the user gets two pushes. `data.userId` is the recipient, `data.type` the notification type, and `data.metadata` holds what the notification is about, such as the entity or comment and who caused it.
+Sublay already sends a push for each in-app notification it creates (see [Automatic Pushes](/v8/push-notifications#automatic-pushes)). To send these through your own push service instead, subscribe to `notification.created.complete` and forward each notification to it, and switch that notification type off under **Notification Templates** in the dashboard's push settings. Otherwise the user gets two pushes. `data.userId` is the recipient, `data.type` the notification type, and `data.metadata` holds what the notification is about, such as the entity or comment and who caused it.
 
 ### Content Moderation Gate
 
@@ -504,7 +505,7 @@ Subscribe to the broadcast events (`user.created.complete`, `entity.created.comp
 
 ## See Also
 
-- [Webhook integration](/v8/sdk/app-notifications/webhook-integration): the `notification.created` event in detail
+- [Webhook integration](/v8/sdk/app-notifications/webhook-integration): the `notification.created.complete` event in detail
 - [Workspace webhooks](/v8/sdk/workspaces/webhooks): the `workspace.*` events
 - [Erasure requests](/v8/erasure-requests): what delete events carry, and how long Sublay keeps them
 - [App notification data model](/v8/data-models/app-notification)

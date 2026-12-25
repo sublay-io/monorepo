@@ -109,9 +109,37 @@ Every broadcast event's `data` is the record as saved, built without any viewer'
 
 `recipientIds` on `message.created.complete` lists who the message is for: the conversation's active members who can see it, other than the sender and the members connected to chat in real time when it was sent, who receive it live. In a space chat, only active members of the space who can see it ([visibility](/v8/data-models/space#visibility)) are listed, even if someone else still holds an active conversation membership. Muted members are included. Leaving out connected members is best effort, so a member who received the message live can still be listed. `recipientIds` holds at most 500 ids; `totalRecipientCount` is the full count.
 
-Every file link in a payload (a File's `originalPath` and variant `publicPath`, a notification's `spaceAvatar`) is signed when the event is sent, not when the change was made, and stops working 24 to 48 hours after that send ([File links](/v8/data-models/file#file-links)). Store file ids, and get fresh links from [Refresh File Links](/v8/api-reference/storage/refresh-file-links) when you need them. A delete event can carry links to files the delete removed: those don't open.
+Every file link in a payload (a File's `originalPath` and variant `publicPath`, a notification's `spaceAvatar`) is signed when the event is sent, not when the change was made, and stops working 24 to 48 hours after that send ([File links](/v8/data-models/file#file-links)). Store file ids, and get fresh links from [Refresh File Links](/v8/api-reference/storage/refresh-file-links) when you need them. A delete event can carry links to files the delete removed, and an update event's `previous` can carry links to files the change replaced or removed: those don't open.
 
-Don't rely on the order of the keys inside `data`.
+Don't rely on the order of the keys inside `data` or `previous`.
+
+#### Previous Record and Changed Fields
+
+Every `*.updated.complete` event also carries, in the [envelope](#payload-format):
+
+- **`previous`**: the record just before this change, in the same shape as `data`: the same fields, the same rule for fields with no value, and its file links signed in the same way. On entity, comment and message events it holds the author or sender as `user`, as they were before the change.
+- **`changedFields`**: the fields of the record whose value differs between `previous` and `data`. The author in `user` is context, not part of the record, and is never listed; neither is `updatedAt`, which moves on every write. Don't rely on the order of the list.
+
+Create, delete, `notification.created.complete` and `workspace.*` events carry neither.
+
+How `changedFields` is worked out:
+
+- It compares `previous` with `data`, not the request's fields, so it also lists what the change did besides what was asked: `nsfwEffective` when `nsfw` changes, a moderator's removal that was saved while an edit waited for it, a counter that moved in the same write.
+- Values are compared as JSON: the order of keys inside an object doesn't count, the order of a list does (reordered `mentions`, `keywords`, `attachments` or `files` count as changed), and `null` equals a missing field.
+- An empty list (`[]`) is possible: a write that saved the values already stored still sends its event.
+- Computed fields are listed when they differ: `files` on entity and comment events when files were added or removed, `avatarFile` and `bannerFile` with `avatarFileId` and `bannerFileId` when a user's or space's avatar or banner changes, and a user's `suspensions` and `identities`.
+- Three computed fields are read when the event is made and can change without the request: `commentsCount` (a comment added at the same moment), an entity's `nsfwEffective` (its space's NSFW value) and a user's `suspensions` (a suspension that ended between the two reads). They can turn up in `changedFields` for a request that didn't touch them. This is rare.
+
+For two events about the same record, the later event's `previous` equals the earlier event's `data` in the record's own fields, unless something in between changed the record and sent no event:
+
+- counters: `reactionCounts`, `upvotes` and `downvotes`, `commentsCount`, `threadReplyCount`, an entity's `score`, `scoreUpdatedAt`, `views` and `sharesCount`, and a user's `reputation`;
+- a suspension that ends, which changes `suspensions` with no event;
+- an entity's `nsfwEffective` following its space;
+- a space's access settings changed from a space above it, which sends no event for the spaces below;
+- a file deleted in the dashboard's data editor, which changes an entity's or comment's `files`, or a user's or space's avatar or banner, and sends nothing;
+- events that weren't sent: dropped by the [queue limits](#delivery), or of a type the project doesn't subscribe to.
+
+One user deletion sends several events, and each record's `previous` in its `change: "user-deleted"` event is the record before the whole deletion. Take a comment that mentions the user and quotes a comment on one of the user's drafts. The deletion removes the draft and its comments for good, so the quoting comment first gets a `"comment-deleted"` event clearing its `referencedCommentId`, then a `"user-deleted"` event clearing the mention, whose `previous` still holds the old `referencedCommentId` and whose `changedFields` lists it again. Within one user deletion, a later event's `previous` doesn't equal the earlier event's `data`.
 
 ### Validation Events (Blocking)
 
@@ -134,14 +162,20 @@ The update validation events carry `change` in the envelope, like the broadcast 
 `data` carries the record as it will be saved (see [Fields with no value](#fields-with-no-value)). A created check runs before anything is saved, so it never carries an id: not the record's own, and not those of the files the request uploads.
 
 - **`user.created`** carries the user as it will be saved, and leaves out fields with no value. It has no `id`, `avatarFileId`, `bannerFileId` or dates yet.
-- **`user.updated`** carries `{ id }`, the user's `avatarFileId` and `bannerFileId` as stored (and, with the files-images bundle, `avatarFile` and `bannerFile`), and only the fields the request changes: a field left out is unchanged, and `null` means cleared. An avatar or banner the request uploads or removes isn't in it yet.
 - **`space.created`** carries the space as it will be saved, `userId` included (the creator for a top-level space, the tree's owner for a sub-space), and leaves out fields with no value. It has no `id`, `shortId` or dates yet.
-- **`space.updated`** carries the whole space as it will be saved, `nsfwEffective` included, with `avatarFileId` and `bannerFileId` as stored (and, with the files-images bundle, `avatarFile` and `bannerFile`): an avatar or banner the request uploads or removes isn't in it yet.
-- **`entity.updated`** has two shapes. With `change: "edit"` it carries `{ id, foreignId, userId }` and only the fields the request changes: a field left out is unchanged, and `null` means cleared. With `change: "publish"` it carries the whole entity as it will go live, with `isDraft: false` and the new `createdAt` (publishing resets it); here a field left out has no value.
-- **`comment.created`** and **`comment.updated`** carry the comment in the same shape as the comment broadcast events, with its author as `user` but without `files`. `comment.created` has no `id` or `createdAt` yet, and leaves out fields with no value, so a top-level comment has no `parentCommentId`.
+- **`entity.created`** carries the entity as it will be saved, with its author as `user`, and leaves out fields with no value.
+- **`comment.created`** carries the comment in the same shape as the comment broadcast events, with its author as `user`. It has no `id` or `createdAt` yet, and leaves out fields with no value, so a top-level comment has no `parentCommentId`.
 - **`message.created`** carries the message in the same shape as the message broadcast events, with its sender as `user`, and `conversationType` beside `data`. The message isn't saved yet, so `data` has `conversationId`, `spaceId` (in a space chat), `userId`, `content`, `gif`, `mentions`, `metadata`, `parentMessageId` and `quotedMessageId`, leaving out those with no value; it has no `id`, timestamps, `threadReplyCount` or moderation fields. The envelope has no `recipientIds` or `totalRecipientCount`.
+- **The update checks** (`user.updated`, `entity.updated`, `comment.updated` and `space.updated`) carry the whole record as it will be saved, with every field of its `.complete` event except `files`: a field with no value is `null`. `entity.updated` and `comment.updated` hold the author as `user`, and `entity.updated` holds `nsfw` and `nsfwEffective`. `updatedAt` is the stored one. Beside `data`, each carries `previous`, the record as stored now in the same shape, and `changedFields`, worked out as on the [broadcast update events](#previous-record-and-changed-fields).
+- **`entity.updated` with `change: "publish"`** carries the entity as it will go live: `isDraft: false` and the new `createdAt` (publishing resets it), so its `changedFields` is `createdAt` and `isDraft`.
 
-The checks run before the request's files are uploaded: `entity.created`, `comment.created` and `message.created` carry no `files`, `user.created` and `space.created` no `avatarFile` or `bannerFile`, and `user.updated` and `space.updated` the avatar and banner as they were before the request.
+The checks run before the request's files are uploaded, so a check never shows a file the request uploads:
+
+- `entity.created`, `comment.created`, `message.created` and the update checks carry no `files` list, and `user.created` and `space.created` no `avatarFile` or `bannerFile`.
+- On `user.updated` and `space.updated`, `avatarFileId`, `bannerFileId`, `avatarFile` and `bannerFile` show what is stored now: the current file, or `null`. A new avatar or banner the request uploads isn't in the check and isn't in its `changedFields`; only the `.complete` event shows and lists it.
+- An avatar or banner the request removes with `removeFileIds`, without uploading a new one, is `null` in `data` (both the id and the file), and both fields are listed in `changedFields`.
+
+An update check reads the record before the change starts, without holding it, so another change can be saved between the check and this one. The `.complete` event, read while the change holds the record, is the one to trust for what changed.
 
 ```json
 {
@@ -189,6 +223,7 @@ Broadcast events go through a delivery queue. Each event is saved together with 
 - **At least once**: an event can arrive twice, after a failure where your endpoint did the work but its answer was lost or late, or after a Sublay restart in the middle of a send. Each event has an `id` that is the same on every try: store the ids you have handled and skip repeats.
 - **Fair turns**: a few sends are in flight for a project at a time, and projects take turns, so a backlog in one project doesn't hold up another. Each Sublay server also sends only a limited number of events at once, so when several projects' endpoints hang, their sends can fill those places for up to 10 seconds each and briefly delay other projects' events, until 20 failures in a row pause them.
 - **Limits**: a project can have at most 100,000 events or 50 MB of event data waiting, whichever comes first. A change's events are queued or dropped together, never half: when a change is saved, its events are queued if the project is under both limits, even if they take it past them, and dropped if it is already over. A dropped change is still saved; only its events are lost, and nothing tells your server. Keep your endpoint answering so the queue drains.
+- **Body size**: an update event carries the record twice (`data` and `previous`), so it is about twice the record's size, and the 50 MB limit holds fewer update events than other events. Let your endpoint accept bodies of at least twice your largest record: Express's `express.json()` refuses bodies over 100 kb unless you raise its `limit`, and an event your endpoint refuses is tried again and given up after 24 hours.
 
 ## Payload Format
 
@@ -202,6 +237,7 @@ A broadcast event has this envelope:
   "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
   "actingUserId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
   "change": "moderation",
+  "changedFields": ["moderationStatus", "moderatedAt", "moderatedById", "moderatedByType", "moderationReason"],
   "data": {
     "id": "6c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f",
     "userId": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
@@ -228,6 +264,52 @@ A broadcast event has this envelope:
     "moderatedById": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
     "moderatedByType": "user",
     "moderationReason": "Off topic",
+    "user": {
+      "id": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+      "role": "visitor",
+      "foreignId": null,
+      "name": "Maya Cohen",
+      "username": "maya",
+      "avatar": null,
+      "avatarFileId": null,
+      "bannerFileId": null,
+      "bio": null,
+      "birthdate": null,
+      "location": null,
+      "reputation": 12,
+      "metadata": {},
+      "createdAt": "2026-11-02T08:00:00.000Z",
+      "updatedAt": "2026-11-02T08:00:00.000Z",
+      "avatarFile": null,
+      "bannerFile": null
+    }
+  },
+  "previous": {
+    "id": "6c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f",
+    "userId": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+    "foreignId": null,
+    "entityId": "2a7b9c1d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+    "spaceId": "9e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b",
+    "parentCommentId": null,
+    "content": "Great route, thanks for sharing",
+    "gif": null,
+    "mentions": [],
+    "upvotes": [],
+    "downvotes": [],
+    "reactionCounts": { "upvote": 0, "downvote": 0, "like": 0, "love": 0, "wow": 0, "sad": 0, "angry": 0, "funny": 0 },
+    "parentDeletedAt": null,
+    "userDeletedAt": null,
+    "referencedCommentId": null,
+    "attachments": [],
+    "metadata": {},
+    "createdAt": "2026-12-24T09:02:11.481Z",
+    "updatedAt": "2026-12-24T09:02:11.481Z",
+    "deletedAt": null,
+    "moderationStatus": null,
+    "moderatedAt": null,
+    "moderatedById": null,
+    "moderatedByType": null,
+    "moderationReason": null,
     "user": {
       "id": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
       "role": "visitor",
@@ -276,15 +358,57 @@ A validation event has no `id` or `occurredAt`:
   "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
   "actingUserId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
   "change": "edit",
+  "changedFields": ["description"],
   "data": {
     "id": "8e7d6c5b-4a39-4281-b7f6-e5d4c3b2a190",
+    "shortId": "bM6nvSz2m3AAzZdBJ8Tynt",
+    "userId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
+    "name": "Trail Runners",
+    "slug": "trail-runners",
+    "description": "Weekly group runs",
+    "avatarFileId": null,
+    "bannerFileId": null,
+    "readingPermission": "anyone",
+    "postingPermission": "members",
+    "visibility": "public",
+    "nsfw": false,
+    "nsfwEffective": false,
+    "requireJoinApproval": true,
+    "metadata": {},
+    "parentSpaceId": null,
+    "depth": 0,
+    "createdAt": "2026-12-20T08:12:44.310Z",
+    "updatedAt": "2026-12-20T08:12:44.310Z",
+    "avatarFile": null,
+    "bannerFile": null
+  },
+  "previous": {
+    "id": "8e7d6c5b-4a39-4281-b7f6-e5d4c3b2a190",
+    "shortId": "bM6nvSz2m3AAzZdBJ8Tynt",
+    "userId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
     "name": "Trail Runners",
     "slug": "trail-runners",
     "description": null,
-    "postingPermission": "members"
+    "avatarFileId": null,
+    "bannerFileId": null,
+    "readingPermission": "anyone",
+    "postingPermission": "members",
+    "visibility": "public",
+    "nsfw": false,
+    "nsfwEffective": false,
+    "requireJoinApproval": true,
+    "metadata": {},
+    "parentSpaceId": null,
+    "depth": 0,
+    "createdAt": "2026-12-20T08:12:44.310Z",
+    "updatedAt": "2026-12-20T08:12:44.310Z",
+    "avatarFile": null,
+    "bannerFile": null
   }
 }
 ```
+
+`avatarFile` and `bannerFile` are there when the files-images bundle is installed.
 
 | Field | Description |
 |-------|-------------|
@@ -294,10 +418,12 @@ A validation event has no `id` or `occurredAt`:
 | `projectId` | Your Sublay project ID |
 | `actingUserId` | The user who acted: the signed-in user, or the user a service key acts as (named in `actingUserId`). `null` when no user acted. See [Who acted](#who-acted) |
 | `change` | Update events only (`*.updated.complete`, and the update validation events): what kind of change it was. See the [`change` values](#broadcast-events-non-blocking) |
+| `changedFields` | Update events only: the fields of the record whose value differs between `previous` and `data`, never the author `user` or `updatedAt`. Can be empty. See [Previous record and changed fields](#previous-record-and-changed-fields) |
 | `deletion` | Delete events only (`*.deleted.complete`): `"ghost"`, `"soft"` or `"hard"` |
 | `conversationType` | Message events only (the message broadcast events and `message.created`): `"direct"`, `"group"` or `"space"` |
 | `recipientIds`, `totalRecipientCount` | `message.created.complete` only: who the message is for, and how many |
 | `data` | The event's payload, described above for each event |
+| `previous` | Update events only: the record just before the change, in the same shape as `data`. On an update validation event, the record as stored when the check was made |
 
 A field that doesn't apply to an event is left out, not `null`.
 
@@ -322,10 +448,11 @@ The update events, the delete events and the user, entity, comment and space `.c
 
 Validation events carry the write as it will be saved, and broadcast events carry the saved record. A field with no value appears like this:
 
-- **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`, and a message that isn't a reply has no `parentMessageId`. `entity.updated` with `change: "publish"` follows the same rule.
-- **Broadcast events** carry the saved record, so the same fields arrive there as `null` instead of being left out. Read a missing key and `null` the same way.
-- **`user.updated`, and `entity.updated` with `change: "edit"`**, carry the record's `id` and the fields the request changes (`entity.updated` also its `foreignId` and `userId`; `user.updated` also its avatar and banner as stored). A field the request cleared is `null`; any other field it didn't touch is absent.
-- **`space.updated` and `comment.updated`** carry the record as it will be saved, so a field with no value, such as a space's `slug` or `description`, is `null`.
+- **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`, and a message that isn't a reply has no `parentMessageId`.
+- **Update events**, the update validation events and the broadcast update events alike, carry every field of the record, in `data` and in `previous`: a field with no value is `null`, whether it never had one or the request cleared it. `entity.updated` with `change: "publish"` follows this rule too.
+- **The other broadcast events** carry the saved record, so a field with no value arrives as `null` instead of being left out. Read a missing key and `null` the same way.
+
+A `user.updated` check for a request that clears `username` and `birthdate`:
 
 ```json
 {
@@ -333,9 +460,66 @@ Validation events carry the write as it will be saved, and broadcast events carr
   "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
   "actingUserId": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b",
   "change": "edit",
-  "data": { "id": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b", "username": null, "birthdate": null }
+  "changedFields": [
+    "username",
+    "birthdate"
+  ],
+  "data": {
+    "id": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b",
+    "role": "visitor",
+    "foreignId": null,
+    "email": "maya@example.com",
+    "name": "Maya Cohen",
+    "username": null,
+    "avatar": null,
+    "avatarFileId": null,
+    "bannerFileId": null,
+    "bio": null,
+    "birthdate": null,
+    "location": null,
+    "isVerified": true,
+    "isActive": true,
+    "lastActive": "2026-12-24T09:58:02.114Z",
+    "reputation": 12,
+    "metadata": {},
+    "secureMetadata": {},
+    "createdAt": "2026-11-02T08:00:00.000Z",
+    "updatedAt": "2026-12-20T17:41:09.502Z",
+    "avatarFile": null,
+    "bannerFile": null,
+    "suspensions": [],
+    "identities": []
+  },
+  "previous": {
+    "id": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b",
+    "role": "visitor",
+    "foreignId": null,
+    "email": "maya@example.com",
+    "name": "Maya Cohen",
+    "username": "maya",
+    "avatar": null,
+    "avatarFileId": null,
+    "bannerFileId": null,
+    "bio": null,
+    "birthdate": "1990-04-02T00:00:00.000Z",
+    "location": null,
+    "isVerified": true,
+    "isActive": true,
+    "lastActive": "2026-12-24T09:58:02.114Z",
+    "reputation": 12,
+    "metadata": {},
+    "secureMetadata": {},
+    "createdAt": "2026-11-02T08:00:00.000Z",
+    "updatedAt": "2026-12-20T17:41:09.502Z",
+    "avatarFile": null,
+    "bannerFile": null,
+    "suspensions": [],
+    "identities": []
+  }
 }
 ```
+
+`avatarFile` and `bannerFile` are there when the files-images bundle is installed, and `suspensions` with the moderation bundle.
 
 On `user.updated`, `name`, `username`, `avatar`, `bio`, `birthdate` and `location` can each arrive as `null`. On `entity.updated`, `title`, `content` and `location` can. Handle `null` in every one of them: validation events fail closed, so a handler that crashes on a `null`, and answers with an error or not at all, rejects the change, and the user can't clear that field.
 
@@ -497,11 +681,11 @@ Subscribe to `comment.created` or `entity.created` (validation events), and to `
 
 ### Keeping a Copy in Sync
 
-To keep your own copy of Sublay records (a search index, a cache of rendered pages, a mirror table), subscribe to the `.created.complete`, `.updated.complete` and `.deleted.complete` events of the records you copy. Replace your copy with `data` on a create or update event; on a delete event, drop the record for `"hard"`, and for `"ghost"` or `"soft"` hide it or keep its placeholder as your app shows deleted content. Skip events whose `id` you already handled, and compare `occurredAt` with what you stored when events about related records can arrive out of order.
+To keep your own copy of Sublay records (a search index, a cache of rendered pages, a mirror table), subscribe to the `.created.complete`, `.updated.complete` and `.deleted.complete` events of the records you copy. Replace your copy with `data` on a create or update event, and use `changedFields` to update only what changed, such as re-indexing an entity only when `title` or `content` is listed; on a delete event, drop the record for `"hard"`, and for `"ghost"` or `"soft"` hide it or keep its placeholder as your app shows deleted content. Skip events whose `id` you already handled, and compare `occurredAt` with what you stored when events about related records can arrive out of order.
 
 ### Audit Logging
 
-Subscribe to the broadcast events (`user.created.complete`, `entity.created.complete` and the rest) to keep an external audit log, or to send activity to an analytics system or data warehouse.
+Subscribe to the broadcast events (`user.created.complete`, `entity.created.complete` and the rest) to keep an external audit log, or to send activity to an analytics system or data warehouse. An update event says what changed and from what: log `changedFields`, with each listed field's value in `previous` and in `data`, and `actingUserId` for who made the change.
 
 ## See Also
 

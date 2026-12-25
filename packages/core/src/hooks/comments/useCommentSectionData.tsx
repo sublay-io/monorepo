@@ -112,7 +112,7 @@ export interface UseCommentSectionDataProps {
   limit?: number;
   /** Runtime-changeable via `setSortBy`. Defaults to `"createdAt"` (newest first). */
   defaultSortBy?: CommentsSortByOptions;
-  /** Initial sort direction; applies to every sort. Defaults to `"desc"`. */
+  /** Initial sort direction for `"createdAt"` and `"top"`; ignored with `"controversial"`. Defaults to `"desc"`. */
   defaultSortDir?: "asc" | "desc";
   /** Initial reaction `top` ranks by (server default `"upvote"`). Runtime-changeable. */
   defaultSortByReaction?: ReactionType;
@@ -235,7 +235,7 @@ export interface UseCommentSectionDataValues {
   refetch: () => Promise<void>;
   sortBy: CommentsSortByOptions;
   setSortBy: (newSortBy: CommentsSortByOptions) => void;
-  /** Applies to every sort. */
+  /** For `"createdAt"` and `"top"`; ignored while the section is sorted by `"controversial"`. */
   sortDir: "asc" | "desc";
   setSortDir: (newSortDir: "asc" | "desc") => void;
   /** The reaction `top` ranks by; only sent with `sortBy: "top"`. */

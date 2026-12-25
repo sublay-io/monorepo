@@ -24,7 +24,7 @@ import { SublayError } from "../../errors/SublayError";
 interface FetchManyCommentsBaseProps extends SpaceReputationContextParams {
   /** Sort for the level being fetched. Server default: `"createdAt"`. */
   sortBy?: CommentsSortByOptions | null;
-  /** Applies to every sort. Server default: `"desc"`. */
+  /** For `"createdAt"` and `"top"`; not accepted with `"controversial"`. Server default: `"desc"`. */
   sortDir?: "asc" | "desc" | null;
   /**
    * With `sortBy: "top"` only: rank by the raw count of this reaction (server

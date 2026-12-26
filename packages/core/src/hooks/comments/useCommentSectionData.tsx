@@ -37,11 +37,6 @@ import {
   type DeletedCommentFields,
 } from "../../helpers/commentStore";
 
-/** A delete waiting on the server: its stamp and what it blanked. */
-interface PendingDelete {
-  deletedAt: string;
-  fields: DeletedCommentFields;
-}
 import useFetchComment from "./useFetchComment";
 import { useUser } from "../user";
 import { useSublayDispatch, useSublaySelector } from "../../store/hooks";
@@ -60,6 +55,12 @@ import { isUUID } from "../../utils/isUUID";
 import { useStableObject } from "../useStableObject";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
+
+/** A delete waiting on the server: its stamp and what it blanked. */
+interface PendingDelete {
+  deletedAt: string;
+  fields: DeletedCommentFields;
+}
 
 /** The section's default `include`: each author with their avatar, and each comment's files. */
 const DEFAULT_SECTION_INCLUDE: CommentThreadIncludeParam = ["user", "files"];

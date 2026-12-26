@@ -51,7 +51,7 @@ See [Deleted and removed messages](/v8/data-models/chat-message#deleted-and-remo
 
 **Reads afterwards** return the message as a placeholder: `content`, `gif` and `metadata` are `null`, and `mentions` and `files` are `[]`. That holds everywhere it appears: message lists, Fetch Message, a quoting message's `quotedMessage` and a conversation's `lastMessage`. It can't be edited, deleted again, quoted, replied to in a thread or reacted to. Connected clients in the conversation get the `message:deleted` event.
 
-A delete doesn't reach copies of the text that already left the message: push notifications already delivered to other members' devices, and [webhook](/v8/webhooks) payloads your server received (`message.created`, `message.created.complete`). See [Handling erasure requests](/v8/erasure-requests).
+A delete doesn't reach copies of the text that already left the message: push notifications already delivered to other members' devices, and [webhook](/v8/webhooks) payloads your server received (`message.created`, `message.created.complete`). The delete's own webhook carries the message as it was before the delete, text included (see below). See [Handling erasure requests](/v8/erasure-requests).
 
 A message that's already deleted can't be deleted or removed again, and a removed one can't be removed again: both answer `404 chat/message-not-found`, as for a missing message. A removed message's author can still delete it, which clears its content as above. A former member (who left or was removed) reads the conversation only up to when they left, so a message sent after that answers `404 chat/message-not-found` too.
 
@@ -70,7 +70,8 @@ What else happens:
 - **Real-time:** every connected socket in the conversation's room gets `message:deleted` (`messageId`, `conversationId`, `userDeletedAt`) after an author's delete, or `message:removed` (`messageId`, `conversationId`) after an admin's removal. See [Real-time](/v8/sdk/chat/real-time).
 - **Reports:** an author self-delete [closes](/v8/api-reference/reports/create-report) the message's open report, if any (`status: "auto-closed"`, kept as history), and the deleted message can't be reported again. An admin's removal leaves reports as they are.
 - **Counts:** the parent's `threadReplyCount` isn't lowered when a thread reply is deleted. A deleted or removed message no longer counts as unread, and the conversation's `lastMessageAt` doesn't change.
-- No webhook is sent, and nobody is notified.
+- **Webhooks:** an author's delete sends [`message.deleted.complete`](/v8/webhooks#deletes-and-cascades) with `deletion: "ghost"`; an admin's removal sends `message.updated.complete` with `change: "moderation"`. The removal's event carries the message as saved, the delete's the message as it was just before the delete; both name the caller in `actingUserId`.
+- Nobody is notified.
 
 ## Error Responses
 

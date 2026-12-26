@@ -17,7 +17,7 @@ Decide whether to show the tools with the space's `memberPermissions.canModerate
 
 - **Removing** hides the content from everyone but its author, moderators included. A removed entity is left out of lists, search and AI Ask, and a fetch by id returns a [placeholder](/v8/data-models/entity#removed-entities). A removed comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders), with the replies under it kept.
 - **Approving** marks content `"approved"`, and brings removed content back for everyone. Moderators get removed entities as placeholders too, and no list returns them. To undo a removal, keep the entity's id (a report carries it): a fetch by id returns the placeholder with `moderationStatus: "removed"`, which is enough to show a Restore button. A removed comment stays in its thread, so it can be restored from there.
-- The author isn't notified, no webhook is sent, and nobody's reputation changes. Removing twice changes nothing; content its author deleted takes no moderation.
+- The author isn't notified, and nobody's reputation changes. The `entity.updated.complete` or `comment.updated.complete` [webhook](/v8/webhooks) is sent with `change: "moderation"`. Removing twice changes nothing; content its author deleted takes no moderation.
 
 [`useSetSpaceEntityNsfw`](/v8/hooks/spaces/use-set-space-entity-nsfw) labels an entity NSFW, or clears the label, without hiding it. Readers decide how to show it with `nsfwEffective`, which stays `true` while the space counts as NSFW. See [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 
@@ -118,7 +118,7 @@ A new report is `"pending"`; handling it sets `"dismissed"` or `"actioned"`, and
 - Each report type has its own removal action alongside the shared `ban-user` and `dismiss`: an entity report takes `remove-entity`, a comment report `remove-comment`, a chat message report `remove-message`. An action that doesn't fit the report is refused with `report/invalid-actions`. A removal and a ban can go together; `dismiss` goes alone.
 - Every call needs a `summary`, up to 255 characters: the moderator's note, stored as the report's `actionTaken` and never shown to the author.
 - Each reason is named after where it's stored, and accepted only with its action (`report/invalid-body` otherwise). `moderationReason` (optional) becomes the removed content's `moderationReason`, which its author can read. `banReason` (required with `ban-user`) goes to the space's ban log and is never shown to the banned user.
-- Everything in a call is applied together, or nothing is when any part is refused. A removal works as with `useModerateSpaceEntity`: nobody is notified, no webhook is sent and nobody's reputation changes.
+- Everything in a call is applied together, or nothing is when any part is refused. A removal works as with `useModerateSpaceEntity`: nobody is notified and nobody's reputation changes, and the content's `*.updated.complete` [webhook](/v8/webhooks) is sent with `change: "moderation"`.
 - The server doesn't check that a report is still pending: handling it again replaces its status and summary. Show the controls on pending reports only.
 
 <Note>

@@ -14,7 +14,7 @@ Sets or clears the `nsfw` flag of a published entity in a space, whoever wrote i
 
 The flag labels the entity; it doesn't hide it. It changes only `nsfw`, never `moderationStatus`: to hide an entity, [remove](/v8/api-reference/spaces/moderation/moderate-entity) it. Readers use `nsfwEffective`, which is `true` while the entity's own flag is set or its space counts as NSFW, so clearing the flag in an NSFW space leaves the entity NSFW. A list filtered with `nsfwFilter` on [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities) follows the change at once. See [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 
-Who set the flag isn't recorded, and the author can change it again with [Update Entity](/v8/api-reference/entities/update-entity). Nobody is notified and no webhook is sent. Changing the flag updates the entity's `updatedAt`. Setting the value the entity already has succeeds and changes nothing.
+Who set the flag isn't recorded, and the author can change it again with [Update Entity](/v8/api-reference/entities/update-entity). Nobody is notified. A change sends the [`entity.updated.complete`](/v8/webhooks) webhook with `change: "nsfw"`, the entity as saved and the moderator as `actingUserId`. Changing the flag updates the entity's `updatedAt`. Setting the value the entity already has succeeds and changes nothing.
 
 ## Path Parameters
 
@@ -120,7 +120,7 @@ Who set the flag isn't recorded, and the author can change it again with [Update
   </Accordion>
 
   <Accordion title="Entity Not Found — 404">
-    No published entity with this id is in this space: the id names nothing, names an entity in another space, a soft-deleted entity, or a draft (a draft is its author's private work, so moderators can't act on it). All answer the same way.
+    No published entity with this id is in this space: the id names nothing, names an entity in another space, a soft-deleted entity, or a draft (a draft is its author's private work, so moderators can't act on it). All answer the same way. Also returned when the entity is deleted, or deleted for good, while the request runs; nothing is changed.
 
     ```json
     { "error": "Entity not found.", "code": "moderation/entity-not-found" }

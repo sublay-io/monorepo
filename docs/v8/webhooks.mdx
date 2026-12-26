@@ -1,10 +1,10 @@
 ---
 title: "Webhooks"
-description: "How Sublay calls your server: the events it sends, validation webhooks that can refuse a change, and signature verification"
+description: "How Sublay calls your server: the events it sends, how they are delivered, validation webhooks that can refuse a change, and signature verification"
 icon: "webhook"
 ---
 
-Sublay can call your server when things happen in your project: to tell it about a change after it is saved (**broadcast events**), or to ask it to approve a change before it is saved (**validation events**). This page lists every event, what it carries, how to verify that a request came from Sublay, and how to answer a validation event.
+Sublay can call your server when things happen in your project: to tell it about a change after it is saved (**broadcast events**), or to ask it to approve a change before it is saved (**validation events**). The name says which: an event whose name ends in `.complete` reports a change already saved, and an event without it is a check that approves or blocks a change before it is saved. This page lists every event, what it carries, how broadcast events are delivered, how to verify that a request came from Sublay, and how to answer a validation event.
 
 ## Configuration
 
@@ -12,73 +12,193 @@ Webhooks are set per project on the dashboard's **Settings → Webhooks** page:
 
 - **Webhook URL**: the endpoint on your server that Sublay calls with `POST`. Every event goes to this one URL; read `type` to tell them apart.
 - **Webhook Secret**: the shared secret Sublay signs each request with, and checks your answers to validation events against. Without both a URL and a secret, Sublay sends nothing.
-- **Events to Subscribe**: the events you want. Sublay calls you only for the events you tick (shown by their names, such as **Comment Created** for `comment.created` and **Comment Created (Complete)** for `comment.created.complete`). An event that belongs to a bundle can be ticked only when the project has that bundle. The list doesn't include the `workspace.*` events, and there is no other way to subscribe to them.
+- **Events to Subscribe**: the events you want, grouped by record: Users, Entities, Comments, Spaces, Messages, Notifications and Workspaces. Sublay calls you only for the events you tick (shown by their names, such as **Comment Created** for `comment.created`, **Comment Created (Complete)** for `comment.created.complete` and **Workspace Member Added (Complete)** for `workspace.member.added.complete`). An event that belongs to a bundle can be ticked only when the project has that bundle.
 
-The **Test Webhook** card on the same page sends a sample of the event you pick to the address in the **Webhook URL** field, signed with your saved webhook secret. It sends only an event the project is already subscribed to (ticked and saved). For any other event, nothing is sent. The sample's `data` is made up: build your handler from the payloads described on this page, not from the sample.
+A broadcast event is queued only when the project is subscribed to it at the moment of the change, so ticking an event later doesn't bring back the changes made before. Saving the webhook settings drops the waiting events of every type you unticked, and every waiting event when the URL or the secret is cleared (see [Delivery](#delivery)).
 
-Only the events below are sent. Custom tables send none, and deleting a user, entity, comment, space or message has no event of its own. Deleting a user can still send `workspace.*` events for the workspaces it changes.
+The **Test Webhook** card on the same page sends a sample of the event you pick, whether or not the project subscribes to it, to the address in the **Webhook URL** field, signed with your saved webhook secret. It sends the sample directly, not through the delivery queue, with the same 10-second limit and no redirects followed, and reports success only when your endpoint answers with a `2xx` status; otherwise it shows the status your endpoint answered, `timeout`, or the connection error. Your answer's body isn't read, so a validation event's sample passes on any `2xx`, signed or not. The samples have the layout of the real events, `id`, `occurredAt`, `change` and `deletion` included, but their `data` is made up: build your handler from the payloads described on this page. Their file links are signed like real ones but point to no stored file, so they don't open.
+
+Only the events below are sent. Custom tables, calendar events and collections send none, and neither do counter changes such as reactions, follows and reputation.
 
 ## Event Types
 
 ### Broadcast Events (Non-blocking)
 
-These are sent after the change is saved and the request that made it has answered. Your answer is ignored and a failed delivery is not retried. No request waits for you, but the push notification for a `notification.created` event is sent only after your endpoint has answered, so answer `2xx` quickly and do slow work afterwards.
+These are sent after the change is saved, through a delivery queue: no request waits for your endpoint, a failed delivery is tried again, and your answer changes nothing except whether Sublay counts the delivery as done ([Delivery](#delivery)). Answer `2xx` quickly and do slow work afterwards. Store the event (its `id` and payload) durably before you answer `2xx`, then process it from that store: Sublay doesn't retry an event you answered, so an event held only in memory is lost if your server stops before handling it.
 
 | Event | Bundle | Sent when |
 |-------|--------|-----------|
-| `user.created.complete` | None | A user was created: by email sign-up, a provider (OAuth) sign-in, or an external-auth sign-in |
-| `user.updated.complete` | None | A user's profile was updated |
-| `entity.created.complete` | `entities` | An entity was created, drafts included (check `isDraft`). Not sent again when a draft is published, and not sent for an entity created by `createIfNotFound` |
-| `entity.updated.complete` | `entities` | An entity was updated |
+| `user.created.complete` | None | A user was created: by email sign-up, a provider (OAuth) sign-in, an external-auth sign-in, or [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id) when no user had the foreign id |
+| `user.updated.complete` | None | A user's profile was updated, an external-auth sign-in changed an existing account's profile or linked it, a provider (OAuth) sign-in linked a new provider to an existing account, or the user unlinked a sign-in (`"edit"`); the dashboard changed their role (`"role"`); their email was confirmed (`"verification"`); or the dashboard suspended them, from the Users page or a report decision, or lifted a suspension (`"moderation"`) |
+| `user.deleted.complete` | None | A user was deleted, by [Delete User](/v8/api-reference/users/delete-user), [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion) or the dashboard (`deletion: "hard"`) |
+| `entity.created.complete` | `entities` | An entity was created, drafts included (check `isDraft`), or [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id) created one because none had the foreign id. Not sent again when a draft is published |
+| `entity.updated.complete` | `entities` | An entity was edited (`"edit"`), a draft was published (`"publish"`), a moderator or a report decision approved or removed it (`"moderation"`), a space moderator or the dashboard set its NSFW flag (`"nsfw"`), it was restored from the trash (`"restore"`), or a user deletion cleared a mention of, or a moderator field naming, the deleted user (`"user-deleted"`) |
+| `entity.deleted.complete` | `entities` | An entity was deleted: by [Delete Entity](/v8/api-reference/entities/delete-entity), with its space, with its author's account, or from the dashboard. See [Deletes and cascades](#deletes-and-cascades) |
 | `comment.created.complete` | `comments` | A comment was created |
-| `comment.updated.complete` | `comments` | A comment was updated |
+| `comment.updated.complete` | `comments` | A comment was edited (`"edit"`), a moderator or a report decision approved or removed it (`"moderation"`), a user deletion cleared a mention of, or a moderator field naming, the deleted user (`"user-deleted"`), or the comment it quoted was removed for good, which clears its `referencedCommentId` (`"comment-deleted"`) |
+| `comment.deleted.complete` | `comments` | A comment was deleted: by [Delete Comment](/v8/api-reference/comments/delete-comment), with its author's account, with its entity or space, or from the dashboard. See [Deletes and cascades](#deletes-and-cascades) |
 | `space.created.complete` | `spaces` | A space was created |
-| `space.updated.complete` | `spaces` | A space was updated |
+| `space.updated.complete` | `spaces` | A space was updated (`"edit"`); its effective NSFW value changed because a space above it changed its `nsfw`, or the dashboard switched NSFW on it or above it (`"nsfw"`); or its owner's account was deleted and it passed to a new owner or was left with none (`"user-deleted"`) |
+| `space.deleted.complete` | `spaces` | A space was deleted, by [Delete Space](/v8/api-reference/spaces/delete-space) or from the dashboard: once for each space in the deleted tree (`deletion: "hard"`) |
 | `message.created.complete` | `chat` | A chat message was sent |
-| `notification.created` | `notifications` | An app notification was created for a user, once per notification (none for `system` notifications) |
-| `workspace.invite.created` | `workspaces` | A workspace invitation was created, or a pending one renewed by inviting the same person again |
-| `workspace.invite.accepted` | `workspaces` | An invitation was accepted |
-| `workspace.invite.declined` | `workspaces` | An invitation was declined |
-| `workspace.invite.revoked` | `workspaces` | An invitation was revoked |
-| `workspace.deleted` | `workspaces` | A workspace was deleted, once per workspace in the deleted subtree |
-| `workspace.member.added` | `workspaces` | Someone became a member of a workspace |
-| `workspace.member.removed` | `workspaces` | Someone stopped being a member of a workspace |
+| `message.updated.complete` | `chat` | A message was edited (`"edit"`); a space moderator, a report decision or a group admin removed it (`"moderation"`); or a user deletion cleared a mention of, or a moderator field naming, the deleted user (`"user-deleted"`) |
+| `message.deleted.complete` | `chat` | A message was deleted: by its sender, with its sender's account, with its conversation, or with its space. See [Deletes and cascades](#deletes-and-cascades) |
+| `notification.created.complete` | `notifications` | An app notification was created for a user, once per notification (none for `system` notifications) |
+| `workspace.invite.created.complete` | `workspaces` | A workspace invitation was created, or a pending one renewed by inviting the same person again |
+| `workspace.invite.accepted.complete` | `workspaces` | An invitation was accepted |
+| `workspace.invite.declined.complete` | `workspaces` | An invitation was declined |
+| `workspace.invite.revoked.complete` | `workspaces` | An invitation was revoked |
+| `workspace.deleted.complete` | `workspaces` | A workspace was deleted, once per workspace in the deleted subtree |
+| `workspace.member.added.complete` | `workspaces` | Someone became a member of a workspace |
+| `workspace.member.removed.complete` | `workspaces` | Someone stopped being a member of a workspace |
 
-The user, entity and space events carry the saved record in `data` (the user without its password data), and the comment events the comment's main fields (see below). The other events carry:
+Every `*.updated.complete` event carries `change`, which says what kind of change it was, and every `*.deleted.complete` event carries `deletion`, which says what happened to the record. Both are in the [envelope](#payload-format), next to `data`.
 
-- **`message.created.complete`**: `{ message, sender, conversationType, recipientIds, totalRecipientCount }`. `message` has `id`, `conversationId`, `content`, `gif`, `mentions`, `parentMessageId`, `metadata` and `createdAt`; `sender` has `id`, `name`, `username` and `avatar`. `recipientIds` lists who the message is for: the conversation's active members who can see it, other than the sender and the members connected to chat in real time when it was sent, who receive it live. In a space chat, only active members of the space who can see it ([visibility](/v8/data-models/space#visibility)) are listed, even if someone else still holds an active conversation membership. Muted members are included. Leaving out connected members is best effort, so a member who received the message live can still be listed. `recipientIds` holds at most 500 ids; `totalRecipientCount` is the full count.
-- **`notification.created`**: `{ projectId, userId, type, action, metadata }`: the recipient, the [notification type](/v8/data-models/app-notification), its action and its metadata. It has no `id`, `isRead` or `createdAt`. Use it to deliver notifications through a channel of your own, such as email or SMS; [Webhook integration](/v8/sdk/app-notifications/webhook-integration) has the details. Push notifications don't need it: with the [`push` bundle](/v8/push-notifications), Sublay sends them itself, after your endpoint has answered this webhook.
-- **The `workspace.*` events**: ids only, `{ invitationId, workspaceId }` on the `invite` events, `{ workspaceId }` on `workspace.deleted` and `{ workspaceId, userId }` on the `member` events. [Workspace webhooks](/v8/sdk/workspaces/webhooks) explains when each is sent.
+| `change` | Meaning |
+|----------|---------|
+| `"edit"` | An update request: Update User, Update Entity, Update Comment, Update Space, Edit Message, or the edit of a draft; on a user, also an [external-auth sign-in](/v8/api-reference/auth/verify-external-user) that changes an existing account's stored profile or links it, a provider (OAuth) sign-in that links a new provider to an existing account without confirming its email, and [Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity) (both change its `identities`) |
+| `"publish"` | A draft was published (entities only) |
+| `"moderation"` | A moderator or a report decision approved or removed the record, (on an entity) the dashboard changed its metadata while handling a report, or (on a user) the dashboard suspended the user, from the Users page or a report decision, or lifted a suspension |
+| `"role"` | The dashboard changed the user's `role` (users only; setting the role it already has sends nothing) |
+| `"verification"` | The user's email was confirmed, which sets `isVerified` to `true`: by the confirmation code or link, by a password reset, or by a provider (OAuth) sign-in or link with that same verified email (users only; an email already confirmed sends nothing, and a new account's confirmation is in its `user.created.complete`) |
+| `"nsfw"` | The record's NSFW flag, or a space's effective NSFW value, was changed by a moderator, the dashboard, or a change to a space above |
+| `"restore"` | A soft-deleted entity was restored |
+| `"user-deleted"` | A user deletion changed the record: it cleared a mention of the deleted user or a moderator field naming them, or (on a space the user owned) passed the space to a new owner or left it with none |
+| `"comment-deleted"` | The comment this comment quoted was removed for good, so its `referencedCommentId` is now `null` |
 
-The entity events' `data` (`entity.created.complete`, `entity.updated.complete`) carries the entity, with its `files` (signed links, in order, images with their variants) whenever the files-images bundle is installed, whatever the request asked for.
+| `deletion` | Meaning |
+|------------|---------|
+| `"ghost"` | The record stays as a placeholder: its content is cleared and it shows as deleted, so threads and replies around it keep their place |
+| `"soft"` | The record is hidden and can be restored (an entity in a project whose deletion mode is soft) |
+| `"hard"` | The record is gone for good |
 
-Every file link in a payload (a File's `originalPath` and variant `publicPath`, a notification's `spaceAvatar`) is signed and stops working 24 to 48 hours after the event was sent ([File links](/v8/data-models/file#file-links)). Store file ids, and get fresh links from [Refresh File Links](/v8/api-reference/storage/refresh-file-links) when you need them.
+Changes that change no saved record send nothing: dismissing a report, a ban or kick that a report decision applies, a removal of something already removed, a soft delete of an entity already in the trash.
 
-The space events' `data` carries the space's fields, `postingPermission` among them: `"anyone"`, `"members"`, or `"team"` (only the space's admins and moderators, including those of the spaces above it, may post).
+A few changes alter what an event carries and still send nothing: counters (reactions, votes, views, reputation, a user's `lastActive`), deleting a file in the dashboard's data editor, and an entity's `nsfwEffective` when a space above it changes its NSFW value. For the `nsfwEffective` case, the space gets a `space.updated.complete`: recompute `nsfwEffective` for the entities you store in it. A record's `updatedAt` also moves on writes that send no event, such as a password change.
 
-The comment events' `data` carries `id`, `foreignId`, `userId`, `entityId`, `parentCommentId`, `content`, `metadata`, `createdAt` and `updatedAt`. The `comment.created` validation event carries the new comment's `foreignId`, `userId`, `entityId`, `parentCommentId`, `content`, `mentions`, `referencedCommentId`, `attachments` and `metadata`, and `comment.updated` the same fields as the broadcast events. A reply names its parent comment in `parentCommentId`, and again, with the same value, in `parentId`. For a top-level comment both are `null`, except in the `comment.created` validation event, which leaves them out (see [Fields with no value](#fields-with-no-value)).
+#### Deletes and Cascades
+
+A delete sends one event for every record whose saved data it changes, including the records that go with it:
+
+- **[Delete Entity](/v8/api-reference/entities/delete-entity)**: `entity.deleted.complete` with the project's deletion mode: `"ghost"`, `"soft"` or `"hard"`. In ghost mode a draft is deleted for good (`"hard"`). A hard delete also sends `comment.deleted.complete` (`"hard"`) for each of the entity's comments.
+- **[Delete Comment](/v8/api-reference/comments/delete-comment)**: `comment.deleted.complete` with `"ghost"`.
+- **[Delete Space](/v8/api-reference/spaces/delete-space)**: `"hard"` events for everything in the tree: `space.deleted.complete` for each space (the top space first), `entity.deleted.complete` for each entity, `comment.deleted.complete` for each comment and `message.deleted.complete` for each message of the spaces' chats.
+- **A message deleted by its sender** ([Delete Message](/v8/api-reference/chat/messages/delete-message)): `message.deleted.complete` with `"ghost"`. A group admin deleting another member's message removes it instead: `message.updated.complete` with `change: "moderation"`.
+- **[Delete Conversation](/v8/api-reference/chat/conversations/delete-conversation)**: `message.deleted.complete` (`"hard"`) for each of its messages.
+- **A user deletion** ([Delete User](/v8/api-reference/users/delete-user), [Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion), the dashboard): `user.deleted.complete` (`"hard"`); `entity.deleted.complete` for each of the user's entities, `"ghost"` for published ones and `"hard"` for drafts (a draft's comments get `comment.deleted.complete`, `"hard"`); `comment.deleted.complete` (`"ghost"`) for each of their comments and `message.deleted.complete` (`"ghost"`) for each of their messages. An entity, comment or message the user had already deleted gets no second delete event; an entity in the trash gets its `"ghost"` event, since the deletion clears its content and it can no longer be restored. It also sends `space.updated.complete` (`change: "user-deleted"`) for each space the user owned, passed to a new owner or left with none; and `entity.updated.complete`, `comment.updated.complete` or `message.updated.complete` (`change: "user-deleted"`) for each record of someone else that mentioned the user or named them as its moderator, once per record. Workspace changes send the [`workspace.*` events](/v8/sdk/workspaces/webhooks).
+- **The dashboard's data editor**: deleting an entity removes it for good (`"hard"`), with a `comment.deleted.complete` (`"hard"`) for each of its comments; deleting a comment removes it and its replies for good (`"hard"`, one event each); deleting a space or a user sends the same events as Delete Space and a user deletion; restoring an entity sends `entity.updated.complete` with `change: "restore"`. Deleting a file there sends nothing.
+
+Whenever a comment is removed for good, each comment elsewhere that quoted it gets `comment.updated.complete` with `change: "comment-deleted"`.
+
+A big cascade sends many events: deleting a space with 10,000 entities sends at least 10,000. They are delivered like any others ([Delivery](#delivery)), and they count toward the project's queue limits.
+
+### What Broadcast Events Carry
+
+Every broadcast event's `data` is the record as saved, built without any viewer's rules: fields a viewer couldn't read, such as an entity's moderation fields, are always there. A delete event carries the record as it was just before the delete, in the same shape as that record's update event, so a ghost delete still carries the content it cleared.
+
+- **User events** (`user.created.complete`, `user.updated.complete`, `user.deleted.complete`): the saved user, `email` and `secureMetadata` included, without its password data, and:
+  - `avatarFileId` and `bannerFileId`, and, when the files-images bundle is installed, `avatarFile` and `bannerFile`: the files as [File](/v8/data-models/file) objects with signed links (`null` for none), as on an entity's author.
+  - `suspensions`, with the moderation bundle only: the user's [suspensions](/v8/data-models/user#suspension) in force. A new user has none (`[]`).
+  - `identities`: the sign-in providers linked to the account, each `{ provider }` (such as `"google"` or `"external"`). An email sign-up has none (`[]`); a provider or external-auth sign-up has the one it was created with.
+- **Entity events** (`entity.created.complete`, `entity.updated.complete`, `entity.deleted.complete`): the saved entity with every stored field, `commentsCount`, `userReaction` (always `null`: a webhook has no viewer) and `nsfwEffective`, its author as `user` (the author's public profile fields, with `avatarFile` and `bannerFile` when the files-images bundle is installed, `null` for an entity with no author), and its `files` (signed links, in order, images with their variants) whenever the files-images bundle is installed, whatever the request asked for. An entity's `nsfwEffective` is its own `nsfw` or its space's `nsfwEffective`, so it also changes when a space's NSFW value changes, and that sends no entity event: each space whose `nsfwEffective` changes gets a `space.updated.complete` instead (`change: "nsfw"`, or `"edit"` for a space whose own `nsfw` was edited through the API). When one arrives with a new `nsfwEffective`, recompute `nsfwEffective` for the entities you store in that space.
+- **Comment events** (`comment.created.complete`, `comment.updated.complete`, `comment.deleted.complete`): the saved comment with every stored field, including `parentCommentId` (the parent comment on a reply, `null` on a top-level comment), `referencedCommentId`, `mentions`, `attachments`, `gif`, `spaceId`, `userDeletedAt`, `parentDeletedAt`, `deletedAt` and the moderation fields. The author is `user`, in the same shape as on entity events (`null` for a comment with no author), and the comment's `files` (signed links, in order, images with their variants) come whenever the files-images bundle is installed, whatever the request asked for. `upvotes` and `downvotes` are legacy columns (use `reactionCounts`). `reactionCounts` holds the comment's reaction counts as stored when the event was made; reactions send no event of their own, so it can be out of date.
+- **Space events** (`space.created.complete`, `space.updated.complete`, `space.deleted.complete`): `id`, `shortId`, `userId`, `name`, `slug`, `description`, `readingPermission`, `postingPermission`, `visibility`, `nsfw`, `nsfwEffective`, `requireJoinApproval`, `metadata`, `parentSpaceId`, `depth`, `createdAt`, `updatedAt`, `avatarFileId` and `bannerFileId`, and, when the files-images bundle is installed, `avatarFile` and `bannerFile`: the files as [File](/v8/data-models/file) objects with signed links (`null` for none). `postingPermission` is `"anyone"`, `"members"`, or `"team"` (only the space's admins and moderators, including those of the spaces above it, may post). The access fields aren't in it.
+- **Message events** (`message.created.complete`, `message.updated.complete`, `message.deleted.complete`): `data` is the saved message: `id`, `conversationId`, `spaceId` (the space of a space chat, otherwise `null`), `userId` (the sender), `content`, `gif`, `mentions`, `metadata`, `parentMessageId`, `quotedMessageId`, `threadReplyCount`, `editedAt`, `userDeletedAt`, `moderationStatus`, `moderatedAt`, `moderatedById`, `moderatedByType`, `moderationReason`, `createdAt` and `updatedAt`; the sender as `user`, in the same shape as an entity's author (`null` when the sender no longer exists); and, when the files-images bundle is installed, the message's `files`. Reactions aren't in it. Beside `data`, every message event carries `conversationType` (`"direct"`, `"group"` or `"space"`), and `message.created.complete` also `recipientIds` and `totalRecipientCount`.
+- **`notification.created.complete`**: the saved notification: `id`, `userId` (the recipient), `type` (the [notification type](/v8/data-models/app-notification)), `isRead` (always `false`: it was just created), `action`, `metadata`, `createdAt` and `updatedAt`. The project is the envelope's `projectId`. Use it to deliver notifications through a channel of your own, such as email or SMS; [Webhook integration](/v8/sdk/app-notifications/webhook-integration) has the details. Push notifications don't need it: with the [`push` bundle](/v8/push-notifications), Sublay sends them itself, without waiting for this webhook.
+- **The `workspace.*` events**: ids only, `{ invitationId, workspaceId }` on the `invite` events, `{ workspaceId }` on `workspace.deleted.complete` and `{ workspaceId, userId }` on the `member` events. [Workspace webhooks](/v8/sdk/workspaces/webhooks) explains when each is sent.
+
+`recipientIds` on `message.created.complete` lists who the message is for: the conversation's active members who can see it, other than the sender and the members connected to chat in real time when it was sent, who receive it live. In a space chat, only active members of the space who can see it ([visibility](/v8/data-models/space#visibility)) are listed, even if someone else still holds an active conversation membership. Muted members are included. Leaving out connected members is best effort, so a member who received the message live can still be listed. `recipientIds` holds at most 500 ids; `totalRecipientCount` is the full count.
+
+Every file link in a payload (a File's `originalPath` and variant `publicPath`, a notification's `spaceAvatar`) is signed when the event is sent, not when the change was made, and stops working 24 to 48 hours after that send ([File links](/v8/data-models/file#file-links)). Store file ids, and get fresh links from [Refresh File Links](/v8/api-reference/storage/refresh-file-links) when you need them. A delete event can carry links to files the delete removed, and an update event's `previous` can carry links to files the change replaced or removed: those don't open.
+
+Don't rely on the order of the keys inside `data` or `previous`.
+
+#### Previous Record and Changed Fields
+
+Every `*.updated.complete` event also carries, in the [envelope](#payload-format):
+
+- **`previous`**: the record just before this change, in the same shape as `data`: the same fields, the same rule for fields with no value, and its file links signed in the same way. On entity, comment and message events it holds the author or sender as `user`, as they were before the change.
+- **`changedFields`**: the fields of the record whose value differs between `previous` and `data`. The author in `user` is context, not part of the record, and is never listed; neither is `updatedAt`, which moves on every write. Don't rely on the order of the list.
+
+Create, delete, `notification.created.complete` and `workspace.*` events carry neither.
+
+How `changedFields` is worked out:
+
+- It compares `previous` with `data`, not the request's fields, so it also lists what the change did besides what was asked: `nsfwEffective` when `nsfw` changes, a moderator's removal that was saved while an edit waited for it, a counter that moved in the same write.
+- Values are compared as JSON: the order of keys inside an object doesn't count, the order of a list does (reordered `mentions`, `keywords`, `attachments` or `files` count as changed), and `null` equals a missing field.
+- An empty list (`[]`) is possible: a write that saved the values already stored still sends its event.
+- Computed fields are listed when they differ: `files` on entity and comment events when files were added or removed, `avatarFile` and `bannerFile` with `avatarFileId` and `bannerFileId` when a user's or space's avatar or banner changes, and a user's `suspensions` and `identities`.
+- Three computed fields are read when the event is made and can change without the request: `commentsCount` (a comment added at the same moment), an entity's `nsfwEffective` (its space's NSFW value) and a user's `suspensions` (a suspension that ended between the two reads). They can turn up in `changedFields` for a request that didn't touch them. This is rare.
+
+For two events about the same record, the later event's `previous` equals the earlier event's `data` in the record's own fields, unless something in between changed the record and sent no event. Compare file objects (`avatarFile`, `bannerFile`, each of `files`, and those inside `user`) by their `id`: their links are signed again on every send, so they never match as text. `updatedAt` can also move on writes that send no event, such as a password change or a `lastActive` update. The changes that send no event:
+
+- counters: `reactionCounts`, `upvotes` and `downvotes`, `commentsCount`, `threadReplyCount`, an entity's `score`, `scoreUpdatedAt`, `views` and `sharesCount`, a user's `reputation`, and a user's `lastActive`;
+- a suspension that ends, which changes `suspensions` with no event;
+- an entity's `nsfwEffective` following its space;
+- a space's access settings changed from a space above it, which sends no event for the spaces below;
+- a file deleted in the dashboard's data editor, which changes an entity's or comment's `files`, or a user's or space's avatar or banner, and sends nothing;
+- events that weren't sent: dropped by the [queue limits](#delivery), or of a type the project doesn't subscribe to.
+
+One user deletion sends several events, and each record's `previous` in its `change: "user-deleted"` event is the record before the whole deletion. Take a comment that mentions the user and quotes a comment on one of the user's drafts. The deletion removes the draft and its comments for good, so the quoting comment first gets a `"comment-deleted"` event clearing its `referencedCommentId`, then a `"user-deleted"` event clearing the mention, whose `previous` still holds the old `referencedCommentId` and whose `changedFields` lists it again. Within one user deletion, a later event's `previous` doesn't equal the earlier event's `data`.
 
 ### Validation Events (Blocking)
 
-These are sent before the change is saved, and the request waits for your answer. The change goes ahead only when you answer `2xx` with `{ "valid": true }` and a valid `X-Response-Signature` (see [Responding to Validation Events](#responding-to-validation-events)). Anything else refuses it: `{ "valid": false }`, any other body, a missing or wrong signature, a non-`2xx` status, or no answer at all.
+These are sent before the change is saved, and the request waits for your answer. The change goes ahead only when you answer `2xx` with `{ "valid": true }` and a valid `X-Response-Signature` (see [Responding to Validation Events](#responding-to-validation-events)). Anything else refuses it: `{ "valid": false }`, any other body, a missing or wrong signature, a non-`2xx` status, or no answer at all. Validation events are sent directly, never through the delivery queue, and are never tried again.
 
 | Event | Bundle | Sent when |
 |-------|--------|-----------|
-| `user.created` | None | A user is about to be created |
-| `user.updated` | None | A user's profile is about to be updated |
-| `entity.created` | `entities` | An entity is about to be created, `createIfNotFound` and draft publishing included |
-| `entity.updated` | `entities` | An entity is about to be updated |
+| `user.created` | None | A user is about to be created: by email sign-up, a provider (OAuth) sign-in, an external-auth sign-in, or [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id) |
+| `user.updated` | None | A user's profile is about to be updated (`change: "edit"`) |
+| `entity.created` | `entities` | An entity is about to be created, drafts and [Fetch Entity by Foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id)'s create included |
+| `entity.updated` | `entities` | An entity is about to be updated (`change: "edit"`), or a draft is about to be published (`change: "publish"`) |
 | `comment.created` | `comments` | A comment is about to be created |
-| `comment.updated` | `comments` | A comment is about to be updated |
+| `comment.updated` | `comments` | A comment is about to be updated (`change: "edit"`) |
 | `space.created` | `spaces` | A space is about to be created |
-| `space.updated` | `spaces` | A space is about to be updated |
+| `space.updated` | `spaces` | A space is about to be updated (`change: "edit"`) |
 | `message.created` | `chat` | A chat message is about to be sent |
 
-`data` carries the record as it will be saved (see [Fields with no value](#fields-with-no-value)). `message.created` carries the same keys as `message.created.complete`, but its `message` has no `id` or `createdAt` yet, its `sender` has only the sender's `id` (`name`, `username` and `avatar` are `null`), `recipientIds` is empty and `totalRecipientCount` is `0`.
+The update validation events carry `change` in the envelope, like the broadcast update events: `"edit"` for an update request, and `"publish"` on `entity.updated` when a draft is published. Publishing a draft sends `entity.updated`, not `entity.created` (the draft went through `entity.created` when it was made): to keep checking publishes, subscribe to `entity.updated`. A project subscribed to `entity.created` but not `entity.updated` publishes drafts without a check.
+
+`data` carries the record as it will be saved (see [Fields with no value](#fields-with-no-value)). A created check runs before anything is saved, so it never carries an id: not the record's own, and not those of the files the request uploads.
+
+- **`user.created`** carries the user as it will be saved, and leaves out fields with no value. It has no `id`, `avatarFileId`, `bannerFileId` or dates yet.
+- **`space.created`** carries the space as it will be saved, `userId` included (the creator for a top-level space, the tree's owner for a sub-space), and leaves out fields with no value. It has no `id`, `shortId` or dates yet.
+- **`entity.created`** carries the entity as it will be saved, with its author as `user`, and leaves out fields with no value.
+- **`comment.created`** carries the comment in the same shape as the comment broadcast events, with its author as `user`. It has no `id` or `createdAt` yet, and leaves out fields with no value, so a top-level comment has no `parentCommentId`.
+- **`message.created`** carries the message in the same shape as the message broadcast events, with its sender as `user`, and `conversationType` beside `data`. The message isn't saved yet, so `data` has `conversationId`, `spaceId` (in a space chat), `userId`, `content`, `gif`, `mentions`, `metadata`, `parentMessageId` and `quotedMessageId`, leaving out those with no value; it has no `id`, timestamps, `threadReplyCount` or moderation fields. The envelope has no `recipientIds` or `totalRecipientCount`.
+- **The update checks** (`user.updated`, `entity.updated`, `comment.updated` and `space.updated`) carry the whole record as it will be saved, with every field of its `.complete` event except `files`: a field with no value is `null`. `entity.updated` and `comment.updated` hold the author as `user`, and `entity.updated` holds `nsfw` and `nsfwEffective`. `updatedAt` is the stored one. Beside `data`, each carries `previous`, the record as stored now in the same shape, and `changedFields`, worked out as on the [broadcast update events](#previous-record-and-changed-fields).
+- **`entity.updated` with `change: "publish"`** carries the entity as it will go live: `isDraft: false` and the new `createdAt` (publishing resets it), so its `changedFields` is `createdAt` and `isDraft`.
+
+The checks run before the request's files are uploaded, so a check never shows a file the request uploads:
+
+- `entity.created`, `comment.created`, `message.created` and the update checks carry no `files` list, and `user.created` and `space.created` no `avatarFile` or `bannerFile`.
+- On `user.updated` and `space.updated`, `avatarFileId`, `bannerFileId`, `avatarFile` and `bannerFile` show what is stored now: the current file, or `null`. A new avatar or banner the request uploads isn't in the check and isn't in its `changedFields`; only the `.complete` event shows and lists it.
+- An avatar or banner the request removes with `removeFileIds`, without uploading a new one, is `null` in `data` (both the id and the file), and both fields are listed in `changedFields`.
+
+An update check reads the record before the change starts, without holding it, so another change can be saved between the check and this one. The `.complete` event, read while the change holds the record, is the one to trust for what changed.
+
+```json
+{
+  "type": "message.created",
+  "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
+  "actingUserId": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+  "conversationType": "group",
+  "data": {
+    "conversationId": "3b4c5d6e-7f8a-4b9c-8d0e-1f2a3b4c5d6e",
+    "userId": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+    "content": "Hello, world!",
+    "mentions": [],
+    "metadata": { "topic": "trail-runs" },
+    "user": { "id": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f", "name": "Maya Cohen", "username": "maya" }
+  }
+}
+```
+
+(`user` is shortened here; it has the same fields as on the broadcast events.)
 
 When the project requires email verification before sign-in, the `user.created` validation webhook runs on every email/password sign-up, including one for an email that already has an account, where nothing is then created. `user.created.complete` is sent when the account is created at sign-up, before the user has confirmed their email.
 
-The `user.created` validation webhook also runs when a provider sign-in (OAuth) or an external-auth sign-in is about to create a new user. A refusal ends a provider sign-in with `error=server_error`, and an external-auth sign-in with `400 auth/webhook-validation-failed`.
+The `user.created` validation webhook also runs when a provider sign-in (OAuth), an external-auth sign-in or Fetch or Create User by Foreign ID is about to create a new user. A refusal ends a provider sign-in with `error=server_error`, an external-auth sign-in with `400 auth/webhook-validation-failed`, and Fetch or Create User by Foreign ID with `400 user/webhook-validation-failed`.
 
 A refused request fails with `400` and the code `<area>/webhook-validation-failed` (for example `comment/webhook-validation-failed`), and nothing is saved. Its `error` is the `message` from your answer, with a period added when it doesn't already end a sentence. With no `message`, it is `Validation rejected.`. On a non-`2xx` answer, it is the `error` field of your body, or `Webhook request failed.` when the body has no `error` or your server can't be reached. An answer without a valid `X-Response-Signature` gives `Missing response signature.` or `Invalid response signature.` in place of your `message`, so sign refusals too.
 
@@ -90,31 +210,222 @@ A refused request fails with `400` and the code `<area>/webhook-validation-faile
   Validation webhooks are synchronous, and Sublay sets no time limit on them. A slow endpoint slows every request that triggers the event, and one that is down makes them fail. Keep the handler fast and reliable.
 </Warning>
 
+## Delivery
+
+Broadcast events go through a delivery queue. Each event is saved together with the change that causes it, so an event is queued exactly when its change is saved, and a change that fails sends nothing. Sublay then sends it to your URL.
+
+- **Success** is a `2xx` status within 10 seconds. The 10 seconds cover the whole request, from connecting to your answer's status line. Your answer's body is never read.
+- **Failure** is anything else: no answer in time, a connection error, any other status, or a redirect (redirects are not followed, so a `3xx` is a failure; give the final URL).
+- **Retries**: an event is tried up to 8 times. The waits between tries are 30 seconds, 2 minutes, 10 minutes, 30 minutes, 2 hours, 6 hours and 15 hours, so the eighth try comes about 24 hours after the first. An event is given up after its eighth failed try, or once it is 24 hours old, whichever comes first, and is then dropped. Sublay keeps no delivery log you can read.
+- **Paused deliveries**: after 20 failed sends in a row, Sublay stops sending to the project for a while: 30 seconds at first, then longer each time (the same waits as above, up to 15 hours). When the pause ends it sends one event; a success resumes delivery, a failure starts a longer pause. Events keep waiting during a pause and are still given up at 24 hours old. Saving the webhook settings ends a pause at once and makes every waiting event due, so fixing the URL resumes delivery straight away, even for events that were waiting hours for their next try (their try count is kept).
+- **Settings are read when an event is sent**: the current URL and secret are used. An event of a type the project no longer subscribes to, or for a project with no URL or secret, is dropped unsent. Saving the webhook settings drops the waiting events of the types you unticked, and all waiting events when you clear the URL or the secret, so turning a webhook off stops its backlog at once and turning it on again doesn't send the old one.
+- **Order**: events about the same record arrive in the order the changes happened. A later event about a record isn't sent until the earlier one is delivered or given up, so a failing event holds back the events after it for that record. Events about different records are sent side by side and can arrive in any order, even when one change causes both: an entity's `entity.deleted.complete` and its comments' `comment.deleted.complete` can arrive either way round. Use `occurredAt` to order them.
+- **At least once**: an event can arrive twice, after a failure where your endpoint did the work but its answer was lost or late, or after a Sublay restart in the middle of a send. Each event has an `id` that is the same on every try: store the ids you have handled and skip repeats.
+- **Fair turns**: a few sends are in flight for a project at a time, and projects take turns, so a backlog in one project doesn't hold up another. Each Sublay server also sends only a limited number of events at once, so when several projects' endpoints hang, their sends can fill those places for up to 10 seconds each and briefly delay other projects' events, until 20 failures in a row pause them.
+- **Limits**: a project can have at most 100,000 events or 50 MB of event data waiting, whichever comes first. A change's events are queued or dropped together, never half: when a change is saved, its events are queued if the project is under both limits, even if they take it past them, and dropped if it is already over. A dropped change is still saved; only its events are lost, and nothing tells your server. Keep your endpoint answering so the queue drains.
+- **Body size**: an update event carries the record twice (`data` and `previous`), so it is about twice the record's size, and the 50 MB limit holds fewer update events than other events. Let your endpoint accept bodies of at least twice your largest record: Express's `express.json()` refuses bodies over 100 kb unless you raise its `limit`, and an event your endpoint refuses is tried again and given up after 24 hours.
+
 ## Payload Format
 
-Every request has the same envelope:
+A broadcast event has this envelope:
+
+```json
+{
+  "id": "0b6c3f1e-8d2a-4e7b-9c5d-1a2b3c4d5e6f",
+  "occurredAt": "2026-12-24T10:15:30.120Z",
+  "type": "comment.updated.complete",
+  "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
+  "actingUserId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
+  "change": "moderation",
+  "changedFields": ["moderationStatus", "moderatedAt", "moderatedById", "moderatedByType", "moderationReason"],
+  "data": {
+    "id": "6c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f",
+    "userId": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+    "foreignId": null,
+    "entityId": "2a7b9c1d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+    "spaceId": "9e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b",
+    "parentCommentId": null,
+    "content": "Great route, thanks for sharing",
+    "gif": null,
+    "mentions": [],
+    "upvotes": [],
+    "downvotes": [],
+    "reactionCounts": { "upvote": 0, "downvote": 0, "like": 0, "love": 0, "wow": 0, "sad": 0, "angry": 0, "funny": 0 },
+    "parentDeletedAt": null,
+    "userDeletedAt": null,
+    "referencedCommentId": null,
+    "attachments": [],
+    "metadata": {},
+    "createdAt": "2026-12-24T09:02:11.481Z",
+    "updatedAt": "2026-12-24T10:15:30.118Z",
+    "deletedAt": null,
+    "moderationStatus": "removed",
+    "moderatedAt": "2026-12-24T10:15:30.118Z",
+    "moderatedById": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
+    "moderatedByType": "user",
+    "moderationReason": "Off topic",
+    "user": {
+      "id": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+      "role": "visitor",
+      "foreignId": null,
+      "name": "Maya Cohen",
+      "username": "maya",
+      "avatar": null,
+      "avatarFileId": null,
+      "bannerFileId": null,
+      "bio": null,
+      "birthdate": null,
+      "location": null,
+      "reputation": 12,
+      "metadata": {},
+      "createdAt": "2026-11-02T08:00:00.000Z",
+      "updatedAt": "2026-11-02T08:00:00.000Z",
+      "avatarFile": null,
+      "bannerFile": null
+    }
+  },
+  "previous": {
+    "id": "6c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f",
+    "userId": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+    "foreignId": null,
+    "entityId": "2a7b9c1d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+    "spaceId": "9e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b",
+    "parentCommentId": null,
+    "content": "Great route, thanks for sharing",
+    "gif": null,
+    "mentions": [],
+    "upvotes": [],
+    "downvotes": [],
+    "reactionCounts": { "upvote": 0, "downvote": 0, "like": 0, "love": 0, "wow": 0, "sad": 0, "angry": 0, "funny": 0 },
+    "parentDeletedAt": null,
+    "userDeletedAt": null,
+    "referencedCommentId": null,
+    "attachments": [],
+    "metadata": {},
+    "createdAt": "2026-12-24T09:02:11.481Z",
+    "updatedAt": "2026-12-24T09:02:11.481Z",
+    "deletedAt": null,
+    "moderationStatus": null,
+    "moderatedAt": null,
+    "moderatedById": null,
+    "moderatedByType": null,
+    "moderationReason": null,
+    "user": {
+      "id": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+      "role": "visitor",
+      "foreignId": null,
+      "name": "Maya Cohen",
+      "username": "maya",
+      "avatar": null,
+      "avatarFileId": null,
+      "bannerFileId": null,
+      "bio": null,
+      "birthdate": null,
+      "location": null,
+      "reputation": 12,
+      "metadata": {},
+      "createdAt": "2026-11-02T08:00:00.000Z",
+      "updatedAt": "2026-11-02T08:00:00.000Z",
+      "avatarFile": null,
+      "bannerFile": null
+    }
+  }
+}
+```
+
+A message event carries its extras beside `data`:
+
+```json
+{
+  "id": "4d2e7a91-3c5b-4f8e-a1d6-9b0c2e3f4a5b",
+  "occurredAt": "2026-12-24T11:40:02.533Z",
+  "type": "message.deleted.complete",
+  "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
+  "actingUserId": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f",
+  "deletion": "ghost",
+  "conversationType": "group",
+  "data": { "id": "7d8e9f0a-1b2c-4d3e-9f4a-5b6c7d8e9f0a", "conversationId": "3b4c5d6e-7f8a-4b9c-8d0e-1f2a3b4c5d6e", "content": "Hello, world!", "user": { "id": "5f0c2a8e-1b3d-4c6e-9f7a-0a1b2c3d4e5f", "name": "Maya Cohen", "username": "maya" } }
+}
+```
+
+(`data` is shortened here; it carries every field listed under [What broadcast events carry](#what-broadcast-events-carry).)
+
+A validation event has no `id` or `occurredAt`:
 
 ```json
 {
   "type": "space.updated",
   "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
   "actingUserId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
+  "change": "edit",
+  "changedFields": ["description"],
   "data": {
     "id": "8e7d6c5b-4a39-4281-b7f6-e5d4c3b2a190",
+    "shortId": "bM6nvSz2m3AAzZdBJ8Tynt",
+    "userId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
+    "name": "Trail Runners",
+    "slug": "trail-runners",
+    "description": "Weekly group runs",
+    "avatarFileId": null,
+    "bannerFileId": null,
+    "readingPermission": "anyone",
+    "postingPermission": "members",
+    "visibility": "public",
+    "nsfw": false,
+    "nsfwEffective": false,
+    "requireJoinApproval": true,
+    "metadata": {},
+    "parentSpaceId": null,
+    "depth": 0,
+    "createdAt": "2026-12-20T08:12:44.310Z",
+    "updatedAt": "2026-12-20T08:12:44.310Z",
+    "avatarFile": null,
+    "bannerFile": null
+  },
+  "previous": {
+    "id": "8e7d6c5b-4a39-4281-b7f6-e5d4c3b2a190",
+    "shortId": "bM6nvSz2m3AAzZdBJ8Tynt",
+    "userId": "3f8e2d1c-6b5a-4978-8a1b-2c3d4e5f6a7b",
     "name": "Trail Runners",
     "slug": "trail-runners",
     "description": null,
-    "postingPermission": "members"
+    "avatarFileId": null,
+    "bannerFileId": null,
+    "readingPermission": "anyone",
+    "postingPermission": "members",
+    "visibility": "public",
+    "nsfw": false,
+    "nsfwEffective": false,
+    "requireJoinApproval": true,
+    "metadata": {},
+    "parentSpaceId": null,
+    "depth": 0,
+    "createdAt": "2026-12-20T08:12:44.310Z",
+    "updatedAt": "2026-12-20T08:12:44.310Z",
+    "avatarFile": null,
+    "bannerFile": null
   }
 }
 ```
 
+`avatarFile` and `bannerFile` are there when the files-images bundle is installed.
+
 | Field | Description |
 |-------|-------------|
+| `id` | Broadcast events only. The event's unique id, the same on every try: use it to skip an event you already handled |
+| `occurredAt` | Broadcast events only. When the change happened, as an ISO date. Events can arrive later than this, and events about different records out of order |
 | `type` | The event's name, as in the tables above |
 | `projectId` | Your Sublay project ID |
 | `actingUserId` | The user who acted: the signed-in user, or the user a service key acts as (named in `actingUserId`). `null` when no user acted. See [Who acted](#who-acted) |
+| `change` | Update events only (`*.updated.complete`, and the update validation events): what kind of change it was. See the [`change` values](#broadcast-events-non-blocking) |
+| `changedFields` | Update events only: the fields of the record whose value differs between `previous` and `data`, never the author `user` or `updatedAt`. Can be empty. See [Previous record and changed fields](#previous-record-and-changed-fields) |
+| `deletion` | Delete events only (`*.deleted.complete`): `"ghost"`, `"soft"` or `"hard"` |
+| `conversationType` | Message events only (the message broadcast events and `message.created`): `"direct"`, `"group"` or `"space"` |
+| `recipientIds`, `totalRecipientCount` | `message.created.complete` only: who the message is for, and how many |
 | `data` | The event's payload, described above for each event |
+| `previous` | Update events only: the record just before the change, in the same shape as `data`. On an update validation event, the record as stored when the check was made |
+
+A field that doesn't apply to an event is left out, not `null`.
 
 ### Who Acted
 
@@ -123,30 +434,92 @@ Every event carries `actingUserId`, so your handler can decide based on who is m
 `actingUserId` is `null` when no user acted: a service key that doesn't act as a user (for example, your backend editing an entity that has no author, or deleting a user), a change made from the Sublay dashboard, or Sublay itself. A few events read it this way:
 
 - **`user.created`**: always `null`. The user doesn't exist yet, so they have no id.
-- **`user.created.complete`**: the new user, who signed themselves up.
+- **`user.created.complete`**: the new user, who signed themselves up. `null` when [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id) created the user.
 - **`message.created`, `message.created.complete`**: the sender.
-- **`notification.created`**: the user whose action caused the notification (the commenter, the follower, …): the same id as `data.metadata.initiatorId`, or `data.metadata.granterId` on a `reputation-grant`. On `space-member-added` and `space-membership-approved` it's the moderator who added or approved the member. `null` when nobody caused it, as on a reputation grant issued by the app or a reaction milestone.
-- **Workspace events**: the user who made the change. On `workspace.member.removed` that is the member on a leave and whoever removed them otherwise. When a user is deleted, the workspace events the deletion sends name the deleted user if they deleted their own account, and `null` if a service key or the dashboard deleted them.
+- **Moderation and NSFW events** (`change: "moderation"` or `"nsfw"`): the moderator who acted. `null` when the change was made from the dashboard, as on a report handled there.
+- **Delete events**: whoever asked for the delete, and every event of its cascade names the same user: the space's deleter on every `entity.deleted.complete` a space delete sends, for example. `null` for a delete made from the dashboard.
+- **The events a user deletion sends**, workspace events included: the deleted user when they deleted their own account ([Confirm Account Deletion](/v8/api-reference/auth/confirm-account-deletion)), and `null` when a service key or the dashboard deleted them.
+- **`notification.created.complete`**: the user whose action caused the notification (the commenter, the follower, …): the same id as `data.metadata.initiatorId`, or `data.metadata.granterId` on a `reputation-grant`. On `space-member-added` and `space-membership-approved` it's the moderator who added or approved the member. `null` when nobody caused it, as on a reputation grant issued by the app or a reaction milestone.
+- **Workspace events**: the user who made the change. On `workspace.member.removed.complete` that is the member on a leave and whoever removed them otherwise.
 
-The update events (`user.updated`, `entity.updated`, `comment.updated`, `space.updated`) and the user, entity, comment and space `.complete` events name their record in `data.id`. The create validation events run before the record exists, so their `data` has no `id`, except `entity.created` when a draft is published, which carries the draft's `id`.
+The update events, the delete events and the user, entity, comment and space `.complete` events name their record in `data.id`, as do the message broadcast events. The create validation events run before the record is saved, so their `data` has no `id`.
 
 ### Fields with No Value
 
 Validation events carry the write as it will be saved, and broadcast events carry the saved record. A field with no value appears like this:
 
-- **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`. In `message.created` the rule covers the `message` object, so a message that isn't a reply has no `parentMessageId`.
-- **The matching `.complete` events** (`user.created.complete`, `entity.created.complete`, `comment.created.complete`, `space.created.complete`, `message.created.complete`) carry the saved record, so the same fields arrive there as `null` instead of being left out. Read a missing key and `null` the same way.
-- **`user.updated` and `entity.updated`** carry the record's `id` and the fields the request changes (`entity.updated` also its `foreignId` and `userId`). A field the request cleared is `null`; a field it didn't touch is absent.
-- **`space.updated` and `comment.updated`** carry the record as it will be saved, so a field with no value, such as a space's `slug` or `description`, is `null`.
+- **Create events** (`user.created`, `entity.created`, `comment.created`, `message.created`, `space.created`) leave out every field of the new record that has no value, whether the request left it out, sent `null` or sent it blank. A top-level comment has no `parentCommentId`, and a message that isn't a reply has no `parentMessageId`.
+- **Update events**, the update validation events and the broadcast update events alike, carry every field of the record, in `data` and in `previous`: a field with no value is `null`, whether it never had one or the request cleared it. `entity.updated` with `change: "publish"` follows this rule too.
+- **The other broadcast events** carry the saved record, so a field with no value arrives as `null` instead of being left out. Read a missing key and `null` the same way.
+
+A `user.updated` check for a request that clears `username` and `birthdate`:
 
 ```json
 {
   "type": "user.updated",
   "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
   "actingUserId": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b",
-  "data": { "id": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b", "username": null, "birthdate": null }
+  "change": "edit",
+  "changedFields": [
+    "username",
+    "birthdate"
+  ],
+  "data": {
+    "id": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b",
+    "role": "visitor",
+    "foreignId": null,
+    "email": "maya@example.com",
+    "name": "Maya Cohen",
+    "username": null,
+    "avatar": null,
+    "avatarFileId": null,
+    "bannerFileId": null,
+    "bio": null,
+    "birthdate": null,
+    "location": null,
+    "isVerified": true,
+    "isActive": true,
+    "lastActive": "2026-12-24T09:58:02.114Z",
+    "reputation": 12,
+    "metadata": {},
+    "secureMetadata": {},
+    "createdAt": "2026-11-02T08:00:00.000Z",
+    "updatedAt": "2026-12-20T17:41:09.502Z",
+    "avatarFile": null,
+    "bannerFile": null,
+    "suspensions": [],
+    "identities": []
+  },
+  "previous": {
+    "id": "7c1e9f4a-2b3d-4e5f-8a6b-9c0d1e2f3a4b",
+    "role": "visitor",
+    "foreignId": null,
+    "email": "maya@example.com",
+    "name": "Maya Cohen",
+    "username": "maya",
+    "avatar": null,
+    "avatarFileId": null,
+    "bannerFileId": null,
+    "bio": null,
+    "birthdate": "1990-04-02T00:00:00.000Z",
+    "location": null,
+    "isVerified": true,
+    "isActive": true,
+    "lastActive": "2026-12-24T09:58:02.114Z",
+    "reputation": 12,
+    "metadata": {},
+    "secureMetadata": {},
+    "createdAt": "2026-11-02T08:00:00.000Z",
+    "updatedAt": "2026-12-20T17:41:09.502Z",
+    "avatarFile": null,
+    "bannerFile": null,
+    "suspensions": [],
+    "identities": []
+  }
 }
 ```
+
+`avatarFile` and `bannerFile` are there when the files-images bundle is installed, and `suspensions` with the moderation bundle.
 
 On `user.updated`, `name`, `username`, `avatar`, `bio`, `birthdate` and `location` can each arrive as `null`. On `entity.updated`, `title`, `content` and `location` can. Handle `null` in every one of them: validation events fail closed, so a handler that crashes on a `null`, and answers with an error or not at all, rejects the change, and the user can't clear that field.
 
@@ -160,6 +533,8 @@ Every request carries two headers that let you check it came from Sublay and was
 |--------|-------|
 | `X-Signature` | HMAC-SHA256, as hex, of `{timestamp}.{body}` with your webhook secret, where `body` is the request body exactly as sent (`JSON.stringify` of the payload) |
 | `X-Timestamp` | When the request was signed, as Unix time in milliseconds |
+
+A broadcast event is signed again on every try, with the secret saved when it is sent, so a retry has a new `X-Timestamp`.
 
 To verify a request:
 
@@ -186,6 +561,10 @@ import http from "node:http";
 
 const WEBHOOK_SECRET = process.env.SUBLAY_WEBHOOK_SECRET!;
 const MAX_AGE_MS = 5 * 60 * 1000;
+
+// Broadcast events received, by id. Use a database table in production, so an
+// event survives a crash after you answer, and process the events from it.
+const storedEvents = new Map<string, string>();
 
 function isValidSignature(rawBody: string, signature: string, timestamp: string): boolean {
   const expected = crypto
@@ -231,8 +610,11 @@ http
       }
 
       const event = JSON.parse(rawBody) as {
+        id?: string;
         type: string;
         actingUserId: string | null;
+        change?: string;
+        deletion?: string;
         data: Record<string, unknown>;
       };
 
@@ -246,9 +628,12 @@ http
         return;
       }
 
-      // A broadcast event: acknowledge first, then do the slow work.
+      // A broadcast event: store it, answer, then do the slow work from the store.
+      const isRepeat = !!event.id && storedEvents.has(event.id); // a repeat delivery
+      if (event.id && !isRepeat) storedEvents.set(event.id, rawBody);
       sendJson(res, 200, { received: true });
-      console.log(`Received ${event.type}`, event.data);
+      if (isRepeat) return;
+      console.log(`Received ${event.type}`, event.change ?? event.deletion ?? "", event.data);
     });
   })
   .listen(3000);
@@ -288,19 +673,24 @@ The receiver above does this in `signResponse`.
 
 ### Push Notification Bridge
 
-Sublay already sends a push for each in-app notification it creates (see [Automatic Pushes](/v8/push-notifications#automatic-pushes)). To send these through your own push service instead, subscribe to `notification.created` and forward each notification to it, and switch that notification type off under **Notification Templates** in the dashboard's push settings. Otherwise the user gets two pushes. `data.userId` is the recipient, `data.type` the notification type, and `data.metadata` holds what the notification is about, such as the entity or comment and who caused it.
+Sublay already sends a push for each in-app notification it creates (see [Automatic Pushes](/v8/push-notifications#automatic-pushes)). To send these through your own push service instead, subscribe to `notification.created.complete` and forward each notification to it, and switch that notification type off under **Notification Templates** in the dashboard's push settings. Otherwise the user gets two pushes. `data.userId` is the recipient, `data.type` the notification type, and `data.metadata` holds what the notification is about, such as the entity or comment and who caused it.
 
 ### Content Moderation Gate
 
-Subscribe to `comment.created` or `entity.created` (validation events). In your handler, check the content against a blocklist or moderation API, and answer `{ "valid": false, "message": "…" }` to refuse content that breaks your rules before it is stored.
+Subscribe to `comment.created` or `entity.created` (validation events), and to `entity.updated` to check drafts as they are published. In your handler, check the content against a blocklist or moderation API, and answer `{ "valid": false, "message": "…" }` to refuse content that breaks your rules before it is stored.
+
+### Keeping a Copy in Sync
+
+To keep your own copy of Sublay records (a search index, a cache of rendered pages, a mirror table), subscribe to the `.created.complete`, `.updated.complete` and `.deleted.complete` events of the records you copy. Replace your copy with `data` on a create or update event, and use `changedFields` to update only what changed, such as re-indexing an entity only when `title` or `content` is listed; on a delete event, drop the record for `"hard"`, and for `"ghost"` or `"soft"` hide it or keep its placeholder as your app shows deleted content. Skip events whose `id` you already handled, and compare `occurredAt` with what you stored when events about related records can arrive out of order.
 
 ### Audit Logging
 
-Subscribe to the broadcast events (`user.created.complete`, `entity.created.complete` and the rest) to keep an external audit log, or to send activity to an analytics system or data warehouse.
+Subscribe to the broadcast events (`user.created.complete`, `entity.created.complete` and the rest) to keep an external audit log, or to send activity to an analytics system or data warehouse. An update event says what changed and from what: log `changedFields`, with each listed field's value in `previous` and in `data`, and `actingUserId` for who made the change.
 
 ## See Also
 
-- [Webhook integration](/v8/sdk/app-notifications/webhook-integration): the `notification.created` event in detail
+- [Webhook integration](/v8/sdk/app-notifications/webhook-integration): the `notification.created.complete` event in detail
 - [Workspace webhooks](/v8/sdk/workspaces/webhooks): the `workspace.*` events
+- [Erasure requests](/v8/erasure-requests): what delete events carry, and how long Sublay keeps them
 - [App notification data model](/v8/data-models/app-notification)
 - [Push notifications](/v8/push-notifications)

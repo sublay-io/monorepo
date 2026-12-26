@@ -31,9 +31,9 @@ Notifications are deleted only with their recipient's account, or when the `noti
 Every type below has its own trigger and recipient. These rules apply to all of them except `system`:
 
 - **Nobody is notified about their own action.** A notification whose `metadata.initiatorId` is its recipient is not created: reacting to your own entity, replying to your own comment, mentioning yourself, editing an event you RSVP'd to.
-- **Blocks.** When the recipient and `metadata.initiatorId` have a [block](/v8/api-reference/users/blocks/block-user) between them, in either direction, nothing is created: no notification, no push notification and no `notification.created` webhook. Types without `initiatorId` (the reaction milestones and the two space membership types) are not stopped by blocks. `reputation-grant` names its sender in `granterId` and applies the same block rule itself.
+- **Blocks.** When the recipient and `metadata.initiatorId` have a [block](/v8/api-reference/users/blocks/block-user) between them, in either direction, nothing is created: no notification, no push notification and no `notification.created.complete` webhook. Types without `initiatorId` (the reaction milestones and the two space membership types) are not stopped by blocks. `reputation-grant` names its sender in `granterId` and applies the same block rule itself.
 - **Spaces.** A notification about content in a space goes only to a recipient who can [read that space's content](/v8/data-models/space#who-can-read-content) when it is sent; see [Who Receives Notifications About Space Content](/v8/sdk/app-notifications/overview#who-receives-notifications-about-space-content). Notifications already sent stay if the recipient later loses access.
-- **Bundle.** Without the `notifications` bundle nothing is created, and no push notification or `notification.created` webhook is sent for these types either.
+- **Bundle.** Without the `notifications` bundle nothing is created, and no push notification or `notification.created.complete` webhook is sent for these types either.
 - **After the request.** A notification is created moments after the request that caused it has answered. If creating it fails, the request has still succeeded, and nothing is retried.
 
 There is no project setting that turns off in-app notifications by type. The project's [push settings](/v8/push-notifications#automatic-pushes) and each user's [notification preferences](/v8/notification-preferences) decide only which push notifications are sent; the in-app notification is created either way.
@@ -336,7 +336,7 @@ The same metadata as `event-invite`, without `eventStartTime`, `eventStartDate` 
 
 Sent to a user who is granted reputation, by another user or by the app. **Only positive grants notify**; a negative grant (an app deduction) is silent.
 
-A positive grant notifies the recipient only when they can [read the content](/v8/data-models/space#who-can-read-content) of the grant's space and, for an entity or comment target, of the space that target is in (a comment goes by its entity's space). A grant or target in no space passes that check. For a message target in a space chat, the recipient must also be an active member of the chat's space who can see it. Otherwise the recipient gets nothing: no notification, no push notification and no `notification.created` webhook. This holds for user grants and app grants alike.
+A positive grant notifies the recipient only when they can [read the content](/v8/data-models/space#who-can-read-content) of the grant's space and, for an entity or comment target, of the space that target is in (a comment goes by its entity's space). A grant or target in no space passes that check. For a message target in a space chat, the recipient must also be an active member of the chat's space who can see it. Otherwise the recipient gets nothing: no notification, no push notification and no `notification.created.complete` webhook. This holds for user grants and app grants alike.
 
 **Action**: depends on the grant. With a target it is that target's action (`"open-entity"`, `"open-comment"` or `"open-message"`). With no target it is `"open-profile"` for a user grant (opening the granter) and `"do-nothing"` for an app grant, which has no granter to open.
 
@@ -368,7 +368,7 @@ A positive grant notifies the recipient only when they can [read the content](/v
 
 ### `system`
 
-Sent to one user at a time from the dashboard's **Broadcast** page, with the text you write there. It is created directly: the rules under [Who Gets Notified](#who-gets-notified) don't apply, and it sends no push notification and no `notification.created` webhook. There is no API route for it.
+Sent to one user at a time from the dashboard's **Broadcast** page, with the text you write there. It is created directly: the rules under [Who Gets Notified](#who-gets-notified) don't apply, and it sends no push notification and no `notification.created.complete` webhook. There is no API route for it.
 
 **Action**: the action text entered on the Broadcast page; `"do-nothing"` when left empty.
 
@@ -394,6 +394,6 @@ Sent to one user at a time from the dashboard's **Broadcast** page, with the tex
 - [Fetch Notifications](/v8/api-reference/app-notifications/fetch-notifications)
 - [`useAppNotifications`](/v8/hooks/app-notifications/use-app-notifications)
 - [Notification Templates](/v8/sdk/app-notifications/notification-templates): the title and content the React hook builds for each type
-- [Webhook Integration](/v8/sdk/app-notifications/webhook-integration): the `notification.created` webhook
+- [Webhook Integration](/v8/sdk/app-notifications/webhook-integration): the `notification.created.complete` webhook
 - [Push Notifications](/v8/push-notifications): the push notification each type can send
 - [ReputationGrant](/v8/data-models/reputation-grant)

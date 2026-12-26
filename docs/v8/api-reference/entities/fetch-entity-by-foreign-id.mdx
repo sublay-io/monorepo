@@ -53,6 +53,8 @@ Anyone may call it; what comes back depends on who is asking (see [Reading](#rea
 
 With `createIfNotFound=true`, a `foreignId` no entity has creates one. The new entity has no title, content, space or author, whoever asks: it is app-owned, so it earns nobody reputation, and only a service key naming nobody can later edit or delete it. Requests that race to create the same `foreignId` all get the one entity that was created.
 
+Before creating, your `entity.created` [validation webhook](/v8/webhooks#validation-events-blocking) can refuse it (`400 entity/webhook-validation-failed`); its `data` is `{ foreignId }`. Once the entity is created, [`entity.created.complete`](/v8/webhooks) is sent with the entity as saved; of requests that race, only the one whose entity is saved sends it. `actingUserId` is the viewer on both, `null` with no viewer.
+
 Because it has no author, the project's **Who can create entities without an author** setting decides who may create it. A project admin changes it in the dashboard under **Settings → General → SDK**.
 
 | Caller | Everyone (default) | Signed-in users only | No one from the client |

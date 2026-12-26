@@ -75,6 +75,8 @@ Sublay looks for the user in this order:
 3. **A user whose email is `userData.email`**, in any letter case. The user is linked to this sign-in and their `foreignId` becomes `sub`. Sublay trusts your auth system to have confirmed that email, so if the matched user never verified it, its password is removed, every provider linked to it is unlinked, and all of its sessions are signed out (an access token already issued stops working within 30 minutes and can't be used to add a password, a provider or a push device): whoever set that account up may not own the address. The matched user's profile then takes the token's `userData` as a whole: a profile field the token leaves out (`name`, `username`, `avatar`, `bio`, `location`, `birthdate`) is cleared, and a `metadata` or `secureMetadata` it leaves out becomes `{}`.
 4. **Nobody: a new user is created** with `foreignId` set to `sub`, the role `visitor` and the token's profile fields. Your `user.created` [validation webhook](/v8/webhooks) can refuse them first; after it, Sublay sends `user.created.complete`.
 
+In the first three cases, when the sign-in changes the stored user (a profile field, or linking the user to this sign-in), Sublay sends `user.updated.complete` with `change: "edit"` and the user as `actingUserId`. A sign-in that changes nothing sends no webhook.
+
 ### Profile Updates
 
 For a user found by `sub` or `foreignId`, each profile field the token carries with a value replaces the stored one when it differs. A field the token leaves out, or sends as `null` or an empty string, keeps its stored value, so this endpoint never clears a field: clear one with [Update User](/v8/api-reference/users/update-user). `metadata` and `secureMetadata`, when sent, replace the stored object whole.

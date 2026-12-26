@@ -12,14 +12,14 @@ description: "Owner-only delete that cascades the subtree"
 
 Permanently deletes a workspace and every workspace below it. Only the workspace's owner, or the owner of a workspace above it, can: no capability grants it.
 
-The whole subtree goes in one transaction: for each workspace, its pending and past invitations, its member rows (the owner's profile included) and the workspace itself. Nothing can be restored. Every deleted workspace sends one `workspace.deleted` webhook.
+The whole subtree goes in one transaction: for each workspace, its pending and past invitations, its member rows (the owner's profile included) and the workspace itself. Nothing can be restored. Every deleted workspace sends one `workspace.deleted.complete` webhook.
 
 <Note>
-  **No per-member webhooks fire on this path.** The cascade does **not** emit `workspace.member.removed` for the memberships it tears down — one POST per member across a large subtree would flood a delivery layer with no retry or batching, and `workspace.deleted` already says the whole roster is gone. Treat each `workspace.deleted` as removing that node's entire roster. See [Webhooks & lifecycle](/v8/sdk/workspaces/webhooks#deleting-a-workspace-does-not-emit-per-member-events).
+  **No per-member webhooks fire on this path.** The cascade does **not** emit `workspace.member.removed.complete` for the memberships it tears down — one event per member across a large subtree would be a burst of redundant events, and `workspace.deleted.complete` already says the whole roster is gone. Treat each `workspace.deleted.complete` as removing that node's entire roster. See [Webhooks & lifecycle](/v8/sdk/workspaces/webhooks#deleting-a-workspace-does-not-emit-per-member-events).
 </Note>
 
 <Warning>
-  Your own data tagged with a workspace id (docs, issues, etc.) is **not** deleted by Sublay — Sublay doesn't know about it. React to the `workspace.deleted` webhook to clean up your own workspace-tagged data.
+  Your own data tagged with a workspace id (docs, issues, etc.) is **not** deleted by Sublay — Sublay doesn't know about it. React to the `workspace.deleted.complete` webhook to clean up your own workspace-tagged data.
 </Warning>
 
 ## Path Parameters

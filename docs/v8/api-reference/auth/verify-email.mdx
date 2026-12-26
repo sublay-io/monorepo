@@ -15,7 +15,7 @@ Verifies a user's email address with a code. It confirms two kinds of code:
 - **A code from [Send Verification Email](/v8/api-reference/auth/send-verification-email)** (`mode: "code"`), asked for by a signed-in user or by your server. Send it in `token` alone. It lasts 5 minutes.
 - **A sign-up code**, sent when the project requires email verification before sign-in and the app chose `emailVerification: { mode: "code" }` on [Sign Up](/v8/api-reference/auth/sign-up) or [Sign In](/v8/api-reference/auth/sign-in). Send it in `token` together with the `verificationId` that call returned. It lasts 24 hours.
 
-On success, the user the code was sent to gets `isVerified: true` and the code stops working. Verifying doesn't sign anyone in and changes no session: after confirming a sign-up code, the user signs in. What `isVerified` changes is on [Send Verification Email](/v8/api-reference/auth/send-verification-email).
+On success, the user the code was sent to gets `isVerified: true` and the code stops working. When that confirms the email, the [`user.updated.complete` webhook](/v8/webhooks) is sent with `change: "verification"`; an email already confirmed sends nothing. Verifying doesn't sign anyone in and changes no session: after confirming a sign-up code, the user signs in. What `isVerified` changes is on [Send Verification Email](/v8/api-reference/auth/send-verification-email).
 
 No sign-in is needed: the code itself is the proof, and the account confirmed is the one the code was sent to. An app that confirms the signed-in user's code and shows `isVerified` updates its own copy of the user (the [`useVerifyEmail`](/v8/hooks/auth/use-verify-email) hook does).
 

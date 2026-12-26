@@ -20,6 +20,8 @@ Brings back a soft-deleted entity (see [Deletion modes](/v8/api-reference/entiti
 
 It doesn't bring back the entity's collection entries or its closed reports. A draft is restored as a draft.
 
+A restore sends the [`entity.updated.complete`](/v8/webhooks) webhook with `change: "restore"`, the entity as saved and the caller as `actingUserId` (`null` for a service key naming nobody). The comments it brings back send none.
+
 Only a soft-deleted entity can be restored. A live entity, a missing one, one purged from the dashboard, and an entity deleted in ghost mode (it has no undo) answer `404 entity/not-found`. Restore works on every plan, whatever the project's current deletion mode.
 
 Only the entity's author may restore it: with their own access token, or with a service key naming them in `actingUserId` (the request then runs exactly as theirs). An entity with no author belongs to your app: only a service key naming nobody may restore it. Anyone else gets `404 entity/not-found`, the same as a missing entity, so the answer doesn't confirm a deleted entity exists.

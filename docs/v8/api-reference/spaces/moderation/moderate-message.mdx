@@ -12,7 +12,7 @@ description: "Remove a chat message within a space"
 
 Removes a chat message from a space's conversation. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. They don't have to be in the conversation, and they can remove anyone's message, an admin's or the space owner's included.
 
-A removed message stays in the conversation as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) for everyone but its sender: its content and its sender are hidden, and the thread replies under it stay. Its sender still reads it in full. The removal records `moderationStatus: "removed"`, `moderatedAt`, `moderatedById` (the acting user), `moderatedByType: "user"` and `moderationReason`. Search and AI Ask leave it out. Every member of the conversation connected in real time, whether or not they have it open, gets the `message:removed` [real-time event](/v8/sdk/chat/real-time), which the SDK applies to the messages it has loaded. Nobody is notified and no webhook is sent. A removal can't be undone through the API.
+A removed message stays in the conversation as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) for everyone but its sender: its content and its sender are hidden, and the thread replies under it stay. Its sender still reads it in full. The removal records `moderationStatus: "removed"`, `moderatedAt`, `moderatedById` (the acting user), `moderatedByType: "user"` and `moderationReason`. Search and AI Ask leave it out. Every member of the conversation connected in real time, whether or not they have it open, gets the `message:removed` [real-time event](/v8/sdk/chat/real-time), which the SDK applies to the messages it has loaded. Nobody is notified. The [`message.updated.complete`](/v8/webhooks) webhook is sent with `change: "moderation"`, the message as saved and the moderator as `actingUserId`. A removal can't be undone through the API.
 
 Removing a message that's already removed, or that its author [deleted](/v8/data-models/chat-message#deleted-and-removed-messages), succeeds and changes nothing: the first removal's record (who, when, why) stays, a deleted message keeps showing its sender, and no `message:removed` event is sent again. The response then carries the message's actual status.
 
@@ -132,7 +132,7 @@ Removing a message that's already removed, or that its author [deleted](/v8/data
     ```
   </Accordion>
   <Accordion title="Message Not Found — 404">
-    The message isn't in this space's conversation, or the space has no conversation.
+    The message isn't in this space's conversation, or the space has no conversation. Also returned when the message is deleted for good while the request runs; nothing is changed.
     ```json
     { "error": "Message not found in this space's conversation.", "code": "moderation/message-not-found" }
     ```

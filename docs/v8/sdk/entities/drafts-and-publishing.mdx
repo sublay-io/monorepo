@@ -113,6 +113,7 @@ export function DraftsList() {
 - Its `createdAt` and `updatedAt` are set to now, so it lists as new.
 - The users it mentions are notified, with the `notifications` bundle.
 - Its author earns 5 reputation points, with the `reputation` bundle.
+- [Webhooks](/v8/webhooks): your `entity.updated` validation webhook checks it first, with `change: "publish"`, the whole entity as it will go live (fields with no value as `null`) and the draft as stored in `previous`, and `entity.updated.complete` is sent with `change: "publish"` once it is live, again with the draft in `previous`. Creating the draft sent `entity.created` and `entity.created.complete`, and publishing doesn't send them again.
 
 Publishing can't be undone. To take the entity back, [delete it](/v8/hooks/entities/use-delete-entity).
 
@@ -128,7 +129,7 @@ A refused draft stays a draft. The promise rejects with a [`SublayError`](/v8/ho
 | `entity/space-not-found` | The draft's space is gone, or the user can't see it |
 | `user/suspended` | The user is [suspended](/v8/sdk/moderation/suspensions) |
 | `entity/not-found` | The draft was already published, or was deleted |
-| `entity/webhook-validation-failed` | Your validation webhook rejected the entity; `message` is the webhook's text |
+| `entity/webhook-validation-failed` | Your `entity.updated` validation webhook rejected the publish; `message` is the webhook's text |
 
 ## See Also
 

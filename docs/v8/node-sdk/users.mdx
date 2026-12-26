@@ -81,7 +81,7 @@ const user = await sublay.users.fetchUserByForeignId({
 
 ### fetchOrCreateUserByForeignId
 
-Returns the user with your application's identifier, or creates them with the given profile when there is none: the way to give each of your users a Sublay user. An existing user comes back unchanged: the profile fields are used only to create. A created user has the `visitor` role and no email or password, so they can't sign in with Sublay's own sign-in; no webhook or notification is sent, and creating isn't refused when the project is at its stored-records limit (the new user still counts toward it). The request sends everything in the body, so the profile never appears in a URL. Props type: `FetchOrCreateUserByForeignIdProps`.
+Returns the user with your application's identifier, or creates them with the given profile when there is none: the way to give each of your users a Sublay user. An existing user comes back unchanged: the profile fields are used only to create. A created user has the `visitor` role and no email or password, so they can't sign in with Sublay's own sign-in. Your `user.created` [validation webhook](/v8/webhooks#validation-events-blocking) can refuse the new user first (`400 user/webhook-validation-failed`), and `user.created.complete` is sent once they exist; no notification is sent, and creating isn't refused when the project is at its stored-records limit (the new user still counts toward it). The request sends everything in the body, so the profile never appears in a URL. Props type: `FetchOrCreateUserByForeignIdProps`.
 
 **Endpoint:** [`POST /users/by-foreign-id`](/v8/api-reference/users/fetch-or-create-user-by-foreign-id)
 
@@ -173,7 +173,7 @@ export async function ensureSublayUser(appUser: AppUser) {
 
 **Returns:** `Promise<FetchOrCreateUserByForeignIdResult>`: `{ user: User; created: boolean }`. `created` is `true` when this call created the user (HTTP `201`) and `false` when the user already existed (HTTP `200`, also when another call created them concurrently).
 
-**Errors:** `400 user/invalid-body` for a field that breaks its rules; `409 user/username-taken` when the username is held by another user (`param: "username"`); `404 user/not-found` when the user exists and has blocked `actingUserId`.
+**Errors:** `400 user/invalid-body` for a field that breaks its rules; `400 user/webhook-validation-failed` when your `user.created` validation webhook refuses the new user; `409 user/username-taken` when the username is held by another user (`param: "username"`); `404 user/not-found` when the user exists and has blocked `actingUserId`.
 
 ---
 
@@ -322,7 +322,7 @@ Permanently deletes a user, as your app: the same deletion as a user deleting th
 - **Passed on:** spaces they own go to the top-level space's longest-serving active admin, or, with none, its longest-serving active moderator, who is made an admin; with nobody to take it, the spaces are left with no owner (see [Owner](/v8/data-models/space#owner)). Workspaces they own go to the nearest owner above or the most senior member, and one with no other members is deleted. An active event whose only host they were is cancelled.
 - Open reports on their content are closed (`status: "auto-closed"`, `actionTaken: "Its author's account was deleted."`) and kept as history.
 
-Nobody is notified and no `user.*` webhook is sent. An access token already issued to the user still verifies until it expires, up to 30 minutes, but writes made with it are refused, most with a `404`, except [custom table](/v8/custom-tables) row writes its table's access settings allow. [Delete User](/v8/api-reference/users/delete-user#what-is-deleted) has the full lists.
+Nobody is notified. The deletion sends `user.deleted.complete` and a webhook for every record it deletes, clears or passes on ([Delete User](/v8/api-reference/users/delete-user#webhooks) lists them), each with `actingUserId` `null`. An access token already issued to the user still verifies until it expires, up to 30 minutes, but writes made with it are refused, most with a `404`, except [custom table](/v8/custom-tables) row writes its table's access settings allow. [Delete User](/v8/api-reference/users/delete-user#what-is-deleted) has the full lists.
 
 <Warning>
   This is a hard, irreversible delete — the user and their related data cannot be recovered.

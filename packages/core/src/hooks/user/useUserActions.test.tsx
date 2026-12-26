@@ -73,12 +73,22 @@ describe("useUserActions", () => {
       ).rejects.toThrow("Project ID and User ID are required");
     });
 
+    it("checks for a project before the `update` wrapper (no code)", async () => {
+      const { result } = renderHookWithStore(() => useUserActions(), { projectId: "" });
+
+      const caught = await result.current
+        .updateUser({ userId: "user-1", update: { name: "x" } } as never)
+        .catch((e: unknown) => e);
+      expect(caught).toMatchObject({ name: "SublayError", message: "Project ID and User ID are required" });
+      expect((caught as { code?: string }).code).toBeUndefined();
+    });
+
     it("throws without a userId", async () => {
       const { result } = renderHookWithStore(() => useUserActions());
 
       await expect(
         result.current.updateUser({ userId: "" }),
-      ).rejects.toThrow("Project ID and User ID are required");
+      ).rejects.toMatchObject({ name: "SublayError", code: "sdk/invalid-input" });
     });
 
     it("applies an optimistic update, then replaces it with the server response", async () => {

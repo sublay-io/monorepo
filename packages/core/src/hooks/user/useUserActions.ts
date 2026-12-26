@@ -19,6 +19,7 @@ import { baseApi } from "../../store/api/baseApi";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import { toSublayErrorRecord, rethrowAsSublayError, toSublayError } from "../../errors/SublayError";
 import { SublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 import useProject from "../projects/useProject";
 
@@ -66,16 +67,21 @@ export function useUserActions() {
   // Update user with optimistic updates for instant UI feedback
   const updateUser = useCallback(
     async (props: UpdateUserActionProps) => {
-      refuseUpdateWrapper("useUserActions().updateUser", props, "next to userId");
       // The id goes in the path and `currentUser` stays here; the body is the
       // changes alone.
       const { userId, currentUser, ...rest } = props;
       const { projectId: _projectId, ...update } = rest as UpdateUserParams & {
         projectId?: unknown;
       };
-      if (!projectId || !userId) {
+      // Refused before sending: no project (code-less), no userId, then
+      // changes wrapped in an `update` object.
+      if (!projectId) {
         throw new SublayError("Project ID and User ID are required");
       }
+      if (!userId) {
+        throw sdkError(SDK_ERROR_CODES.invalidInput, "[Sublay] updateUser: no userId.");
+      }
+      refuseUpdateWrapper("useUserActions().updateUser", props, "next to userId");
 
       // An update with files goes as multipart form data, built before
       // anything changes; a `null` field in it goes as `""` (no value).

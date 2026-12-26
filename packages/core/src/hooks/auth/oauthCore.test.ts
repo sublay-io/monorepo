@@ -164,7 +164,11 @@ describe("requestOAuthAuthorizationUrl", () => {
         redirectAfterAuth: "https://app.example.com/done",
         accessToken: null,
       }),
-    ).rejects.toThrow("Must be authenticated to link an OAuth provider.");
+    ).rejects.toMatchObject({
+      name: "SublayError",
+      message: "Must be authenticated to link an OAuth provider.",
+      code: "sdk/not-signed-in",
+    });
 
     expect(fetchMock).not.toHaveBeenCalled();
   });

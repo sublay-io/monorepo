@@ -88,7 +88,6 @@ const Comment = React.memo(
       }
 
       // A failed toggle puts the reaction back on its own.
-
       toggleReaction({ reactionType: "like" }).catch(() => {});
     };
 
@@ -99,7 +98,6 @@ const Comment = React.memo(
       }
 
       // A failed toggle puts the reaction back on its own.
-
       toggleReaction({ reactionType: "like" }).catch(() => {});
     };
 

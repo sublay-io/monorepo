@@ -12,7 +12,7 @@ icon: "cube"
 
 ## Overview
 
-`useWorkspaceListActions` returns the fetch, create and delete actions [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) is built on. Each takes the `listId` of the list it writes to. Unlike `useWorkspaceList`'s own `createWorkspace` and `deleteWorkspace`, these throw a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails, so you can tell the user why.
+`useWorkspaceListActions` returns the fetch, create and delete actions [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list) is built on. Each takes the `listId` of the list it writes to. They reject with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails, as `useWorkspaceList`'s own `createWorkspace` and `deleteWorkspace` do, so you can tell the user why.
 
 The usual reason to reach for it: a form that adds to a list another component shows with `useWorkspaceList`, and shows the error when the create is refused. For loading pages, use `useWorkspaceList`: it keeps the page number, filters and debounce that these actions don't.
 
@@ -79,12 +79,12 @@ An object with three functions. Each takes one object with the `listId` of the l
   Fetch one page from [`GET /workspaces`](/v8/api-reference/workspaces/fetch-workspaces) and store it on the list: page 1 replaces the list's workspaces, a later page is appended. Takes `page` and `limit` (both required: `limit` from 1 to 100) and the optional filters `relation`, `parentWorkspaceId`, `sortDir` and `include` (an array). A filter that is `null` or left out isn't sent, so the server's default applies. It doesn't change the list's stored filters or page number, so a `loadMore()` on the list afterwards continues from the list's own page. Resolves to the page's workspaces. Throws on a failed request, after logging it.
 </ResponseField>
 
-<ResponseField name="createWorkspace" type="(props: { listId: string } & CreateWorkspaceOptions) => Promise<Workspace | undefined>">
-  Create a workspace owned by the current user (`name`, optional `metadata` and `parentWorkspaceId`), read it back with the optional `include` flags so it carries `reasons`, and add it to the list where the server would list it; see [`createWorkspace`](/v8/hooks/workspace-lists/use-workspace-list) on `useWorkspaceList`. If the read-back fails, the workspace the create returned is added, without `reasons`. Resolves to the new workspace. Throws if the create fails; the error codes are those of [`useCreateWorkspace`](/v8/hooks/workspaces/use-create-workspace#error-codes).
+<ResponseField name="createWorkspace" type="(props: { listId: string } & CreateWorkspaceOptions) => Promise<Workspace>">
+  Create a workspace owned by the current user (`name`, optional `metadata` and `parentWorkspaceId`), read it back with the optional `include` flags so it carries `reasons`, and add it to the list where the server would list it; see [`createWorkspace`](/v8/hooks/workspace-lists/use-workspace-list) on `useWorkspaceList`. If the read-back fails, the workspace the create returned is added, without `reasons`. Resolves to the new workspace. Without a `name` it rejects with `sdk/invalid-input` before sending. Rejects if the create fails; the error codes are those of [`useCreateWorkspace`](/v8/hooks/workspaces/use-create-workspace#error-codes).
 </ResponseField>
 
 <ResponseField name="deleteWorkspace" type="(props: { listId: string; workspaceId: string }) => Promise<void>">
-  Delete a workspace and its whole subtree, and remove that one row from the list (loaded sub-workspaces stay until the next fetch). Only the owner of the workspace, or of a workspace above it, can delete it. Throws on a failed request, leaving the list as it was; the error codes are those of [`useDeleteWorkspace`](/v8/hooks/workspaces/use-delete-workspace#error-codes).
+  Delete a workspace and its whole subtree, and remove that one row from the list (loaded sub-workspaces stay until the next fetch). Only the owner of the workspace, or of a workspace above it, can delete it. Without a `workspaceId` it rejects with `sdk/invalid-input` before sending. Rejects on a failed request, leaving the list as it was; the error codes are those of [`useDeleteWorkspace`](/v8/hooks/workspaces/use-delete-workspace#error-codes).
 </ResponseField>
 
 ## See Also

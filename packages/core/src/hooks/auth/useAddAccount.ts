@@ -14,11 +14,13 @@ import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 export interface UseAddAccountValues {
   /**
    * Steps out of the current session (without signing out) so the app can
-   * show its sign-in screen for another account. Synchronous. At the account
-   * limit (`canAddAccount` false) it changes nothing and throws a
-   * `SublayError` with code `sdk/invalid-state`.
+   * show its sign-in screen for another account. The session is cleared at
+   * once, before the promise resolves. At the account limit (`canAddAccount`
+   * false) it changes nothing and rejects with a `SublayError` with code
+   * `sdk/invalid-state`: a rejection, never a synchronous throw, so an
+   * uncaught refusal in a press handler can't crash the app.
    */
-  addAccount: () => void;
+  addAccount: () => Promise<void>;
   /**
    * Whether there is room for another account right now — a *predicate*,
    * derived from the map size on every render. Use it to enable/disable an
@@ -44,7 +46,9 @@ export default function useAddAccount(): UseAddAccountValues {
   const accountLimitReached = useSublaySelector(selectAccountLimitReached);
   const canAddAccount = Object.keys(accounts).length < MAX_ACCOUNTS;
 
-  const addAccount = useCallback(() => {
+  // Async so the limit refusal is a rejected promise, not a throw out of the
+  // caller's press handler. Everything below runs synchronously on the call.
+  const addAccount = useCallback(async (): Promise<void> => {
     if (!canAddAccount) {
       throw sdkError(
         SDK_ERROR_CODES.invalidState,

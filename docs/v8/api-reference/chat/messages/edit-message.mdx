@@ -49,7 +49,7 @@ All fields are optional. Only provided fields are updated.
 </ParamField>
 
 <ParamField body="mentions" type="array">
-  Replaces the message's [Mention](/v8/data-models/chat-message#mention) objects; `[]` clears them. At most 50 items: more refuses the request with `400 chat/invalid-body`. Nobody is notified of a mention.
+  Replaces the message's [Mention](/v8/data-models/chat-message#mention) objects; `[]` clears them. Each `id` must be a UUID, and is stored lowercase. A mention of a user who deleted their account reads back with `id: null` and is refused if sent again: leave it out, or leave out `mentions` to keep the stored ones. At most 50 items: more refuses the request with `400 chat/invalid-body`. Nobody is notified of a mention.
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -78,7 +78,7 @@ Returns the updated [ChatMessage](/v8/data-models/chat-message), with `editedAt`
     ```
   </Accordion>
   <Accordion title="Invalid Body — 400">
-    A field fails validation: `content` is longer than 4000 characters, `gif` is missing one of its six fields or has a link that isn't a web link, a `mentions` item has the wrong shape or there are more than 50, `metadata` is `null`, not an object or over 64 KB, `include` has a value other than `files`, or `actingUserId` isn't a UUID. `param` names the field.
+    A field fails validation: `content` is longer than 4000 characters, `gif` is missing one of its six fields or has a link that isn't a web link, a `mentions` item has the wrong shape or an `id` that isn't a UUID, or there are more than 50, `metadata` is `null`, not an object or over 64 KB, `include` has a value other than `files`, or `actingUserId` isn't a UUID. `param` names the field.
     ```json
     { "error": "content: Too big: expected string to have <=4000 characters.", "code": "chat/invalid-body", "param": "content" }
     ```

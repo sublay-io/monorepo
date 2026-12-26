@@ -118,17 +118,53 @@ describe("useCollectionsActions", () => {
     expect(selectCurrentCollection(store.getState())?.id).toBe("child");
   });
 
-  it("createCollection is a no-op without a project", async () => {
+  it("createCollection rejects without a code, before sending, when there is no project", async () => {
     const { result } = renderHookWithStore(() => useCollectionsActions(), { projectId: "" });
 
-    await act(async () => {
-      await result.current.createCollection({
-        parentCollectionId: "root",
-        name: "My List",
-      });
-    });
+    const caught = await result.current
+      .createCollection({ parentCollectionId: "root", name: "My List" })
+      .catch((e: unknown) => e);
 
+    expect(caught).toMatchObject({ name: "SublayError", message: "No projectId available." });
+    expect((caught as { code?: string }).code).toBeUndefined();
     expect(fetchHandle.calls()).toHaveLength(0);
+  });
+
+  it("missing arguments reject with sdk/invalid-input before sending", async () => {
+    const { result } = renderHookWithStore(() => useCollectionsActions());
+
+    for (const run of [
+      () => result.current.createCollection({ parentCollectionId: "", name: "My List" }),
+      () => result.current.createCollection({ parentCollectionId: "root", name: "" }),
+      () => result.current.updateCollection({ collectionId: "", name: "x" }),
+      () => result.current.deleteCollection({ collection: undefined as never }),
+      () => result.current.addToCollection({ collectionId: "", entity: makeEntity() }),
+      () => result.current.addToCollection({ collectionId: "root", entity: {} as Entity }),
+      () => result.current.removeFromCollection({ collectionId: "", entityId: "entity-1" }),
+      () => result.current.removeFromCollection({ collectionId: "root", entityId: "" }),
+    ]) {
+      await expect(run()).rejects.toMatchObject({
+        name: "SublayError",
+        code: "sdk/invalid-input",
+      });
+    }
+    expect(fetchHandle.calls()).toHaveLength(0);
+  });
+
+  it("fetchRootCollection sets error on failure and a later success clears it", async () => {
+    const { result, store } = renderHookWithStore(() => useCollectionsActions());
+    fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ error: "boom" }, 500));
+    await act(async () => {
+      await result.current.fetchRootCollection();
+    });
+    expect(store.getState().sublay.collections.error).toMatchObject({ message: "boom", status: 500 });
+
+    fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse(ROOT));
+    await act(async () => {
+      await result.current.fetchRootCollection();
+    });
+    expect(store.getState().sublay.collections.error).toBeNull();
+    expect(selectCurrentCollection(store.getState())?.id).toBe("root");
   });
 
   it("updateCollection patches the collection in the store", async () => {
@@ -320,13 +356,14 @@ describe("useCollectionsActions", () => {
       seedLists(store, entity);
       const before = lists(store).withSaved.entities[0];
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.updateCollection({
-          collectionId: "later",
-          name: "Someday",
-        });
+        caught = await result.current
+          .updateCollection({ collectionId: "later", name: "Someday" })
+          .catch((e: unknown) => e);
       });
 
+      expect(caught).toMatchObject({ name: "SublayError", status: 500, message: "x" });
       expect(lists(store).withSaved.entities[0]).toBe(before);
     });
 
@@ -529,14 +566,14 @@ describe("useCollectionsActions", () => {
       const beforeLists = store.getState().sublay.entityLists;
       const beforeCollections = store.getState().sublay.collections;
 
-      let returned: unknown = "unset";
+      let caught: unknown;
       await act(async () => {
-        returned = await result.current.deleteCollection({
-          collection: LATER,
-        });
+        caught = await result.current
+          .deleteCollection({ collection: LATER })
+          .catch((e: unknown) => e);
       });
 
-      expect(returned).toBeUndefined();
+      expect(caught).toMatchObject({ name: "SublayError", status: 500 });
       expect(store.getState().sublay.entityLists).toBe(beforeLists);
       expect(store.getState().sublay.collections).toBe(beforeCollections);
     });

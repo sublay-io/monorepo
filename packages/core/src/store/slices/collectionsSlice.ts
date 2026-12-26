@@ -3,6 +3,7 @@ import { resetAccountScopedState } from "../actions";
 import type { Collection } from "../../interfaces/models/Collection";
 import type { Entity } from "../../interfaces/models/Entity";
 import type { SublayState } from '../sublayReducers';
+import type { SublayErrorRecord } from "../../errors/SublayError";
 
 // State interface
 export interface CollectionsState {
@@ -20,6 +21,10 @@ export interface CollectionsState {
 
   // UI state
   loading: boolean;
+  // The last failed load (root collection or sub-collections), as a record:
+  // the store holds serializable values only. Cleared by the next
+  // successful load.
+  error: SublayErrorRecord | null;
 
   // Project context (needed for API calls)
   currentProjectId?: string;
@@ -43,6 +48,7 @@ const initialState: CollectionsState = {
   currentCollectionId: null,
   collectionHistory: [],
   loading: false,
+  error: null,
   currentProjectId: undefined,
   entitiesByCollectionId: {},
   deletedCollectionIds: {},
@@ -302,12 +308,18 @@ const collectionsSlice = createSlice({
       state.currentCollectionId = null;
       state.collectionHistory = [];
       state.loading = false;
+      state.error = null;
       state.entitiesByCollectionId = {};
     },
 
     // Handle errors by stopping loading
     handleError: (state) => {
       state.loading = false;
+    },
+
+    // The last failed load, or null once a load succeeds.
+    setCollectionsError: (state, action: PayloadAction<SublayErrorRecord | null>) => {
+      state.error = action.payload;
     },
   },
   extraReducers: (builder) => {
@@ -339,6 +351,7 @@ export const {
   insertCollectionEntityAt,
   resetCollections,
   handleError,
+  setCollectionsError,
 } = collectionsSlice.actions;
 
 // Export reducer
@@ -367,6 +380,9 @@ export const selectSubCollections = createSelector(
 
 export const selectCollectionsLoading = (state: { sublay: SublayState }) =>
   state.sublay.collections.loading;
+
+export const selectCollectionsError = (state: { sublay: SublayState }) =>
+  state.sublay.collections.error;
 
 export const selectCollectionHistory = createSelector(
   [(state: { sublay: SublayState }) => state.sublay.collections.collectionHistory,

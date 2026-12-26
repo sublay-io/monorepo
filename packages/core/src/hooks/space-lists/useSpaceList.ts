@@ -38,7 +38,6 @@ import {
 import { SpaceListSortByOptions } from "../../interfaces/SpaceListSortByOptions";
 import type { SortDirection } from "../../interfaces/EntityListSortByOptions";
 
-import { handleError } from "../../utils/handleError";
 import type { SublayError } from "../../errors/SublayError";
 import { warnStrayFetchKeys } from "../../utils/warnStrayFetchKeys";
 
@@ -122,7 +121,7 @@ export interface UseSpaceListValues {
   refetch: () => Promise<void>;
   createSpace: (
     props: SpaceListCreateSpaceProps
-  ) => Promise<SpaceWithPermissions | undefined>;
+  ) => Promise<SpaceWithPermissions>;
   deleteSpace: (props: SpaceListDeleteSpaceProps) => Promise<void>;
 }
 
@@ -287,37 +286,25 @@ function useSpaceList({ listId }: UseSpaceListProps): UseSpaceListValues {
     await loadPage(true);
   }, [getList, listId, loadPage]);
 
-  // Create space function
+  // Create space function. Rejects with the actions layer's error.
   const createSpace = useCallback(
     async ({
       insertPosition,
       ...restOfProps
-    }: SpaceListCreateSpaceProps) => {
-      try {
-        const newSpace = await spaceActions.createSpace({
-          listId,
-          ...restOfProps,
-          insertPosition,
-        });
-
-        return newSpace;
-      } catch (err) {
-        handleError(err, "Failed to create space");
-      }
-    },
-    [spaceActions.createSpace, dispatch, listId]
+    }: SpaceListCreateSpaceProps): Promise<SpaceWithPermissions> =>
+      spaceActions.createSpace({
+        listId,
+        ...restOfProps,
+        insertPosition,
+      }),
+    [spaceActions.createSpace, listId]
   );
 
-  // Delete space function
+  // Delete space function. Rejects with the actions layer's error.
   const deleteSpace = useCallback(
-    async ({ spaceId }: SpaceListDeleteSpaceProps) => {
-      try {
-        await spaceActions.deleteSpace({ listId, spaceId });
-      } catch (err) {
-        handleError(err, "Failed to delete space");
-      }
-    },
-    [spaceActions.deleteSpace, dispatch, listId]
+    async ({ spaceId }: SpaceListDeleteSpaceProps): Promise<void> =>
+      spaceActions.deleteSpace({ listId, spaceId }),
+    [spaceActions.deleteSpace, listId]
   );
 
   return useMemo(

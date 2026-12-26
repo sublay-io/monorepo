@@ -313,6 +313,50 @@ describe("useEntityList", () => {
     });
   });
 
+  describe("createEntity / deleteEntity failures", () => {
+    it("createEntity rejects with the server's error, adds nothing, and logs nothing", async () => {
+      fetchHandle.fetchMock.mockResolvedValueOnce(paginated([{ id: "e1" }], false));
+      const { result } = renderHookWithStore(() => useEntityList({ listId: "feed" }), {
+        projectId: "test-project",
+      });
+      act(() => result.current.fetchEntities());
+      await waitFor(() => expect(result.current.entities).toHaveLength(1));
+
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      fetchHandle.fetchMock.mockResolvedValueOnce(
+        jsonResponse({ error: "Not allowed.", code: "entity/forbidden" }, 403),
+      );
+      let caught: unknown;
+      await act(async () => {
+        caught = await result.current.createEntity({ title: "Hello" }).catch((e: unknown) => e);
+      });
+      expect(caught).toMatchObject({ name: "SublayError", status: 403, code: "entity/forbidden" });
+      expect(result.current.entities.map((e) => e.id)).toEqual(["e1"]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it("deleteEntity rejects with the server's error and keeps the entity", async () => {
+      fetchHandle.fetchMock.mockResolvedValueOnce(paginated([{ id: "e1" }], false));
+      const { result } = renderHookWithStore(() => useEntityList({ listId: "feed" }), {
+        projectId: "test-project",
+      });
+      act(() => result.current.fetchEntities());
+      await waitFor(() => expect(result.current.entities).toHaveLength(1));
+
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ error: "Internal error" }, 500));
+      let caught: unknown;
+      await act(async () => {
+        caught = await result.current.deleteEntity({ entityId: "e1" }).catch((e: unknown) => e);
+      });
+      expect(caught).toMatchObject({ name: "SublayError", status: 500, message: "Internal error" });
+      expect(result.current.entities.map((e) => e.id)).toEqual(["e1"]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+  });
+
   it("infusedEntities reflects useInfusedData's output when infuseData is provided", async () => {
     fetchHandle.fetchMock.mockResolvedValueOnce(paginated([{ id: "e1", foreignId: "f1" }], false));
     const infuseData = vi.fn(async () => ({ extra: "details" }));

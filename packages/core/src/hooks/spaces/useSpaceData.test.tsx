@@ -239,10 +239,14 @@ describe("useSpaceData", () => {
 
     axiosPrivate.mockError("post", 403, { error: "You are banned from this space.", code: "space/banned" });
 
+    let caught: unknown;
     await act(async () => {
-      await result.current.joinSpace();
+      caught = await result.current.joinSpace().catch((e: unknown) => e);
     });
 
+    // Rejects with the server's error, also set as `error`.
+    expect(caught).toMatchObject({ name: "SublayError", code: "space/banned", status: 403 });
+    expect(result.current.error).toBe(caught);
     // The server's message and code, not a generic one.
     expect(result.current.error?.message).toBe("You are banned from this space.");
     expect(result.current.error?.code).toBe("space/banned");
@@ -419,10 +423,12 @@ describe("useSpaceData", () => {
 
     axiosPrivate.mockError("delete", 403, { error: "Space membership required", code: "space/membership-required" });
 
+    let caught: unknown;
     await act(async () => {
-      await result.current.leaveSpace();
+      caught = await result.current.leaveSpace().catch((e: unknown) => e);
     });
 
+    expect(caught).toMatchObject({ name: "SublayError", code: "space/membership-required" });
     expect(result.current.error?.message).toBe("Space membership required");
     expect(result.current.error?.code).toBe("space/membership-required");
     expect(result.current.space).toEqual(space);

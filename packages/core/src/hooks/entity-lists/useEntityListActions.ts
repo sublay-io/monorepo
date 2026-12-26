@@ -101,7 +101,7 @@ interface DeleteEntityOptions {
 export interface UseEntityListActionsValues {
   fetchEntities: (props: { listId: string } & FetchEntitiesOptions) => Promise<Entity[] | null>;
   /** JSON only: to create an entity with images or files, use `useCreateEntity`. */
-  createEntity: (props: { listId: string } & CreateEntityOptions) => Promise<Entity | undefined>;
+  createEntity: (props: { listId: string } & CreateEntityOptions) => Promise<Entity>;
   deleteEntity: (props: { listId: string } & DeleteEntityOptions) => Promise<void>;
 }
 
@@ -213,7 +213,7 @@ export function useEntityListActionsWithGuard() {
     async ({
       listId,
       ...options
-    }: { listId: string } & CreateEntityOptions): Promise<Entity | undefined> => {
+    }: { listId: string } & CreateEntityOptions): Promise<Entity> => {
       if (!projectId) {
         throw new SublayError("No project ID available");
       }
@@ -248,7 +248,6 @@ export function useEntityListActionsWithGuard() {
 
         return newEntity;
       } catch (err) {
-        handleErrorUtil(err, "Failed to create entity");
         throw toSublayError(err);
       }
     },
@@ -271,7 +270,6 @@ export function useEntityListActionsWithGuard() {
         // Remove from the list
         dispatch(removeEntity({ listId, entityId: options.entityId }));
       } catch (err) {
-        handleErrorUtil(err, "Failed to delete entity");
         throw toSublayError(err);
       }
     },

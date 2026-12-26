@@ -36,7 +36,6 @@ import type {
   WorkspaceListSortDir,
 } from "../../interfaces/models/Workspace";
 
-import { handleError } from "../../utils/handleError";
 import type { SublayError } from "../../errors/SublayError";
 import { warnStrayFetchKeys } from "../../utils/warnStrayFetchKeys";
 
@@ -107,7 +106,7 @@ export interface UseWorkspaceListValues {
   refetch: () => Promise<void>;
   createWorkspace: (
     props: WorkspaceListCreateWorkspaceProps
-  ) => Promise<Workspace | undefined>;
+  ) => Promise<Workspace>;
   deleteWorkspace: (props: WorkspaceListDeleteWorkspaceProps) => Promise<void>;
 }
 
@@ -281,29 +280,21 @@ function useWorkspaceList({
   // Keyed as a string, never the array itself, in the dependency list below.
   const includeKey = workspaceList?.include?.join(",") ?? "";
 
+  // Rejects with the actions layer's error.
   const createWorkspace = useCallback(
-    async (props: WorkspaceListCreateWorkspaceProps) => {
-      try {
-        return await workspaceActions.createWorkspace({
-          listId,
-          ...props,
-          include: normalizeWorkspaceInclude(includeKey),
-        });
-      } catch (err) {
-        handleError(err, "Failed to create workspace");
-      }
-    },
+    async (props: WorkspaceListCreateWorkspaceProps): Promise<Workspace> =>
+      workspaceActions.createWorkspace({
+        listId,
+        ...props,
+        include: normalizeWorkspaceInclude(includeKey),
+      }),
     [workspaceActions.createWorkspace, listId, includeKey]
   );
 
+  // Rejects with the actions layer's error.
   const deleteWorkspace = useCallback(
-    async ({ workspaceId }: WorkspaceListDeleteWorkspaceProps) => {
-      try {
-        await workspaceActions.deleteWorkspace({ listId, workspaceId });
-      } catch (err) {
-        handleError(err, "Failed to delete workspace");
-      }
-    },
+    async ({ workspaceId }: WorkspaceListDeleteWorkspaceProps): Promise<void> =>
+      workspaceActions.deleteWorkspace({ listId, workspaceId }),
     [workspaceActions.deleteWorkspace, listId]
   );
 

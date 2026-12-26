@@ -19,9 +19,10 @@ import {
   SpaceSummary,
   SpaceWithPermissions,
 } from "../../interfaces/models/Space";
-import { SpaceMemberStatus } from "../../interfaces/models/SpaceMember";
+import { SpaceMember, SpaceMemberStatus } from "../../interfaces/models/SpaceMember";
 import { handleError } from "../../utils/handleError";
 import { SublayError, toSublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 
 export interface UseSpaceDataProps {
   /**
@@ -63,12 +64,43 @@ export interface UseSpaceDataValues {
   childSpaces: SpaceSummary[];
 
   // Operations
-  /** The changes alone: the space is the one this provider holds. */
+  //
+  // Each one rejects with a `SublayError` when it fails: `"sdk/not-loaded"`
+  // (before sending) when no space is held yet, otherwise the server's
+  // error, which is also set as `error`. A later success of any of them
+  // clears `error`. When the provider moved to another space while the
+  // request was out, the action still resolves (it happened) and nothing is
+  // written to the space shown now.
+  /**
+   * Update the space this provider holds; pass the changes alone. Resolves
+   * with the updated space as the server sent it, which the provider merges
+   * onto the space it shows (keeping `parentSpace` / `childSpaces`). Also
+   * rejects with `"sdk/invalid-input"` when the changes are wrapped in an
+   * `update` object.
+   */
   updateSpace(
     changes: Omit<UpdateSpaceProps, "spaceId">
-  ): Promise<SpaceWithPermissions | undefined>;
+  ): Promise<SpaceWithPermissions>;
+  /**
+   * Delete the space this provider holds. Resolves once the server deleted
+   * it; `space` becomes `undefined`.
+   */
   deleteSpace: () => Promise<void>;
-  joinSpace: () => Promise<void>;
+  /**
+   * Join the space this provider holds. Resolves with the membership the
+   * server sent (its `status` is `"pending"` for a space that approves
+   * members), after the provider loaded the space again for the viewer's
+   * standing and powers. That load is a load: its failure doesn't reject
+   * the join, it sets `error` and keeps the space as it was.
+   */
+  joinSpace: () => Promise<SpaceMember>;
+  /**
+   * Leave the space this provider holds. Resolves once the viewer is no
+   * longer a member (including when an earlier leave already landed), after
+   * the provider loaded the space again: a space the viewer can no longer
+   * see becomes `null`. A failure of that load sets `error` and doesn't
+   * reject.
+   */
   leaveSpace: () => Promise<void>;
 
   // State
@@ -137,61 +169,100 @@ function useSpaceData({
     isMember: space?.isMember,
   });
 
-  // Show a changed space and keep the cache in step, so switching to another
-  // space and back shows the change rather than the space as first fetched.
-  const applySpace = useCallback((next: SpaceDetailed) => {
-    for (const key of Object.keys(spaceCache.current)) {
-      if (spaceCache.current[key].id === next.id) spaceCache.current[key] = next;
-    }
-    setSpace(next);
-  }, []);
+  // The space held now, read after an await: an action's result lands only
+  // while the hook still holds the space it was for.
+  const spaceRef = useRef(space);
+  spaceRef.current = space;
+  const isHeld = useCallback((id: string) => spaceRef.current?.id === id, []);
+
+  // Show a change to a space and keep the cache in step, so switching to
+  // another space and back shows the change rather than the space as first
+  // fetched. The change is applied to the current state (never to the space
+  // captured when the action started, so a change that landed meanwhile
+  // stays), and only while the hook holds that space.
+  const applySpace = useCallback(
+    (id: string, change: (current: SpaceDetailed) => SpaceDetailed) => {
+      for (const key of Object.keys(spaceCache.current)) {
+        if (spaceCache.current[key].id === id) {
+          spaceCache.current[key] = change(spaceCache.current[key]);
+        }
+      }
+      setSpace((current) => (current && current.id === id ? change(current) : current));
+    },
+    []
+  );
 
   // Handle space update
   const handleUpdateSpace = useCallback(
-    async (changes: Omit<UpdateSpaceProps, "spaceId">) => {
-      refuseUpdateWrapper("useSpace().updateSpace", changes, "as the argument itself");
-      if (!space) return;
-      try {
-        const newSpace = await updateSpaceHook({
-          ...changes,
-          spaceId: space.id,
-        });
-        // The response is the space with the caller's standing and powers,
-        // but without `parentSpace` / `childSpaces`: keep those from the
-        // current state (and a held image only while it is still the
-        // space's).
-        if (newSpace) applySpace(mergeSpaceUpdate(space, newSpace));
-        return newSpace;
-      } catch (err) {
-        handleError(err, "Failed to update space");
-        setError(toSublayError(err));
+    async (
+      changes: Omit<UpdateSpaceProps, "spaceId">
+    ): Promise<SpaceWithPermissions> => {
+      if (!space) {
+        throw sdkError(
+          SDK_ERROR_CODES.notLoaded,
+          "[Sublay] updateSpace: no space is loaded yet."
+        );
       }
+      refuseUpdateWrapper("useSpace().updateSpace", changes, "as the argument itself");
+      const id = space.id;
+      let newSpace: SpaceWithPermissions;
+      try {
+        newSpace = await updateSpaceHook({ ...changes, spaceId: id });
+      } catch (err) {
+        const error = toSublayError(err);
+        if (isHeld(id)) setError(error);
+        throw error;
+      }
+      if (isHeld(id)) setError(null);
+      // The response is the space with the caller's standing and powers,
+      // but without `parentSpace` / `childSpaces`: keep those from the
+      // current state (and a held image only while it is still the
+      // space's).
+      applySpace(id, (current) => mergeSpaceUpdate(current, newSpace));
+      return newSpace;
     },
-    [space, updateSpaceHook, applySpace]
+    [space, updateSpaceHook, applySpace, isHeld]
   );
 
   // Handle space delete
-  const handleDeleteSpace = useCallback(async () => {
-    if (!space) return;
-
-    try {
-      await deleteSpaceHook({ spaceId: space.id });
-      setSpace(undefined);
-    } catch (err) {
-      handleError(err, "Failed to delete space");
-      setError(toSublayError(err));
+  const handleDeleteSpace = useCallback(async (): Promise<void> => {
+    if (!space) {
+      throw sdkError(
+        SDK_ERROR_CODES.notLoaded,
+        "[Sublay] deleteSpace: no space is loaded yet."
+      );
     }
-  }, [space, deleteSpaceHook]);
+    const id = space.id;
+    try {
+      await deleteSpaceHook({ spaceId: id });
+    } catch (err) {
+      const error = toSublayError(err);
+      if (isHeld(id)) setError(error);
+      throw error;
+    }
+    // Out of the cache, so the fetch effect doesn't show the deleted space
+    // again from it.
+    for (const key of Object.keys(spaceCache.current)) {
+      if (spaceCache.current[key].id === id) delete spaceCache.current[key];
+    }
+    if (isHeld(id)) {
+      setError(null);
+      // Nor load it again.
+      goneKey.current = `${spaceId ?? ""}-${shortId ?? ""}-${slug ?? ""}`;
+    }
+    setSpace((current) => (current && current.id === id ? undefined : current));
+  }, [space, deleteSpaceHook, isHeld, spaceId, shortId, slug]);
 
   // Load the space again after a membership change, the way the hook loads it
   // by id: the viewer's standing and powers from the server (never guessed
   // from the membership), the member count and the hierarchy, all as they
-  // are now.
+  // are now. A load: it never rejects. A failure sets `error` (while the
+  // hook still holds that space) and keeps the space as it was.
   const refreshSpace = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<void> => {
       try {
         const fresh = await fetchSpace({ spaceId: id, include: stableInclude });
-        applySpace(fresh);
+        applySpace(id, () => fresh);
       } catch (err) {
         // A space the viewer can no longer see (a private space just left)
         // answers exactly like one that doesn't exist: drop it.
@@ -199,63 +270,78 @@ function useSpaceData({
           for (const key of Object.keys(spaceCache.current)) {
             if (spaceCache.current[key].id === id) delete spaceCache.current[key];
           }
-          goneKey.current = `${spaceId ?? ""}-${shortId ?? ""}-${slug ?? ""}`;
-          setSpace(null);
+          if (isHeld(id)) {
+            goneKey.current = `${spaceId ?? ""}-${shortId ?? ""}-${slug ?? ""}`;
+          }
+          setSpace((current) => (current && current.id === id ? null : current));
           return;
         }
         handleError(err, "Failed to refresh space");
-        setError(toSublayError(err));
+        if (isHeld(id)) setError(toSublayError(err));
       }
     },
-    [fetchSpace, stableInclude, applySpace, spaceId, shortId, slug]
+    [fetchSpace, stableInclude, applySpace, isHeld, spaceId, shortId, slug]
   );
 
   // Handle join space
-  const handleJoinSpace = useCallback(async () => {
-    if (!space) return;
-
-    setError(null);
+  const handleJoinSpace = useCallback(async (): Promise<SpaceMember> => {
+    if (!space) {
+      throw sdkError(
+        SDK_ERROR_CODES.notLoaded,
+        "[Sublay] joinSpace: no space is loaded yet."
+      );
+    }
+    const id = space.id;
+    let membership: SpaceMember;
     try {
       // A repeat join (an earlier one landed but its reload failed) answers
       // 200 with the existing membership, so it reloads the space like a
       // fresh join and the flags catch up.
-      await joinSpaceHook({ spaceId: space.id });
+      membership = await joinSpaceHook({ spaceId: id });
     } catch (err) {
-      handleError(err, "Failed to join space");
-      setError(toSublayError(err));
-      return;
+      const error = toSublayError(err);
+      if (isHeld(id)) setError(error);
+      throw error;
     }
-    await refreshSpace(space.id);
-  }, [space, joinSpaceHook, refreshSpace]);
+    if (isHeld(id)) setError(null);
+    await refreshSpace(id);
+    return membership;
+  }, [space, joinSpaceHook, refreshSpace, isHeld]);
 
   // Handle leave space
-  const handleLeaveSpace = useCallback(async () => {
-    if (!space) return;
-
-    setError(null);
+  const handleLeaveSpace = useCallback(async (): Promise<void> => {
+    if (!space) {
+      throw sdkError(
+        SDK_ERROR_CODES.notLoaded,
+        "[Sublay] leaveSpace: no space is loaded yet."
+      );
+    }
+    const id = space.id;
     try {
-      await leaveSpaceHook({ spaceId: space.id });
+      await leaveSpaceHook({ spaceId: id });
     } catch (err) {
       // Shown as an active member but no longer one (an earlier leave landed
       // but its reload failed): load the space so the flags catch up. A
       // pending, banned or rejected member gets the same code as a real
       // refusal, so it stays an error. A private space answers that same
       // leave with `space/not-found` (the viewer can no longer see it), as
-      // does a space that was deleted: load it so it drops.
+      // does a space that was deleted: load it so it drops. Both count as
+      // done: the leave resolves.
       if (
-        (errorCode(err) === "space/membership-required" &&
-          space.userStatus === "active") ||
-        errorCode(err) === "space/not-found"
+        !(
+          (errorCode(err) === "space/membership-required" &&
+            space.userStatus === "active") ||
+          errorCode(err) === "space/not-found"
+        )
       ) {
-        await refreshSpace(space.id);
-        return;
+        const error = toSublayError(err);
+        if (isHeld(id)) setError(error);
+        throw error;
       }
-      handleError(err, "Failed to leave space");
-      setError(toSublayError(err));
-      return;
     }
-    await refreshSpace(space.id);
-  }, [space, leaveSpaceHook, refreshSpace]);
+    if (isHeld(id)) setError(null);
+    await refreshSpace(id);
+  }, [space, leaveSpaceHook, refreshSpace, isHeld]);
 
   // Fetch space effect
   useEffect(() => {

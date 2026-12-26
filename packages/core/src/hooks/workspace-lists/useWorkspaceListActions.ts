@@ -14,6 +14,7 @@ import {
   useDeleteWorkspaceMutation,
 } from "../../store/api/workspacesApi";
 import { handleError as handleErrorUtil } from "../../utils/handleError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 import useProject from "../projects/useProject";
 import type {
   Workspace,
@@ -60,7 +61,7 @@ export interface DeleteWorkspaceOptions {
 
 export interface UseWorkspaceListActionsValues {
   fetchWorkspaces: (props: { listId: string } & FetchWorkspacesOptions) => Promise<Workspace[] | null>;
-  createWorkspace: (props: { listId: string } & CreateWorkspaceOptions) => Promise<Workspace | undefined>;
+  createWorkspace: (props: { listId: string } & CreateWorkspaceOptions) => Promise<Workspace>;
   deleteWorkspace: (props: { listId: string } & DeleteWorkspaceOptions) => Promise<void>;
 }
 
@@ -147,13 +148,13 @@ export function useWorkspaceListActionsWithGuard() {
     async ({
       listId,
       ...options
-    }: { listId: string } & CreateWorkspaceOptions): Promise<Workspace | undefined> => {
+    }: { listId: string } & CreateWorkspaceOptions): Promise<Workspace> => {
       if (!projectId) {
         throw new SublayError("No project ID available");
       }
 
       if (!options.name) {
-        throw new SublayError("Workspace name is required");
+        throw sdkError(SDK_ERROR_CODES.invalidInput, "Workspace name is required");
       }
 
       try {
@@ -182,11 +183,6 @@ export function useWorkspaceListActionsWithGuard() {
 
         return workspace;
       } catch (err) {
-        console.error(
-          `[WorkspaceListActions] Failed to create workspace for listId: ${listId}`,
-          err
-        );
-        handleErrorUtil(err, "Failed to create workspace:");
         throw toSublayError(err);
       }
     },
@@ -200,7 +196,7 @@ export function useWorkspaceListActionsWithGuard() {
       }
 
       if (!options.workspaceId) {
-        throw new SublayError("Workspace ID is required");
+        throw sdkError(SDK_ERROR_CODES.invalidInput, "Workspace ID is required");
       }
 
       try {
@@ -211,11 +207,6 @@ export function useWorkspaceListActionsWithGuard() {
 
         dispatch(removeWorkspace({ listId, workspaceId: options.workspaceId }));
       } catch (err) {
-        console.error(
-          `[WorkspaceListActions] Failed to delete workspace for listId: ${listId}`,
-          err
-        );
-        handleErrorUtil(err, "Failed to delete workspace:");
         throw toSublayError(err);
       }
     },

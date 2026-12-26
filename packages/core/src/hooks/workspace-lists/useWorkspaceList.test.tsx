@@ -295,7 +295,7 @@ describe("useWorkspaceList", () => {
       expect(result.current.workspaces.map((w) => w.id)).toEqual(["old", "new"]);
     });
 
-    it("createWorkspace resolves undefined instead of throwing on a failed create", async () => {
+    it("createWorkspace rejects with the server's error on a failed create, and logs nothing", async () => {
       fetchHandle.fetchMock.mockResolvedValueOnce(paginated([], false));
       const { result } = renderHookWithStore(() => useWorkspaceList({ listId: "ws" }), {
         projectId: "test-project",
@@ -303,13 +303,51 @@ describe("useWorkspaceList", () => {
       act(() => result.current.fetchWorkspaces());
       await waitFor(() => expect(result.current.hasMore).toBe(false));
 
-      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ message: "boom" }, 500));
-      let created: unknown = "unset";
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ error: "boom", code: "workspace/x" }, 500));
+      let caught: unknown;
       await act(async () => {
-        created = await result.current.createWorkspace({ name: "New" });
+        caught = await result.current.createWorkspace({ name: "New" }).catch((e: unknown) => e);
       });
-      expect(created).toBeUndefined();
+      expect(caught).toMatchObject({ name: "SublayError", status: 500, code: "workspace/x" });
       expect(result.current.workspaces).toEqual([]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    });
+
+    it("createWorkspace with no name rejects with sdk/invalid-input before sending", async () => {
+      const { result } = renderHookWithStore(() => useWorkspaceList({ listId: "ws" }), {
+        projectId: "test-project",
+      });
+      const before = fetchHandle.calls().length;
+      await expect(result.current.createWorkspace({ name: "" })).rejects.toMatchObject({
+        name: "SublayError",
+        code: "sdk/invalid-input",
+      });
+      expect(fetchHandle.calls()).toHaveLength(before);
+    });
+
+    it("deleteWorkspace rejects with the server's error and keeps the workspace in the list", async () => {
+      fetchHandle.fetchMock.mockResolvedValueOnce(paginated([{ id: "w1" }], false));
+      const { result } = renderHookWithStore(() => useWorkspaceList({ listId: "ws" }), {
+        projectId: "test-project",
+      });
+      act(() => result.current.fetchWorkspaces());
+      await waitFor(() => expect(result.current.workspaces).toHaveLength(1));
+
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ error: "Not allowed." }, 403));
+      let caught: unknown;
+      await act(async () => {
+        caught = await result.current.deleteWorkspace({ workspaceId: "w1" }).catch((e: unknown) => e);
+      });
+      expect(caught).toMatchObject({ name: "SublayError", status: 403, message: "Not allowed." });
+      expect(result.current.workspaces.map((w) => w.id)).toEqual(["w1"]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
     });
 
     it("deleteWorkspace removes the workspace from the list", async () => {

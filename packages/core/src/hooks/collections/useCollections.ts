@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useCallback } from "react";
+import { SublayError, fromSublayErrorRecord } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 import { useSublayDispatch, useSublaySelector } from "../../store/hooks";
 import type { Entity } from "../../interfaces/models/Entity";
 
@@ -7,6 +9,7 @@ import {
   selectCurrentCollection,
   selectSubCollections,
   selectCollectionsLoading,
+  selectCollectionsError,
   selectSubCollectionsMap,
   selectCurrentProjectId,
 } from "../../store/slices/collectionsSlice";
@@ -47,23 +50,57 @@ export interface UseCollectionsValues {
   currentCollection: Collection | null;
   subCollections: Collection[];
   loading: boolean;
+  /**
+   * The last failed load of the collections (the root collection or a
+   * collection's sub-collections), or `null`. A failed load keeps what was
+   * loaded; the next successful load clears it. The actions below don't set
+   * it: they reject.
+   */
+  error: SublayError | null;
 
   openCollection: (collection: Collection) => void;
   goBack: () => void;
   goToRoot: () => void;
 
-  createCollection: (props: CreateCollectionProps) => Promise<void>;
-  updateCollection: (props: UpdateCollectionProps) => Promise<void>;
+  // The actions reject with a `SublayError` when they fail:
+  // `"sdk/not-loaded"` (before sending) when they need the current
+  // collection and none is loaded yet, `"sdk/invalid-input"` for a missing
+  // argument, otherwise the server's error. A missing project rejects
+  // without a `code`.
+  /** Create a collection inside the current one. Resolves with it; it becomes the current collection. */
+  createCollection: (props: CreateCollectionProps) => Promise<Collection>;
+  /** Resolves with the updated collection. */
+  updateCollection: (props: UpdateCollectionProps) => Promise<Collection>;
   /**
-   * Resolves to `{ deletedCollectionIds }` (the collection and every
-   * collection under it) once the delete succeeds, or `undefined` when it
-   * didn't happen.
+   * Resolves with `{ deletedCollectionIds }` (the collection and every
+   * collection under it) once the delete succeeds.
    */
   deleteCollection: (
     props: DeleteCollectionProps,
-  ) => Promise<DeleteCollectionResponse | undefined>;
+  ) => Promise<DeleteCollectionResponse>;
+  /** Save the entity into the current collection. */
   addToCollection: (props: AddToCollectionProps) => Promise<void>;
+  /** Take the entity out of the current collection. */
   removeFromCollection: (props: RemoveFromCollectionProps) => Promise<void>;
+}
+
+// A missing project: a setup mistake, refused without a code.
+function noProject(): SublayError {
+  return new SublayError("No projectId available.");
+}
+
+function noCurrentCollection(action: string): SublayError {
+  return sdkError(
+    SDK_ERROR_CODES.notLoaded,
+    `[Sublay] ${action}: no current collection is loaded yet.`,
+  );
+}
+
+function missing(action: string, what: string): SublayError {
+  return sdkError(
+    SDK_ERROR_CODES.invalidInput,
+    `[Sublay] ${action}: ${what} is required.`,
+  );
 }
 
 /**
@@ -81,6 +118,11 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
   const currentCollection = useSublaySelector(selectCurrentCollection);
   const subCollections = useSublaySelector(selectSubCollections);
   const loading = useSublaySelector(selectCollectionsLoading);
+  const errorRecord = useSublaySelector(selectCollectionsError);
+  const error = useMemo(
+    () => (errorRecord ? fromSublayErrorRecord(errorRecord) : null),
+    [errorRecord],
+  );
   const subCollectionsMap = useSublaySelector(selectSubCollectionsMap);
   const collectionsById = useSublaySelector(
     (state) => state.sublay.collections.collectionsById,
@@ -137,25 +179,15 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
     subCollectionsMap,
   ]);
 
-  // Wrapped CRUD operations that match the original interface
+  // Wrapped CRUD operations that match the original interface. Guard order:
+  // no project (code-less), not loaded, then the missing argument.
   const handleCreateCollection = useCallback(
-    async ({ name }: CreateCollectionProps) => {
-      if (!name) {
-        console.error("No name provided.");
-        return;
-      }
+    async ({ name }: CreateCollectionProps): Promise<Collection> => {
+      if (!projectId) throw noProject();
+      if (!currentCollection) throw noCurrentCollection("createCollection");
+      if (!name) throw missing("createCollection", "a name");
 
-      if (!currentCollection) {
-        console.error("No current collection.");
-        return;
-      }
-
-      if (!projectId) {
-        console.error("No projectId available.");
-        return;
-      }
-
-      await createCollectionAction({
+      return createCollectionAction({
         parentCollectionId: currentCollection.id,
         name,
       });
@@ -164,24 +196,18 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
   );
 
   const handleUpdateCollection = useCallback(
-    async (props: UpdateCollectionProps) => {
+    async (props: UpdateCollectionProps): Promise<Collection> => {
       refuseUpdateWrapper("useCollections().updateCollection", props, "next to collectionId");
-      if (!projectId) {
-        console.error("No projectId available.");
-        return;
-      }
+      if (!projectId) throw noProject();
 
-      await updateCollectionAction(props);
+      return updateCollectionAction(props);
     },
     [updateCollectionAction, projectId],
   );
 
   const handleDeleteCollection = useCallback(
-    async ({ collection }: DeleteCollectionProps) => {
-      if (!projectId) {
-        console.error("No projectId available.");
-        return;
-      }
+    async ({ collection }: DeleteCollectionProps): Promise<DeleteCollectionResponse> => {
+      if (!projectId) throw noProject();
 
       return deleteCollectionAction({ collection });
     },
@@ -189,21 +215,10 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
   );
 
   const handleAddToCollection = useCallback(
-    async ({ entity }: AddToCollectionProps) => {
-      if (!entity?.id) {
-        console.error("No entity provided.");
-        return;
-      }
-
-      if (!currentCollection) {
-        console.error("No current collection.");
-        return;
-      }
-
-      if (!projectId) {
-        console.error("No projectId available.");
-        return;
-      }
+    async ({ entity }: AddToCollectionProps): Promise<void> => {
+      if (!projectId) throw noProject();
+      if (!currentCollection) throw noCurrentCollection("addToCollection");
+      if (!entity?.id) throw missing("addToCollection", "an entity");
 
       await addToCollectionAction({
         collectionId: currentCollection.id,
@@ -214,16 +229,10 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
   );
 
   const handleRemoveFromCollection = useCallback(
-    async ({ entityId }: RemoveFromCollectionProps) => {
-      if (!currentCollection) {
-        console.error("No current collection.");
-        return;
-      }
-
-      if (!projectId) {
-        console.error("No projectId available.");
-        return;
-      }
+    async ({ entityId }: RemoveFromCollectionProps): Promise<void> => {
+      if (!projectId) throw noProject();
+      if (!currentCollection) throw noCurrentCollection("removeFromCollection");
+      if (!entityId) throw missing("removeFromCollection", "entityId");
 
       await removeFromCollectionAction({
         collectionId: currentCollection.id,
@@ -239,6 +248,7 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
       currentCollection,
       subCollections,
       loading,
+      error,
 
       openCollection,
       goBack,
@@ -254,6 +264,7 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
       currentCollection,
       subCollections,
       loading,
+      error,
       openCollection,
       goBack,
       goToRoot,

@@ -41,7 +41,7 @@ A message's files are set when it is sent: [editing](/v8/api-reference/chat/mess
 </ParamField>
 
 <ParamField body="mentions" type="array">
-  [Mention](/v8/data-models/chat-message#mention) objects for @mentions in the text. At most 50 items: more refuses the request with `400 chat/invalid-body`. Each `id` must be a UUID, and is stored lowercase; the rest of each mention is stored and returned as sent. The server doesn't check that the user or space exists, and doesn't notify the people mentioned.
+  [Mention](/v8/data-models/chat-message#mention) objects for @mentions in the text. At most 50 items: more refuses the request with `400 chat/invalid-body`. Each `id` must be a UUID, and is stored lowercase. A user mention's `foreignId` is at most 255 characters; blank or `null` is stored as `null`. The rest of each mention is stored and returned as sent. The server doesn't check that the user or space exists, and doesn't notify the people mentioned.
 </ParamField>
 
 <ParamField body="parentMessageId" type="string | null">
@@ -195,7 +195,7 @@ Returns the created [ChatMessage](/v8/data-models/chat-message) with HTTP `201`,
 
     - `content` is longer than 4000 characters;
     - `gif` is missing one of its six fields, one isn't a string, or one of its links isn't a web link;
-    - a `mentions` item doesn't match one of the two shapes or its `id` isn't a UUID, or there are more than 50;
+    - a `mentions` item doesn't match one of the two shapes its `id` isn't a UUID or its `foreignId` is longer than 255 characters, or there are more than 50;
     - `parentMessageId`, `quotedMessageId` or `actingUserId` isn't a UUID (`""` included);
     - `metadata` isn't an object, or is larger than 64 KB;
     - `localId` is longer than 100 characters;

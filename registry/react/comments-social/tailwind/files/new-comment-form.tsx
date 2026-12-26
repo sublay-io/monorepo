@@ -7,7 +7,6 @@ import {
 } from "react";
 import {
   useCommentSection,
-  handleError,
   useUserMentions,
   useUser,
   type CommentCreateError,
@@ -105,16 +104,15 @@ function NewCommentForm({
     try {
       const result = await createComment!({ content: tempContent, mentions: tempMentions });
       if (result === undefined) {
-        // SDK handled the failure and removed the optimistic comment; restore textarea
+        // No comment section to post to: nothing was posted; restore the textarea
         textArea.value = tempContent;
         setContent(tempContent);
         setMentions(tempMentions);
       }
-    } catch (err) {
+    } catch {
       textArea.value = tempContent;
       setContent(tempContent);
       setMentions(tempMentions);
-      handleError(err, "Creating comment failed: ");
     }
   }, [createComment, mentions, resetMentions, callbacks, user]);
 
@@ -151,8 +149,7 @@ function NewCommentForm({
           setContent(tempContent);
           setMentions(tempMentions);
         }
-      } catch (err) {
-        handleError(err, "Creating comment failed: ");
+      } catch {
         textArea.value = tempContent;
         setContent(tempContent);
         setMentions(tempMentions);

@@ -3,7 +3,6 @@ import {
   useCommentSection,
   useUser,
   useUserMentions,
-  handleError,
   type CommentCreateError,
 } from "@sublay/react-js";
 import useTextareaCursorIndicator from "~shared/react/use-textarea-cursor-indicator";
@@ -100,14 +99,13 @@ function NewCommentForm() {
       try {
         const result = await createComment?.({ content: tempContent, mentions: tempMentions });
         if (result === undefined) {
-          // SDK handled the failure and removed the optimistic comment; restore textarea
+          // No comment section to post to: nothing was posted; restore the textarea
           textArea.value = tempContent;
           setContent(tempContent);
           setMentions(tempMentions);
           setIsExpanded(true);
         }
-      } catch (error) {
-        console.error("Error creating comment:", error);
+      } catch {
         textArea.value = tempContent;
         setContent(tempContent);
         setMentions(tempMentions);
@@ -169,8 +167,7 @@ function NewCommentForm() {
           setMentions(tempMentions);
           if (tempContent) setIsExpanded(true);
         }
-      } catch (err) {
-        handleError(err, "Creating comment failed: ");
+      } catch {
         textArea.value = tempContent;
         setContent(tempContent);
         setMentions(tempMentions);

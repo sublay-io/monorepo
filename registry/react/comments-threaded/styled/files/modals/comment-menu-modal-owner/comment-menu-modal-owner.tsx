@@ -20,7 +20,11 @@ function CommentMenuModalOwner() {
     );
     if (userConfirmed && optionsComment) {
       closeCommentOptionsModalOwner?.();
-      await deleteComment?.({ commentId: optionsComment.id });
+      try {
+        await deleteComment?.({ commentId: optionsComment.id });
+      } catch {
+        // The delete failed: the comment is put back in the list.
+      }
     } else {
       closeCommentOptionsModalOwner?.();
     }

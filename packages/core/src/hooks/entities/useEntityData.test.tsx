@@ -136,18 +136,45 @@ describe("useEntityData", () => {
     expect(call.body).toMatchObject({ title: "New" });
   });
 
-  it("no-ops updateEntity when there is no entity yet", async () => {
+  it("updateEntity and deleteEntity reject with sdk/not-loaded when there is no entity yet", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() =>
       useEntityData({} as UseEntityDataProps),
     );
 
-    let returned;
+    await expect(result.current.updateEntity({ title: "New" })).rejects.toMatchObject({
+      name: "SublayError",
+      code: "sdk/not-loaded",
+    });
+    await expect(result.current.deleteEntity()).rejects.toMatchObject({
+      name: "SublayError",
+      code: "sdk/not-loaded",
+    });
+    // Not loaded wins over a wrapped `update` object.
+    await expect(
+      result.current.updateEntity({ update: { title: "New" } } as any),
+    ).rejects.toMatchObject({ name: "SublayError", code: "sdk/not-loaded" });
+    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+    expect(axiosPrivate.calls("delete")).toHaveLength(0);
+  });
+
+  it("updateEntity rejects with the server's error and leaves the entity as it was", async () => {
+    const entity = makeEntity({ id: "entity-1", title: "Old" });
+    const { result, axiosPrivate } = renderHookWithAxios(() => useEntityData({ entity }));
+
+    axiosPrivate.mockError("patch", 403, { error: "Not yours.", code: "entity/forbidden" });
+
+    let caught: unknown;
     await act(async () => {
-      returned = await result.current.updateEntity({ title: "New" });
+      caught = await result.current.updateEntity({ title: "New" }).catch((e: unknown) => e);
     });
 
-    expect(returned).toBeUndefined();
-    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+    expect(caught).toMatchObject({
+      name: "SublayError",
+      code: "entity/forbidden",
+      status: 403,
+      message: "Not yours.",
+    });
+    expect(result.current.entity).toEqual(entity);
   });
 
   it("deletes the entity via deleteEntity and holds null once it's gone (404)", async () => {
@@ -205,34 +232,41 @@ describe("useEntityData", () => {
     expect(gets[1].config?.params).toMatchObject({ include: "user" });
   });
 
-  it("a failed read after the delete leaves null, not loading", async () => {
+  it("a failed read after the delete still resolves, and leaves null, not loading", async () => {
     const entity = makeEntity({ id: "entity-1" });
     const { result, axiosPrivate } = renderHookWithAxios(() => useEntityData({ entity }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
 
     axiosPrivate.mockResponse("delete", undefined, 204);
     axiosPrivate.mockError("get", 500, { message: "Internal error" });
 
+    let settled: unknown = "pending";
     await act(async () => {
-      await result.current.deleteEntity();
+      settled = await result.current.deleteEntity().catch((e: unknown) => e);
     });
 
+    expect(settled).toBeUndefined();
     expect(result.current.entity).toBeNull();
   });
 
-  it("does not throw when deleteEntity's request fails", async () => {
+  it("rejects when deleteEntity's request fails, with the entity left as it was", async () => {
     const entity = makeEntity({ id: "entity-1" });
 
     const { result, axiosPrivate } = renderHookWithAxios(() =>
       useEntityData({ entity }),
     );
 
-    axiosPrivate.mockError("delete", 500, { message: "Internal error" });
+    axiosPrivate.mockError("delete", 500, { error: "Internal error" });
 
-    await expect(
-      act(async () => {
-        await result.current.deleteEntity();
-      }),
-    ).resolves.not.toThrow();
+    let caught: unknown;
+    await act(async () => {
+      caught = await result.current.deleteEntity().catch((e: unknown) => e);
+    });
+
+    expect(caught).toMatchObject({ name: "SublayError", status: 500, message: "Internal error" });
+    expect(result.current.entity).toEqual(entity);
+    // Nothing is read again after a delete that didn't happen.
+    expect(axiosPrivate.calls("get")).toHaveLength(0);
   });
 });
 
@@ -1196,6 +1230,9 @@ describe("useEntityData updateEntity input shape", () => {
     ).rejects.toThrow(
       "[Sublay] useEntity().updateEntity: pass the changes as the argument itself, not inside an `update` object.",
     );
+    await expect(
+      result.current.updateEntity({ update: { title: "New" } } as any),
+    ).rejects.toMatchObject({ name: "SublayError", code: "sdk/invalid-input" });
     expect(axiosPrivate.calls("patch")).toHaveLength(0);
   });
 

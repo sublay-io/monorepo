@@ -182,7 +182,7 @@ describe("useCommentSectionData — store consistency", () => {
       const { result, settle, pending } = await setup();
       await act(async () => {
         settle().reject(Object.assign(new Error("boom"), { response: { status: 500 } }));
-        await pending();
+        await pending().catch(() => {});
       });
       expect(result.current.getComment(G)?.repliesCount).toBe(2);
     });

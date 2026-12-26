@@ -38,7 +38,9 @@ const CommentOptionsSheetOwner = () => {
           text: strings.delete,
           style: "destructive",
           onPress: () => {
-            deleteComment?.({ commentId: optionsComment!.id });
+            deleteComment?.({ commentId: optionsComment!.id })?.catch(() => {
+              // The delete failed: the comment is put back in the list.
+            });
             closeCommentOptionsSheetOwner?.();
           },
         },

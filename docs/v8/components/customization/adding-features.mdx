@@ -19,14 +19,18 @@ const handleDeleteComment = async () => {
   );
   if (userConfirmed && optionsComment) {
     closeCommentOptionsModalOwner?.();
-    await deleteComment?.({ commentId: optionsComment.id });
+    try {
+      await deleteComment?.({ commentId: optionsComment.id });
+    } catch {
+      // The delete failed: the comment is put back in the list.
+    }
   } else {
     closeCommentOptionsModalOwner?.();
   }
 };
 ```
 
-To use your own dialog, open it in place of `window.confirm` and call `deleteComment` from its confirm button. The question's text is `confirmDelete` in `utils/strings.ts`.
+To use your own dialog, open it in place of `window.confirm` and call `deleteComment` from its confirm button. The question's text is `confirmDelete` in `utils/strings.ts`. `deleteComment` rejects when the delete fails, after putting the comment back, so keep the `catch`: that is the place to show your own error message.
 
 ## Add a Character Counter to the Comment Form
 
@@ -57,10 +61,10 @@ const handleVote = (voteType: "up" | "down") => {
 
 Clicking the button you already picked removes the vote, so this fires for removals too: compare with `currentReaction` to tell them apart.
 
-Track a new comment after `createComment` resolves. It resolves to the new comment, or to `undefined` when posting failed:
+Track a new comment after `createComment` resolves. It resolves to the new comment and rejects when nothing was posted, which the form's `catch` already handles:
 
 ```tsx
-// File: components/new-comment-form.tsx (handleSubmit)
+// File: components/new-comment-form.tsx (handleSubmit, inside its try)
 
 const result = await createComment?.({ content: tempContent, mentions: tempMentions });
 if (result) {

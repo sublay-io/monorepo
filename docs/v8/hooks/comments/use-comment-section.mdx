@@ -34,8 +34,12 @@ function CommentForm() {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const comment = await createComment?.({ content: text });
-    if (comment) setText("");
+    try {
+      await createComment?.({ content: text });
+      setText("");
+    } catch {
+      // Not posted: the text stays. A failed request also sets createError.
+    }
   };
 
   return (
@@ -125,7 +129,7 @@ export function EntityComments({ entityId }: { entityId: string }) {
 </ResponseField>
 
 <ResponseField name="getComment" type="(commentId: string) => Comment | undefined">
-  Returns a loaded comment by ID, top-level or a reply, without its nested `replies`.
+  Returns a loaded comment by ID, top-level or a reply, without its nested `replies`. It reads what the section held at the last render, so right after `await updateComment(...)` it still has the old text: use the comment `updateComment` resolves with to confirm an edit.
 </ResponseField>
 
 ### Sorting
@@ -156,7 +160,7 @@ export function EntityComments({ entityId }: { entityId: string }) {
 
 ### Creating, Editing and Deleting
 
-<ResponseField name="createComment" type="(props) => Promise<Comment | undefined>">
+<ResponseField name="createComment" type="(props) => Promise<Comment>">
   Posts a comment on the section's entity. It shows at once, and the parent comment's `repliesCount` and the entity's `commentsCount` go up by 1; all of it is undone if the request fails. To upload images or files, use [`useCreateComment`](/v8/hooks/comments/use-create-comment).
 
   Takes one object, with at least a `gif` or 2 characters of `content`:
@@ -167,13 +171,15 @@ export function EntityComments({ entityId }: { entityId: string }) {
   - `parentCommentId?: string`: the comment to reply to. Without it, the reply goes to `repliedToComment` when one is set, and is otherwise a top-level comment.
   - `autoReaction?: ReactionType`: a reaction the user adds to their own comment once it is created, such as `"upvote"`. Needs the [`reactions`](/v8/bundles) bundle.
 
-  Never rejects. It resolves to the created comment, or to `undefined` when nothing was posted:
+  Resolves with the created comment. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when nothing was posted. These are refused before anything is sent, with an [SDK code](/v8/hooks/overview#sdk-error-codes), in this order:
 
-  - no signed-in user (calls `callbacks.loginRequiredCallback`);
-  - no username, when `callbacks.usernameRequiredCallback` is set (calls it);
-  - a comment that is too short (calls `callbacks.commentTooShortCallback`);
-  - no entity yet, or another comment still being sent;
-  - the request failed (sets `createError` and calls `callbacks.commentCreateFailedCallback`).
+  - no signed-in user: `sdk/not-signed-in` (after calling `callbacks.loginRequiredCallback`);
+  - no username, when `callbacks.usernameRequiredCallback` is set: `sdk/invalid-state` (after calling it);
+  - no entity yet: `sdk/not-loaded`;
+  - no GIF and `content` of one character or less: `sdk/invalid-input` (after calling `callbacks.commentTooShortCallback`);
+  - another comment still being sent: `sdk/in-progress`.
+
+  When the request fails, the comment and the counts are taken back, `createError` is set and `callbacks.commentCreateFailedCallback` is called, then it rejects with the server's error. If the section moved to another entity meanwhile, a successful create still resolves with the comment.
 
   See [Posting Comments](#posting-comments) for what happens to counts and to a reply that is refused.
 </ResponseField>
@@ -188,12 +194,18 @@ export function EntityComments({ entityId }: { entityId: string }) {
   Cleared when the next comment is sent and when the section moves to another entity. A comment stopped before it was sent (no signed-in user, no username, too short) doesn't change it.
 </ResponseField>
 
-<ResponseField name="updateComment" type="(props: { commentId: string; content: string | null }) => Promise<void>">
-  Changes a comment's text, once the server has accepted it. `null` or a blank string clears the text, which the server allows only when the comment keeps a GIF, attachments or files. Never rejects, and a failure isn't reported in any field: to handle one, use [`useUpdateComment`](/v8/hooks/comments/use-update-comment).
+<ResponseField name="updateComment" type="(props: { commentId: string; content: string | null }) => Promise<Comment>">
+  Changes a comment's text, once the server has accepted it. `null` or a blank string clears the text, which the server allows only when the comment keeps a GIF, attachments or files.
+
+  Resolves with the edited comment: the comment as the section held it when the call started, with the new `content`, `metadata` and `updatedAt` from the server, so it keeps its `user` and reactions. The section's copy gets the same fields, unless the comment was deleted or removed while the edit was out: then it stays the placeholder. For a comment the section hasn't loaded, it resolves with the server's bare row, which has no `user` or reactions.
+
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror): `sdk/invalid-input` before sending when `commentId` isn't a UUID or `content` is left out, otherwise the server's error ([Update Comment](/v8/api-reference/comments/update-comment#error-responses) lists the codes), with the section's copy unchanged. If the section moved to another entity meanwhile, it still resolves with the edited comment and changes nothing in the section.
 </ResponseField>
 
 <ResponseField name="deleteComment" type="(props: { commentId: string }) => Promise<void>">
-  Deletes a comment. It becomes a [placeholder](/v8/data-models/comment#placeholders) at once, so the replies under it remain; `repliesCount` and `commentsCount` don't change, because the server keeps counting it. Never rejects, and a failure isn't reported in any field: to handle one, use [`useDeleteComment`](/v8/hooks/comments/use-delete-comment).
+  Deletes a comment. It becomes a [placeholder](/v8/data-models/comment#placeholders) at once, so the replies under it remain; `repliesCount` and `commentsCount` don't change, because the server keeps counting it. Resolves once the server has deleted it. A comment the server reports as already deleted (`comment/already-deleted`) or not found (`comment/not-found`) counts as deleted: it resolves and the placeholder stays.
+
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror): `sdk/invalid-input` before sending when `commentId` isn't a UUID, otherwise the server's error ([Delete Comment](/v8/api-reference/comments/delete-comment#error-responses) lists the codes). On a failure the comment's text, author, GIF, metadata, mentions and attachments are put back first; reply counts and other changes made while the request was out stay.
 </ResponseField>
 
 ### Replying
@@ -258,7 +270,7 @@ export function EntityComments({ entityId }: { entityId: string }) {
 - **An entity the section fetched** (`entityId`, `foreignId` or `shortId`): the section's own copy is updated.
 - **An `entity` prop**: the object you pass is not modified. The count shows on the `entity` this hook returns, until the entity you pass changes its `commentsCount` or you pass a different entity; from then on the section shows the count you pass.
 
-**Moving to another entity.** If the section moves before the request finishes, the created comment is still returned, but nothing is added to the new entity's comments or count.
+**Moving to another entity.** If the section moves before the request finishes, `createComment` still resolves with the created comment, but nothing is added to the new entity's comments or count.
 
 **Refused replies.** A reply to a comment that was deleted (`comment/parent-deleted`) or removed by a moderator (`comment/parent-removed`) sets `createError`, and the section updates its copy of that parent to the [placeholder](/v8/data-models/comment#placeholders) the server returns for it. The author of a removed comment still sees its content.
 

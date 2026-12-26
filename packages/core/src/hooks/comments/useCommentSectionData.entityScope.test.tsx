@@ -161,7 +161,7 @@ describe("C1 — a create that settles after the section moved to another entity
     const { result } = renderSection({ props: {}, contextEntity: entityA });
     await waitFor(() => expect(result.current.section.comments.map((c) => c.id)).toEqual([A1]));
 
-    let created!: Promise<Comment | undefined>;
+    let created!: Promise<Comment>;
     act(() => {
       created = result.current.section.createComment({ content: "hello from A" });
     });
@@ -217,7 +217,7 @@ describe("C1 — a create that settles after the section moved to another entity
     await waitFor(() => expect(result.current.section.comments).toHaveLength(1));
 
     act(() => result.current.section.handleDeepReply(parent));
-    let created!: Promise<Comment | undefined>;
+    let created!: Promise<Comment>;
     act(() => {
       created = result.current.section.createComment({ content: "a reply" });
     });
@@ -226,7 +226,7 @@ describe("C1 — a create that settles after the section moved to another entity
     await waitFor(() => expect(result.current.section.getComment(A1)?.content).toBe("B's"));
 
     pendingPost.reject(axiosErrorWithStatus(403, { code: "comment/parent-deleted" }));
-    await expect(created).resolves.toBeUndefined();
+    await expect(created).rejects.toMatchObject({ code: "comment/parent-deleted", status: 403 });
     await waitFor(() => expect(result.current.section.submittingComment).toBe(false));
     await tick();
 
@@ -271,8 +271,10 @@ describe("C2 — reply/selection state belongs to the entity", () => {
     await waitFor(() => expect(result.current.section.loading).toBe(false));
 
     act(() => result.current.section.handleDeepReply(parent));
-    const first = await result.current.section.createComment({ content: "a reply" });
-    expect(first).toBeUndefined();
+    const first = await result.current.section
+      .createComment({ content: "a reply" })
+      .catch((e: unknown) => e);
+    expect(first).toMatchObject({ name: "SublayError", status: 500 });
     await waitFor(() => expect(result.current.section.createError).not.toBeNull());
     await waitFor(() => expect(result.current.section.repliedToComment?.id).toBe(A1));
     expect(result.current.section.showReplyBanner).toBe(true);
@@ -356,7 +358,9 @@ describe("C3 — the optimistic commentsCount goes to the section's own entity",
     expect(result.current.section.entity?.commentsCount).toBe(6);
 
     postOnce("fail");
-    await result.current.section.createComment({ content: "again" });
+    await expect(result.current.section.createComment({ content: "again" })).rejects.toMatchObject({
+      name: "SublayError",
+    });
     await waitFor(() => expect(result.current.section.submittingComment).toBe(false));
     await waitFor(() => expect(result.current.section.entity?.commentsCount).toBe(6));
     // Fetched once; counting never re-requested it or the list.
@@ -381,7 +385,9 @@ describe("C3 — the optimistic commentsCount goes to the section's own entity",
     expect(result.current.section.entity?.commentsCount).toBe(6);
 
     postOnce("fail");
-    await result.current.section.createComment({ content: "again" });
+    await expect(result.current.section.createComment({ content: "again" })).rejects.toMatchObject({
+      name: "SublayError",
+    });
     await waitFor(() => expect(result.current.section.submittingComment).toBe(false));
     await waitFor(() => expect(result.current.contextEntity?.commentsCount).toBe(6));
   });
@@ -427,7 +433,7 @@ describe("C3 — the optimistic commentsCount goes to the section's own entity",
     expect(result.current.fromContext?.commentsCount).toBe(6);
     expect(result.current.section.entity?.commentsCount).toBe(6);
     pendingPost.reject(axiosErrorWithStatus(500, {}));
-    await created;
+    await expect(created).rejects.toMatchObject({ status: 500 });
     await waitFor(() => expect(result.current.fromContext?.commentsCount).toBe(5));
     await waitFor(() => expect(result.current.section.entity?.commentsCount).toBe(5));
 
@@ -467,7 +473,9 @@ describe("C3 — the optimistic commentsCount goes to the section's own entity",
     expect(result.current.section.entity?.commentsCount).toBe(3);
 
     postOnce("fail");
-    await result.current.section.createComment({ content: "again" });
+    await expect(result.current.section.createComment({ content: "again" })).rejects.toMatchObject({
+      name: "SublayError",
+    });
     await waitFor(() => expect(result.current.section.submittingComment).toBe(false));
     await waitFor(() => expect(result.current.section.entity?.commentsCount).toBe(3));
     expect(result.current.contextEntity).toBe(entityX);
@@ -526,7 +534,7 @@ describe("C3 — the optimistic commentsCount goes to the section's own entity",
     });
     expect(result.current.section.entity?.commentsCount).toBe(6);
     pendingPost.reject(axiosErrorWithStatus(500, {}));
-    await created;
+    await expect(created).rejects.toMatchObject({ status: 500 });
     await waitFor(() => expect(result.current.section.entity?.commentsCount).toBe(5));
     expect(result.current.section.entity).toBe(entityA);
   });
@@ -620,9 +628,13 @@ describe("C4 — an entity the section can't resolve", () => {
     expect(result.current.section.getComment(A1)).toBeUndefined();
 
     vi.spyOn(console, "error").mockImplementation(() => {});
+    let caught: unknown;
     await act(async () => {
-      await result.current.section.createComment({ content: "typed for B" });
+      caught = await result.current.section
+        .createComment({ content: "typed for B" })
+        .catch((e: unknown) => e);
     });
+    expect(caught).toMatchObject({ code: "sdk/not-loaded" });
     expect(post).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -634,9 +646,13 @@ describe("C4 — an entity the section can't resolve", () => {
     expect(result.current.section.entity).toBeUndefined();
     expect(result.current.section.comments).toEqual([]);
 
+    caught = undefined;
     await act(async () => {
-      await result.current.section.createComment({ content: "typed for B" });
+      caught = await result.current.section
+        .createComment({ content: "typed for B" })
+        .catch((e: unknown) => e);
     });
+    expect(caught).toMatchObject({ code: "sdk/not-loaded" });
     expect(post).not.toHaveBeenCalled();
     // No render after the switch showed A or A's comments.
     for (const r of renders.slice(before)) {
@@ -792,7 +808,7 @@ describe("C8 — an optimistic delete survives the comment being re-delivered", 
     expect(result.current.section.getComment(A1)?.user).toBeNull();
   });
 
-  it("a delete the server refuses leaves the placeholder in place (no rollback)", async () => {
+  it("a delete the server refuses puts the comment back and rejects", async () => {
     quiet();
     const api = mockApi();
     api.lists["entity-A"] = page([makeComment({ id: A1, entityId: "entity-A", content: "mine" })]);
@@ -801,22 +817,29 @@ describe("C8 — an optimistic delete survives the comment being re-delivered", 
     const { result } = renderSection({ props: { entity: makeEntity({ id: "entity-A" }) } });
     await waitFor(() => expect(result.current.section.comments).toHaveLength(1));
 
-    await result.current.section.deleteComment({ commentId: A1 });
-    await waitFor(() => expect(result.current.section.getComment(A1)?.content).toBeNull());
+    await expect(result.current.section.deleteComment({ commentId: A1 })).rejects.toMatchObject({
+      name: "SublayError",
+      status: 403,
+    });
+    await waitFor(() => expect(result.current.section.getComment(A1)?.content).toBe("mine"));
     await tick();
-    expect(result.current.section.getComment(A1)?.userDeletedAt).toBeTruthy();
+    expect(result.current.section.getComment(A1)?.userDeletedAt ?? null).toBeNull();
   });
 });
 
-describe("C9 — createComment never throws", () => {
-  it("a too-short comment without a commentTooShortCallback resolves undefined", async () => {
+describe("C9 — a too-short createComment rejects before sending", () => {
+  it("a too-short comment without a commentTooShortCallback rejects with sdk/invalid-input", async () => {
     mockApi();
     const post = vi.spyOn(axiosPrivate, "post");
     const { result } = renderSection({ props: { entity: makeEntity({ id: "entity-A" }) } });
     await waitFor(() => expect(result.current.section.loading).toBe(false));
 
-    await expect(result.current.section.createComment({ content: "a" })).resolves.toBeUndefined();
-    await expect(result.current.section.createComment({})).resolves.toBeUndefined();
+    await expect(result.current.section.createComment({ content: "a" })).rejects.toMatchObject({
+      code: "sdk/invalid-input",
+    });
+    await expect(result.current.section.createComment({})).rejects.toMatchObject({
+      code: "sdk/invalid-input",
+    });
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -830,7 +853,9 @@ describe("C9 — createComment never throws", () => {
       },
     });
     await waitFor(() => expect(result.current.section.loading).toBe(false));
-    await result.current.section.createComment({ content: "a" });
+    await expect(result.current.section.createComment({ content: "a" })).rejects.toMatchObject({
+      code: "sdk/invalid-input",
+    });
     expect(tooShort).toHaveBeenCalledTimes(1);
   });
 });

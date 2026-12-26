@@ -121,7 +121,9 @@ describe("useCommentSectionData — an entity from a loaded list", () => {
       await waitFor(() => expect(result.current.section.loading).toBe(false));
 
       await act(async () => {
-        await result.current.section.createComment({ content: "hello" });
+        await result.current.section.createComment({ content: "hello" }).catch((e: unknown) => {
+          if (outcome === "success") throw e;
+        });
       });
       const expected = outcome === "success" ? 6 : 5;
       await waitFor(() => expect(result.current.listCopy?.commentsCount).toBe(expected));
@@ -146,7 +148,9 @@ describe("useCommentSectionData — an entity from a loaded list", () => {
       await waitFor(() => expect(result.current.section.loading).toBe(false));
 
       await act(async () => {
-        await result.current.section.createComment({ content: "hello" });
+        await result.current.section.createComment({ content: "hello" }).catch((e: unknown) => {
+          if (outcome === "success") throw e;
+        });
       });
       const expected = outcome === "success" ? 6 : 5;
       await waitFor(() => expect(result.current.section.entity?.commentsCount).toBe(expected));
@@ -229,7 +233,7 @@ describe("useCommentSectionData — a create that fails after the section moved 
     act(() => hide());
     await act(async () => {
       pending.reject(boom());
-      await created;
+      await created.catch(() => {});
     });
 
     await waitFor(() => expect(seen.list).toBe(5));
@@ -270,7 +274,7 @@ describe("useCommentSectionData — a create that fails after the section moved 
     rerender({ index: 1 });
     await act(async () => {
       pending.reject(boom());
-      await created;
+      await created.catch(() => {});
     });
 
     expect(result.current.entities[0].commentsCount).toBe(5);

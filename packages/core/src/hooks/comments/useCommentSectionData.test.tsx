@@ -20,6 +20,8 @@ function commentsPage(data: Comment[]): CursorPaginatedResponse<Comment> {
   return { data, pagination: { nextCursor: null, hasMore: false } };
 }
 
+const COMMENT_ID = "22222222-2222-4222-8222-222222222222";
+
 describe("useCommentSectionData", () => {
   it("resolves an entity by entityId and loads its root comments", async () => {
     const entity = makeEntity({ id: "entity-1" });
@@ -125,10 +127,12 @@ describe("useCommentSectionData", () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
 
+    let caught: unknown;
     await act(async () => {
-      await result.current.createComment({ gif: null });
+      caught = await result.current.createComment({ gif: null }).catch((e: unknown) => e);
     });
 
+    expect(caught).toMatchObject({ name: "SublayError", code: "sdk/invalid-input" });
     expect(commentTooShortCallback).toHaveBeenCalledTimes(1);
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
@@ -149,13 +153,16 @@ describe("useCommentSectionData", () => {
 
     axiosPrivate.mockError("post", 500, { message: "Internal error" });
 
-    let returned: Comment | undefined;
+    let caught: unknown;
     await act(async () => {
-      returned = await result.current.createComment({ content: "Hello there" });
+      caught = await result.current
+        .createComment({ content: "Hello there" })
+        .catch((e: unknown) => e);
     });
 
-    expect(returned).toBeUndefined();
+    expect(caught).toMatchObject({ name: "SublayError", status: 500 });
     expect(result.current.comments).toEqual([]);
+    expect(result.current.newComments).toEqual([]);
     expect(result.current.submittingComment).toBe(false);
   });
 
@@ -176,10 +183,14 @@ describe("useCommentSectionData", () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
 
+    let caught: unknown;
     await act(async () => {
-      await result.current.createComment({ content: "Hello there" });
+      caught = await result.current
+        .createComment({ content: "Hello there" })
+        .catch((e: unknown) => e);
     });
 
+    expect(caught).toMatchObject({ name: "SublayError", code: "sdk/not-signed-in" });
     expect(loginRequiredCallback).toHaveBeenCalledTimes(1);
     expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
@@ -222,7 +233,7 @@ describe("useCommentSectionData", () => {
     expect(call.url).toBe(`/test-project/comments/${commentId}`);
   });
 
-  it("does not throw when deleteComment's request fails", async () => {
+  it("rejects when deleteComment's request fails, with the comment put back", async () => {
     const entity = makeEntity({ id: "entity-1" });
     const commentId = "11111111-1111-4111-8111-111111111111";
     const seededComment = makeComment({ id: commentId, entityId: "entity-1" });
@@ -239,16 +250,18 @@ describe("useCommentSectionData", () => {
 
     axiosPrivate.mockError("delete", 500, { message: "Internal error" });
 
-    await expect(
-      act(async () => {
-        await result.current.deleteComment({ commentId });
-      }),
-    ).resolves.not.toThrow();
+    let caught: unknown;
+    await act(async () => {
+      caught = await result.current.deleteComment({ commentId }).catch((e: unknown) => e);
+    });
+
+    expect(caught).toMatchObject({ name: "SublayError", status: 500 });
+    expect(result.current.getComment(commentId)).toEqual(seededComment);
   });
 
   it("updates a comment via updateComment and applies the edit to the stored comment", async () => {
     const entity = makeEntity({ id: "entity-1" });
-    const seeded = makeComment({ id: "comment-1", content: "before", userReaction: "like" });
+    const seeded = makeComment({ id: COMMENT_ID, content: "before", userReaction: "like" });
 
     const { result, axiosPrivate } = renderHookWithAxios(
       () => useCommentSectionData({ entity }),
@@ -262,21 +275,21 @@ describe("useCommentSectionData", () => {
 
     // The update response is the bare row: no user/userReaction.
     const { user: _u, userReaction: _r, ...bareRow } = makeComment({
-      id: "comment-1",
+      id: COMMENT_ID,
       content: "updated",
       updatedAt: "2024-03-01T00:00:00.000Z",
     });
     axiosPrivate.mockResponse("patch", bareRow);
 
     await act(async () => {
-      await result.current.updateComment({ commentId: "comment-1", content: "updated" });
+      await result.current.updateComment({ commentId: COMMENT_ID, content: "updated" });
     });
 
     const [call] = axiosPrivate.calls("patch");
-    expect(call.url).toBe("/test-project/comments/comment-1");
+    expect(call.url).toBe(`/test-project/comments/${COMMENT_ID}`);
     expect(call.body).toEqual({ content: "updated" });
 
-    expect(result.current.getComment("comment-1")).toMatchObject({
+    expect(result.current.getComment(COMMENT_ID)).toMatchObject({
       content: "updated",
       updatedAt: "2024-03-01T00:00:00.000Z",
       userReaction: "like",
@@ -286,7 +299,7 @@ describe("useCommentSectionData", () => {
   it("shows a cleared text as cleared after an edit that clears it", async () => {
     const entity = makeEntity({ id: "entity-1" });
     const seeded = makeComment({
-      id: "comment-1",
+      id: COMMENT_ID,
       content: "before",
       gif: { id: "gif-1" } as any,
     });
@@ -302,19 +315,19 @@ describe("useCommentSectionData", () => {
     await waitFor(() => expect(result.current.comments).toHaveLength(1));
 
     const { user: _u, userReaction: _r, ...bareRow } = makeComment({
-      id: "comment-1",
+      id: COMMENT_ID,
       content: null,
       gif: { id: "gif-1" } as any,
     });
     axiosPrivate.mockResponse("patch", bareRow);
 
     await act(async () => {
-      await result.current.updateComment({ commentId: "comment-1", content: "   " });
+      await result.current.updateComment({ commentId: COMMENT_ID, content: "   " });
     });
 
     const [call] = axiosPrivate.calls("patch");
     expect(call.body).toEqual({ content: "   " });
-    expect(result.current.getComment("comment-1")?.content).toBeNull();
+    expect(result.current.getComment(COMMENT_ID)?.content).toBeNull();
   });
 
   it("fetches and exposes a highlighted comment by ID", async () => {
@@ -444,7 +457,9 @@ describe("useCommentSectionData", () => {
     // Failure: rolled back.
     axiosPrivate.mockError("post", 500, { message: "nope" });
     await act(async () => {
-      await result.current.createComment({ parentCommentId: "p1", content: "another" });
+      await result.current
+        .createComment({ parentCommentId: "p1", content: "another" })
+        .catch(() => {});
     });
     expect(result.current.getComment("p1")?.repliesCount).toBe(3);
 

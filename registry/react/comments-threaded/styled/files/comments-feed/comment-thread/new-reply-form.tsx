@@ -113,13 +113,12 @@ function NewReplyForm({
         mentions: tempMentions,
       });
       if (result === undefined) {
-        // SDK handled the failure and removed the optimistic comment; restore form
+        // No comment section to post to: nothing was posted; restore the form
         setReplyContent(tempContent);
         setReplyMentions(tempMentions);
         setShowReplyForm(true);
       }
-    } catch (error) {
-      console.error("Error creating reply:", error);
+    } catch {
       setReplyContent(tempContent);
       setReplyMentions(tempMentions);
       setShowReplyForm(true);

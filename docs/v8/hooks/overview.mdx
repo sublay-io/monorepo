@@ -14,17 +14,52 @@ For higher-level integration guidance, see the [SDK Reference](/v8/sdk/getting-s
 Every hook follows the same rules for its flags, errors and functions.
 
 - **Flags.** A fact about the data starts with `is`, `has` or `can` (`isMember`, `isFollowing`, `hasMore`, `canPost`). Something in progress right now is the bare "-ing" word: `loading`, `uploading`, `updating`, `switching`, `removing`, `streaming`.
-- **Errors.** Every `error` a hook returns is a [`SublayError`](#sublayerror) or `null`. Most functions a hook returns reject with a `SublayError` when they fail, and some resolve anyway: see [Functions That Resolve on Failure](#functions-that-resolve-on-failure). One field is not an `error`: the comment section's [`createError`](/v8/sdk/comments/comment-section) is a plain `CommentCreateError` record (`code`, `message`, `status`, `parentCommentId`), because it describes a failed comment create together with the reply it was for, and is what `commentCreateFailedCallback` receives.
+- **Errors.** Every `error` a hook returns is a [`SublayError`](#sublayerror) or `null`. Most functions a hook returns reject with a `SublayError` when they fail, and some resolve anyway: see [Functions That Resolve on Failure](#functions-that-resolve-on-failure). One field is not an `error`: the comment section's [`createError`](/v8/sdk/comments/comment-section) is a plain `CommentCreateError` record (`code`, `message`, `status`, `parentCommentId`), because it describes a failed comment create together with the reply it was for, and is what `commentCreateFailedCallback` receives. `createComment` sets it and also rejects.
 - **Action hooks** return one function that takes one object: `const createEntity = useCreateEntity(); createEntity({ title })`. A hook with live state of its own returns an object with the function, its "-ing" flag and that state instead: `const { uploadImage, uploading, progress } = useUploadImage()`, and the same for [`useUploadFile`](/v8/hooks/storage/use-upload-file).
 - **Functions on a data hook** take one object too: `updateRow({ rowId, data })`, and the list fetches `fetchEntities({ filters, sort, config, options })`, `fetchSpaces({ filters, config, options })` and `fetchWorkspaces({ filters, config, options })`, whose groups stay apart because they behave differently (`filters` merge into the current ones, `sort` and `config` are the list's settings, `options` control the one fetch). Outside production builds (in development and in test runs), a key other than those groups logs a warning (it would otherwise be ignored).
 - **Setters** on a data hook take their one value directly, like React's `setState`: `setSortBy("top")`, `setRsvp("going")`, `setShowReplyBanner(true)`.
+
+### Comment Section and Entity Actions
+
+`createComment`, `updateComment` and `deleteComment` in the [comment section](/v8/sdk/comments/comment-section), and `updateEntity` and `deleteEntity` in [`useEntity`](/v8/hooks/entities/use-entity) and [`useEntityData`](/v8/hooks/entities/use-entity-data), resolve only when the change was made:
+
+- **Success:** they resolve with the result (the created or edited comment, the updated entity; a delete resolves with nothing).
+- **Failure:** they first undo what they showed early (a comment shown at once is taken back, a deleted comment is put back), then reject with a [`SublayError`](#sublayerror) carrying the server's `code`.
+- **Refused before sending:** they reject with one of the [SDK codes](#sdk-error-codes) and nothing is sent: not signed in, the entity not loaded yet, invalid input, the same create already running.
+- **The section or provider moved on:** if it switched to another entity while the request was out, the call still resolves with its result (the change happened), and nothing is written into the entity it shows now.
+
+```tsx
+import { useState } from "react";
+import { isSublayError, useEntity } from "@sublay/react-js";
+
+export function RenameEntity() {
+  const { entity, updateEntity } = useEntity();
+  const [message, setMessage] = useState<string | null>(null);
+
+  const rename = async () => {
+    try {
+      const updated = await updateEntity?.({ title: "Renamed" });
+      setMessage(updated ? `Saved: ${updated.title}` : null);
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+    }
+  };
+
+  if (!entity) return null;
+  return (
+    <div>
+      <button onClick={rename}>Rename</button>
+      {message && <p>{message}</p>}
+    </div>
+  );
+}
+```
 
 ### Functions That Resolve on Failure
 
 These log the failure, put it in the hook's `error`, or both, and their promise resolves, so a `catch` never runs:
 
 - **List loading:** `loadMore` and `refetch`, and in a conversation `refetchMessages`, `loadMoreMembers` and `refetchMembers`.
-- **Entities and comments:** update and delete in `useEntity` and `useEntityData`, and create, update and delete in the comment section.
 - **Lists:** create and delete in `useEntityList`, `useSpaceList` and `useWorkspaceList`.
 - **Collections:** fetching, creating, renaming and deleting a collection in [`useCollections`](/v8/hooks/collections/use-collections#error-codes) and `useCollectionsActions`.
 - **Spaces and events:** the actions of `useSpace`, `useSpaceData`, `useEvent` and `useEventData`.
@@ -36,7 +71,7 @@ To catch the error of an action, call the hook for that one action where there i
 
 ### SublayError
 
-`SublayError` extends `Error` and is exported from `@sublay/core` (and so from `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`). It is what a hook's `error` field holds and what a hook's functions reject with: a request the server refused, a request that never got an answer, and a check the SDK makes before sending (for example a call made with no project, which has no `code`).
+`SublayError` extends `Error` and is exported from `@sublay/core` (and so from `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`). It is what a hook's `error` field holds and what a hook's functions reject with: a request the server refused, a request that never got an answer, and a check the SDK makes before sending. A check before sending carries one of the [SDK codes](#sdk-error-codes), except a call made with no project, which has no `code`.
 
 <ResponseField name="message" type="string">
   When the server answered, the `error` text of its response. Otherwise what went wrong on the way: no network, a timeout, or a failure inside the SDK.
@@ -47,7 +82,7 @@ To catch the error of an action, call the hook for that one action where there i
 </ResponseField>
 
 <ResponseField name="code" type="string | undefined">
-  The server's machine-readable error code, such as `"space/not-found"` or `"user/suspended"`. Present only when the server answered with one; there is no `code` for a network error or a failure inside the SDK.
+  The machine-readable error code. When the server answered, its code, such as `"space/not-found"` or `"user/suspended"`. When the SDK refused the call before sending, one of the [SDK codes](#sdk-error-codes), such as `"sdk/not-signed-in"`. There is no `code` for a network error, a call made with no project, or another failure inside the SDK.
 </ResponseField>
 
 <ResponseField name="status" type="number | undefined">
@@ -134,6 +169,20 @@ export function JoinSpaceButton({ spaceId }: { spaceId: string }) {
 Prefer `isSublayError(err)` to `err instanceof SublayError`: it also recognises a `SublayError` made by another installed copy of the SDK, which `instanceof` misses.
 
 `toSublayError(err)` turns any other caught value into a `SublayError` the same way (a `SublayError` is returned unchanged), for code that mixes the SDK's calls with your own. [`SuspendedError`](/v8/sdk/moderation/suspensions) and [`AccountTransitionError`](/v8/sdk/authentication/multi-account#telling-a-dead-account-from-a-dead-network) are `SublayError`s with fields of their own.
+
+### SDK Error Codes
+
+A call the SDK refuses before sending anything rejects with a `SublayError` whose `code` starts with `sdk/` and that has no `status`. `SDK_ERROR_CODES` (exported next to `SublayError`) holds them, so you can compare without typing the strings: `err.code === SDK_ERROR_CODES.notSignedIn`. The type `SdkErrorCode` is their union.
+
+| Code | Key | When |
+|---|---|---|
+| `sdk/not-signed-in` | `notSignedIn` | The action needs a signed-in user and there is none. |
+| `sdk/invalid-state` | `invalidState` | The action doesn't apply to the current state, such as posting a comment with no username when the section has a `usernameRequiredCallback`. |
+| `sdk/not-loaded` | `notLoaded` | The record the hook acts on isn't loaded yet, such as the comment section's or `useEntity`'s entity. |
+| `sdk/invalid-input` | `invalidInput` | The input is refused before sending: a comment that's too short, an id that isn't a UUID, a missing argument, or changes wrapped in an `update` object. |
+| `sdk/in-progress` | `inProgress` | The same action is already running on this hook, such as a second `createComment` while one is being posted. |
+
+When several apply, the first in this order wins: `sdk/not-signed-in`, `sdk/invalid-state`, `sdk/not-loaded`, `sdk/invalid-input`, `sdk/in-progress`.
 
 ## List Hooks
 

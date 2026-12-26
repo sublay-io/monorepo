@@ -60,8 +60,10 @@ describe("useCommentSectionData — a failed reply keeps its target", () => {
     expect(result.current.repliedToComment?.id).toBe(A);
     expect(result.current.showReplyBanner).toBe(true);
 
-    const first = await result.current.createComment({ content: "my reply" });
-    expect(first).toBeUndefined();
+    const first = await result.current
+      .createComment({ content: "my reply" })
+      .catch((e: unknown) => e);
+    expect(first).toMatchObject({ name: "SublayError", code: "comment/parent-deleted", status: 403 });
     expect((post.mock.calls[0][1] as any).parentCommentId).toBe(A);
 
     // The optimistic row and count are rolled back; the reply target stays.
@@ -113,7 +115,7 @@ describe("useCommentSectionData — a failed reply keeps its target", () => {
     expect(result.current.repliedToComment?.id).toBe(A);
     expect(result.current.pushMention?.id).toBe("user-2");
 
-    await result.current.createComment({ content: "@bob hello" });
+    await result.current.createComment({ content: "@bob hello" }).catch(() => {});
     await waitFor(() => expect(result.current.submittingComment).toBe(false));
     await waitFor(() => expect(result.current.repliedToComment?.id).toBe(A));
     // The form still holds the text with the mention in it; pushing the
@@ -156,7 +158,7 @@ describe("useCommentSectionData — a failed reply keeps its target", () => {
     expect(result.current.pushMention?.id).toBe("user-2");
     expect(result.current.repliedToComment?.id).toBe(A);
 
-    await result.current.createComment({ content: "@bob hello" });
+    await result.current.createComment({ content: "@bob hello" }).catch(() => {});
     await waitFor(() => expect(result.current.submittingComment).toBe(false));
     await waitFor(() => expect(result.current.repliedToComment?.id).toBe(A));
 
@@ -186,7 +188,7 @@ describe("useCommentSectionData — a failed reply keeps its target", () => {
       result.current.setShowReplyBanner(true);
     });
 
-    await result.current.createComment({ content: "hello" });
+    await result.current.createComment({ content: "hello" }).catch(() => {});
     await waitFor(() => expect(result.current.submittingComment).toBe(false));
     await waitFor(() => expect(result.current.repliedToComment?.id).toBe(A));
     expect(result.current.showReplyBanner).toBe(false);
@@ -230,7 +232,7 @@ describe("useCommentSectionData — a failed reply keeps its target", () => {
     act(() => result.current.handleDeepReply(g));
 
     reject(axiosErrorWithStatus(500, {}));
-    await pending;
+    await expect(pending).rejects.toMatchObject({ status: 500 });
     await waitFor(() => expect(result.current.submittingComment).toBe(false));
     expect(result.current.repliedToComment?.id).toBe(G);
   });

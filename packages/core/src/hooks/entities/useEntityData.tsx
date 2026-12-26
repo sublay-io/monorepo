@@ -18,6 +18,8 @@ import {
   TopCommentsParams,
 } from "../../interfaces/models/Entity";
 import { handleError } from "../../utils/handleError";
+import { toSublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 import { sendableTopCommentsParams } from "../../utils/topCommentsParams";
 import { useSublaySelector } from "../../store/hooks";
 import { selectUser as selectAuthUser } from "../../store/slices/authSlice";
@@ -102,10 +104,28 @@ const NOT_LOADED = Symbol("not loaded");
 export interface UseEntityDataValues {
   entity: Entity | null | undefined;
   setEntity: React.Dispatch<React.SetStateAction<Entity | null | undefined>>;
-  /** The changes alone: the entity is the one this provider holds. */
+  /**
+   * Update the entity this provider holds; pass the changes alone. Resolves
+   * with the updated entity, which the provider also shows (unless it moved
+   * to another entity meanwhile).
+   *
+   * Rejects with a `SublayError`: `"sdk/not-loaded"` when no entity is held
+   * yet, `"sdk/invalid-input"` when the changes are wrapped in an `update`
+   * object (both before sending), otherwise the server's error.
+   */
   updateEntity(
     changes: Omit<UpdateEntityProps, "entityId">,
-  ): Promise<Entity | undefined>;
+  ): Promise<Entity>;
+  /**
+   * Delete the entity this provider holds. Resolves once the server deleted
+   * it; the provider then reads it again (a ghost-mode entity is still
+   * served as `"[deleted]"`, otherwise `entity` becomes `null`). That read is
+   * a load: its failure doesn't reject.
+   *
+   * Rejects with a `SublayError`: `"sdk/not-loaded"` (before sending) when no
+   * entity is held yet, otherwise the server's error, with the entity left
+   * as it was.
+   */
   deleteEntity: () => Promise<void>;
 }
 
@@ -177,18 +197,26 @@ function useEntityData({
 
   const handleUpdateEntity = useCallback(
     async (changes: Omit<UpdateEntityProps, "entityId">) => {
+      if (!entity) {
+        throw sdkError(
+          SDK_ERROR_CODES.notLoaded,
+          "[Sublay] updateEntity: no entity is loaded yet.",
+        );
+      }
       refuseUpdateWrapper("useEntity().updateEntity", changes, "as the argument itself");
-      if (!entity) return;
+      let newEntity: Entity;
       try {
-        const newEntity = await updateEntity({
+        newEntity = await updateEntity({
           ...changes,
           entityId: entity.id,
         });
-        if (newEntity) setEntity((current) => applyEntityUpdate(current, newEntity));
-        return newEntity;
       } catch (err) {
-        handleError(err, "Failed to update entity");
+        throw toSublayError(err);
       }
+      // `applyEntityUpdate` leaves a different entity alone, so a provider
+      // that moved on meanwhile isn't written to.
+      setEntity((current) => applyEntityUpdate(current, newEntity));
+      return newEntity;
     },
     [entity, updateEntity],
   );
@@ -200,16 +228,20 @@ function useEntityData({
   const fetchOptionsRef = useRef(fetchOptions);
   fetchOptionsRef.current = fetchOptions;
 
-  const handleDeleteEntity = useCallback(async () => {
-    if (!entity) return;
+  const handleDeleteEntity = useCallback(async (): Promise<void> => {
+    if (!entity) {
+      throw sdkError(
+        SDK_ERROR_CODES.notLoaded,
+        "[Sublay] deleteEntity: no entity is loaded yet.",
+      );
+    }
 
     const deleted = entity;
     const deletedId = deleted.id;
     try {
       await deleteEntity({ entityId: deletedId });
     } catch (err) {
-      handleError(err, "Failed to delete entity");
-      return;
+      throw toSublayError(err);
     }
 
     // Only what was deleted: the provider may have moved on to another

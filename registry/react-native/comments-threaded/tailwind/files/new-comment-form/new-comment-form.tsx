@@ -9,7 +9,6 @@ import {
   Alert,
 } from "react-native";
 import {
-  handleError,
   useUser,
   useCommentSection,
   useUserMentions,
@@ -124,14 +123,13 @@ function NewCommentForm({
     try {
       const result = await createComment!({ content: tempContent, mentions: tempMentions });
       if (result === undefined) {
-        // SDK handled the failure and removed the optimistic comment; restore form
+        // No comment section to post to: nothing was posted; restore the form
         setContent(tempContent);
         setMentions(tempMentions);
       }
-    } catch (err) {
+    } catch {
       setContent(tempContent);
       setMentions(tempMentions);
-      handleError(err, "Creating comment failed: ");
     } finally {
       setIsSubmitting(false);
     }
@@ -181,8 +179,7 @@ function NewCommentForm({
           setContent(tempContent);
           setMentions(tempMentions);
         }
-      } catch (err) {
-        handleError(err, "Creating comment failed: ");
+      } catch {
         setContent(tempContent);
         setMentions(tempMentions);
       }

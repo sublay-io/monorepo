@@ -3,8 +3,15 @@
  *
  * When the server answered, `message` is its `error` text and `code`, `param`
  * and `status` come from the same response (`{ error, code, param? }` plus the
- * HTTP status). When it didn't (no network, a timeout, a failure inside the
- * SDK), `message` describes what went wrong and there is no `code`.
+ * HTTP status). Server codes look like `"space/not-found"`.
+ *
+ * When an action is refused by the SDK before anything is sent (not signed
+ * in, the record not loaded yet, invalid input, the same action already
+ * running), `code` is one of the SDK's own codes, `"sdk/..."` (see
+ * `SDK_ERROR_CODES`), and there is no `status`.
+ *
+ * Any other failure (no network, a timeout, another failure inside the SDK)
+ * has a `message` that describes what went wrong and no `code`.
  *
  * `body` is the server's whole JSON error body as sent, extra fields included
  * (for example `ownedWorkspaces`, `missingTables`, `verificationId`). `cause`
@@ -12,7 +19,11 @@
  * request).
  */
 export class SublayError extends Error {
-  /** The server's machine-readable error code, e.g. `"space/not-found"`. */
+  /**
+   * The machine-readable error code: the server's (e.g. `"space/not-found"`)
+   * or, for an action the SDK refused before sending, one of
+   * `SDK_ERROR_CODES` (e.g. `"sdk/not-signed-in"`).
+   */
   readonly code?: string;
   /** The HTTP status of the response, when the server answered. */
   readonly status?: number;

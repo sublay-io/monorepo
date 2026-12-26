@@ -85,6 +85,8 @@ On `foreignId`, `sourceId`, `title`, `content`, `location`, `createdAt` and `upd
   - `{ type: "user", id: string, username: string, foreignId?: string | null }`
   - `{ type: "space", id: string, slug: string }`
 
+  `id` is the user's or space's ID, a UUID in either case, stored lowercase.
+
   Each mentioned user gets one notification, however many times they are mentioned. When a service key creates the entity on a user's behalf, that user is the notification's initiator. A space mention notifies nobody, and an entity without an author sends no mention notifications.
 
   At most 50 items. More, an item of another shape, or `null`, is refused with `400 entity/invalid-body`.
@@ -191,7 +193,7 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
     - `spaceId` or `actingUserId` isn't a UUID;
     - `title`, `content`, `foreignId` or `sourceId` is too long, or `sourceId` is a reserved value;
     - `attachments`, `keywords` or `mentions` is `null` or has more than 50 items, or a keyword is longer than 500 characters;
-    - a `mentions` item doesn't match one of the two shapes;
+    - a `mentions` item doesn't match one of the two shapes, or its `id` isn't a UUID (`param` is e.g. `mentions.0.id`);
     - `location` is missing a coordinate, or one is out of range;
     - `metadata` isn't an object, or is larger than 64 KB;
     - `nsfw` or `isDraft` isn't a boolean;

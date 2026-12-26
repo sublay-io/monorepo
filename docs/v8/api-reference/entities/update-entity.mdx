@@ -69,6 +69,8 @@ Send `application/json`, or `multipart/form-data` to upload `images` or `files` 
 
   - `{ type: "user", id: string, username: string, foreignId?: string | null }`
   - `{ type: "space", id: string, slug: string }`
+
+  `id` is the user's or space's ID, a UUID in either case, stored lowercase. A mention of a user who deleted their account reads back with `id: null` and is refused if sent again: leave it out, or leave out `mentions` to keep the stored ones as they are.
 </ParamField>
 
 <ParamField body="location" type="object | null">
@@ -137,7 +139,7 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
     - `actingUserId` isn't a UUID;
     - `title` or `content` is too long;
     - `attachments`, `keywords` or `mentions` is `null` or has more than 50 items, or a keyword is longer than 500 characters;
-    - a `mentions` item doesn't match one of the two shapes;
+    - a `mentions` item doesn't match one of the two shapes, or its `id` isn't a UUID (`param` is e.g. `mentions.0.id`);
     - `location` is missing a coordinate, or one is out of range;
     - `metadata` isn't an object, or is larger than 64 KB;
     - `nsfw` isn't a boolean;

@@ -120,18 +120,18 @@ function Feed() {
   Reloads from the first page with the list's current filters, sort and settings. A `fetchEntities` call that is waiting runs now instead. The loaded entities stay until the new first page replaces them. Does nothing before the first `fetchEntities`. Never rejects: failures land in `error`.
 </ResponseField>
 
-<ResponseField name="createEntity" type="(props: EntityListCreateEntityProps) => Promise<Entity | undefined>">
+<ResponseField name="createEntity" type="(props: EntityListCreateEntityProps) => Promise<Entity>">
   Creates an entity and adds it to the list, whatever the list's filters and sort. Call it after the first `fetchEntities`: before that there is no list to add to.
 
   Takes `foreignId`, `title`, `content`, `attachments`, `keywords`, `location` and `metadata`, as [`useCreateEntity`](/v8/hooks/entities/use-create-entity#parameters) does, and `insertPosition`: `"first"` (the default) or `"last"`. The entity gets the source and the space the list is limited to; a list limited to `"none"` gives it none. To send images, files, mentions, an NSFW flag or a draft, use `useCreateEntity`.
 
-  A refused or failed create doesn't reject: it is logged and the promise resolves to `undefined`. To show the reason, call `useCreateEntity` yourself.
+  Resolves with the new entity. On failure it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror) ([Create Entity](/v8/api-reference/entities/create-entity#error-responses) lists the codes), and nothing is added to the list.
 </ResponseField>
 
 <ResponseField name="deleteEntity" type="(props: { entityId: string }) => Promise<void>">
   Deletes an entity and takes it out of this list. Other lists that hold it keep it.
 
-  A refused or failed delete doesn't reject: it is logged and the entity stays in the list. To show the reason, call [`useDeleteEntity`](/v8/hooks/entities/use-delete-entity) yourself.
+  Resolves once the entity is deleted. On failure it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror) ([Delete Entity](/v8/api-reference/entities/delete-entity#error-responses) lists the codes), and the entity stays in the list.
 </ResponseField>
 
 ### Current Sort and Filters

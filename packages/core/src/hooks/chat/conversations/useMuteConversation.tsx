@@ -4,10 +4,10 @@ import { useUser } from "../../user";
 import { useMuteConversationMutation } from "../../../store/api/notificationPreferencesApi";
 import { useSublayDispatch } from "../../../store/hooks";
 import { applyOwnMute } from "../../../store/slices/chatSlice";
-import { handleError } from "../../../utils/handleError";
 import type { MuteDuration } from "../../../interfaces/MuteDuration";
 import type { ConversationMember } from "../../../interfaces/models/ConversationMember";
 import { SublayError, rethrowAsSublayError, toSublayError } from "../../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../../errors/sdkErrorCodes";
 
 export interface MuteConversationProps {
   conversationId: string;
@@ -46,10 +46,15 @@ function useMuteConversation(): UseMuteConversationValues {
       conversationId,
       duration,
     }: MuteConversationProps): Promise<ConversationMember> => {
-      if (!projectId || !user) {
-        throw new SublayError("No project ID or authenticated user available");
+      if (!projectId) {
+        throw new SublayError("No project specified");
       }
-      if (!conversationId) throw new SublayError("Please pass a conversationId.");
+      if (!user) {
+        throw sdkError(SDK_ERROR_CODES.notSignedIn, "[Sublay] muteConversation: no signed-in user.");
+      }
+      if (!conversationId) {
+        throw sdkError(SDK_ERROR_CODES.invalidInput, "[Sublay] muteConversation: no conversationId.");
+      }
 
       try {
         const { currentMember } = await muteMutation({
@@ -60,7 +65,6 @@ function useMuteConversation(): UseMuteConversationValues {
         dispatch(applyOwnMute({ conversationId, currentMember }));
         return currentMember;
       } catch (err) {
-        handleError(err, "Failed to mute conversation");
         throw toSublayError(err);
       }
     },

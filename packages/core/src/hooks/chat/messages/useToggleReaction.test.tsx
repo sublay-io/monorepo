@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { act } from "@testing-library/react";
 
 import { renderHookWithAxios, resetAxiosMocks, makeChatMessage, makeAuthUser } from "../../../test-utils";
@@ -87,10 +87,14 @@ describe("useToggleReaction", () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useToggleReaction());
 
     axiosPrivate.mockError("post", 500, { message: "Internal error" });
+    // The rejection is the report: nothing is logged as well.
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
       result.current({ conversationId: "conversation-1", messageId: "message-1", emoji: "👍" }),
     ).rejects.toMatchObject({ status: 500 });
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it("throws before making a request when there is no projectId", async () => {

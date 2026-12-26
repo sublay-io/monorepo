@@ -19,15 +19,15 @@ From the signed-in user's side, the hook's `connectionStatus` is one of:
 | `"declined-received"` | You declined their request | `acceptConnectionRequest` |
 | `"accepted"` | Connected | `disconnectUser`, `removeConnectionSmart` |
 
-Any other action does nothing and resolves.
+Any other action rejects with `sdk/invalid-state` before sending.
 
 ## A Connect Button
 
-The hook needs a signed-in user who isn't the profile's owner: signed out it reads `"none"` and sending fails with a `401`; on your own profile it reads `"none"` and every action does nothing. So check that before rendering the button, and give the component a `key` per account and profile, because the hook keeps its last value when either changes. The hook has no in-progress flag, so the button keeps its own.
+The hook needs a signed-in user who isn't the profile's owner: signed out it reads `"none"` and every action rejects with `sdk/not-signed-in`; on your own profile it reads `"none"` and every action rejects with `sdk/invalid-state`. So check that before rendering the button, and give the component a `key` per account and profile, so your own state starts fresh too. The hook has no in-progress flag, so the button keeps its own.
 
 ```tsx
 import { useState } from "react";
-import { SublayError, useConnectionManager, useUser } from "@sublay/react-js";
+import { isSublayError, useConnectionManager, useUser } from "@sublay/react-js";
 
 export function ProfileConnectButton({ userId }: { userId: string }) {
   const { user } = useUser();
@@ -50,13 +50,13 @@ function ConnectButton({ userId }: { userId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
     try {
       await action();
     } catch (err) {
-      const code = err instanceof SublayError ? err.code : undefined;
+      const code = isSublayError(err) ? err.code : undefined;
       if (code === "connection/request-received") {
         setError("They already sent you a request. Answer it below.");
       } else if (code === "user/suspended") {
@@ -104,10 +104,10 @@ function ConnectButton({ userId }: { userId: string }) {
 
 ## What the Hook Does and Doesn't Do
 
-- **No optimistic update.** `connectionStatus` changes after the server answers, to the row it returns.
-- **Actions reject on failure** with a [`SublayError`](/v8/hooks/overview#sublayerror): `user/suspended` for a suspended user, `connection/user-not-found` for a user who doesn't exist or a block. One exception changes the state too: when the other user sent a request first, `sendConnectionRequest` rejects with `connection/request-received` and the state becomes their request, ready to accept.
+- **No optimistic update.** `connectionStatus` changes after the server answers, to the row it returns. `sendConnectionRequest`, `acceptConnectionRequest` and `declineConnectionRequest` resolve with that row; withdrawing and disconnecting resolve with nothing.
+- **Actions reject on failure** with a [`SublayError`](/v8/hooks/overview#sublayerror): `user/suspended` for a suspended user, `connection/user-not-found` for a user who doesn't exist or a block. One exception changes the state too: when the other user sent a request first, `sendConnectionRequest` rejects with `connection/request-received` and the state becomes their request, ready to accept. Refused before sending, in this order: signed out (`sdk/not-signed-in`), no `userId` (`sdk/invalid-input`), your own user id (`sdk/invalid-state`), the status still loading (`sdk/not-loaded`), an action that doesn't fit `connectionStatus` (`sdk/invalid-state`).
 - **No double-click guard**, so keep your own busy flag, as above.
-- **The state isn't live.** The hook doesn't hear when the other user answers or withdraws; call `refreshConnectionStatus` (it never rejects) to catch up, as the example does after an unexpected failure.
+- **The state isn't live.** The hook doesn't hear when the other user answers or withdraws; call `refreshConnectionStatus` to catch up, as the example does after an unexpected failure. It is a load: it never rejects, and a failure keeps the last status and sets the hook's `error`.
 - **Lists, counts and notifications.** The hook reloads no list or count. A request sends the receiver a [`connection-request`](/v8/data-models/app-notification#connection-request) notification, and an acceptance sends the requester a [`connection-accepted`](/v8/data-models/app-notification#connection-accepted) one (with the `notifications` bundle); the notification's `metadata.connectionId` is the record's ID.
 
 ## The Inbox of Requests

@@ -30,6 +30,7 @@ import {
   pushIdentifiersEqual,
 } from "./reconcilePushBindings";
 import { SublayError, rethrowAsSublayError, toSublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 
 export interface UsePushRegistrationValues {
   /**
@@ -117,8 +118,11 @@ function usePushRegistration(
   }, [projectId, getState]);
 
   const register = useCallback(async (): Promise<boolean> => {
-    if (!projectId || !user) {
-      throw new SublayError("No project ID or authenticated user available");
+    if (!projectId) {
+      throw new SublayError("No project specified");
+    }
+    if (!user) {
+      throw sdkError(SDK_ERROR_CODES.notSignedIn, "[Sublay] register: no signed-in user.");
     }
 
     try {
@@ -168,7 +172,6 @@ function usePushRegistration(
 
       return true;
     } catch (error) {
-      handleError(error, "Failed to register for push notifications");
       throw toSublayError(error);
     }
   }, [
@@ -182,8 +185,11 @@ function usePushRegistration(
   ]);
 
   const unregister = useCallback(async (): Promise<void> => {
-    if (!projectId || !user) {
-      throw new SublayError("No project ID or authenticated user available");
+    if (!projectId) {
+      throw new SublayError("No project specified");
+    }
+    if (!user) {
+      throw sdkError(SDK_ERROR_CODES.notSignedIn, "[Sublay] unregister: no signed-in user.");
     }
 
     try {
@@ -232,7 +238,6 @@ function usePushRegistration(
       // account on this device.
       await persistAccountState();
     } catch (error) {
-      handleError(error, "Failed to unregister from push notifications");
       throw toSublayError(error);
     }
   }, [

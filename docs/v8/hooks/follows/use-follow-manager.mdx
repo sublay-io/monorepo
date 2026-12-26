@@ -25,6 +25,7 @@ A follow button with the follower count. The count reloads whenever `isFollowing
 ```tsx
 import { useEffect, useState } from "react";
 import {
+  isSublayError,
   useFetchFollowersCountByUserId,
   useFollowManager,
   useUser,
@@ -42,6 +43,7 @@ function FollowButtonWithCount({ userId }: { userId: string }) {
   const fetchFollowersCount = useFetchFollowersCountByUserId();
   const [count, setCount] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,8 +66,15 @@ function FollowButtonWithCount({ userId }: { userId: string }) {
 
   const onClick = async () => {
     setBusy(true);
-    await toggleFollow(); // never rejects: on failure isFollowing stays as it was
-    setBusy(false);
+    setMessage(null);
+    try {
+      await toggleFollow(); // resolves with the new state
+    } catch (err) {
+      // isFollowing stays as it was.
+      setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -74,6 +83,7 @@ function FollowButtonWithCount({ userId }: { userId: string }) {
         {isFollowing ? "Unfollow" : "Follow"}
       </button>
       {countLabel}
+      {message && <p>{message}</p>}
     </div>
   );
 }
@@ -95,15 +105,16 @@ function FollowButtonWithCount({ userId }: { userId: string }) {
   `true` while the status loads. It starts `true` and stays `true` when the hook mounts signed out or with `userId` set to the signed-in user; after a sign-out it keeps its last value. Following or unfollowing doesn't set it.
 </ResponseField>
 
-<ResponseField name="toggleFollow" type="() => Promise<void>">
-  Follows `userId` when `isFollowing` is `false`; unfollows when it is `true`. Does nothing while `isFollowing` is `null`, while `loading`, or for your own ID. `isFollowing` changes only after the request succeeds: there is no optimistic update and nothing to roll back. A failed request (for example `user/suspended`, or a block, which reads as `follow/user-not-found`) doesn't reject: it is logged and `isFollowing` stays as it was. It has no in-progress flag, so guard against double clicks yourself, as the example does.
+<ResponseField name="toggleFollow" type="() => Promise<boolean>">
+  Follows `userId` when `isFollowing` is `false`; unfollows when it is `true`. Resolves with the new state: `true` when the signed-in user now follows `userId`, `false` when not. `isFollowing` changes only after the request succeeds: there is no optimistic update and nothing to roll back.
+
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and `isFollowing` stays as it was: the server's error on a failed request (for example `user/suspended`, or a block, which reads as `follow/user-not-found`). Refused before sending, in this order: no signed-in user → `sdk/not-signed-in`; `userId` is the signed-in user → `sdk/invalid-state`; the status hasn't loaded (`isFollowing` is `null` or `loading`) → `sdk/not-loaded`; a toggle already running → `sdk/in-progress`. If the signed-in user or `userId` changed while the request was out, it still resolves and `isFollowing` is left alone.
 </ResponseField>
 
 ## Notes
 
 - **Changing account or `userId`.** The status reloads for a new signed-in user or a new `userId`, but the previous value stays until the new one arrives, and after signing out the last value stays. A late answer for a previous `userId` can also land last. Give the component a `key` built from the user ID and `userId`, as the example does.
 - **Counts and lists don't update.** The hook changes no other state: reload counts and follower lists yourself after a toggle.
-- **Catching errors.** To show why a follow failed, call [`useFollowUser`](/v8/hooks/follows/use-follow-user) and [`useUnfollowUserByUserId`](/v8/hooks/follows/use-unfollow-user-by-user-id), which reject.
 
 ## See Also
 

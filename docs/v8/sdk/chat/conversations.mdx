@@ -199,6 +199,7 @@ Deleting is permanent and removes every message for everyone. [`useDeleteConvers
 [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members) loads the active members 50 at a time, oldest first, and returns `addMember`, `removeMember`, `changeRole` and `leave`. Member management is for groups only, by an active admin who isn't suspended. An admin can demote any other admin, the creator included, but not themselves, and a group's last admin can't leave (they can delete the group instead). A removed member, or one who left, keeps read access to the history up to that point, and an admin can add them back.
 
 ```tsx
+import { useState } from "react";
 import { useConversation, useConversationMembers, useUser } from "@sublay/react-js";
 
 export function MemberList({ conversationId }: { conversationId: string }) {
@@ -212,6 +213,13 @@ function Members({ conversationId, myId }: { conversationId: string; myId: strin
   const { conversation } = useConversation({ conversationId });
   const { members, hasMore, loading, loadMore, removeMember, changeRole } =
     useConversationMembers({ conversationId });
+  const [message, setMessage] = useState("");
+
+  // Each action rejects when the change wasn't made.
+  const run = (action: () => Promise<unknown>) => {
+    setMessage("");
+    action().catch(() => setMessage("That didn't work. Try again."));
+  };
 
   // A former admin's inactive row keeps `role: "admin"`, so check `isActive` too.
   const iAmAdmin =
@@ -226,15 +234,16 @@ function Members({ conversationId, myId }: { conversationId: string; myId: strin
           {member.user?.name ?? "Someone"} {member.role === "admin" && "(admin)"}
           {iAmAdmin && member.userId !== myId && (
             <>
-              <button onClick={() => changeRole({ userId: member.userId, role: member.role === "admin" ? "member" : "admin" })}>
+              <button onClick={() => run(() => changeRole({ userId: member.userId, role: member.role === "admin" ? "member" : "admin" }))}>
                 {member.role === "admin" ? "Remove admin" : "Make admin"}
               </button>
-              <button onClick={() => removeMember({ userId: member.userId })}>Remove</button>
+              <button onClick={() => run(() => removeMember({ userId: member.userId }))}>Remove</button>
             </>
           )}
         </li>
       ))}
       {hasMore && !loading && <button onClick={() => loadMore()}>Show more</button>}
+      {message && <li>{message}</li>}
     </ul>
   );
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 
 import { renderHookWithAxios, resetAxiosMocks, makeConversationMember, makeUserSummary } from "../../../test-utils";
@@ -456,5 +456,73 @@ describe("useConversationMembers", () => {
       status: 500,
     });
     expect(result.current.members).toEqual([]);
+  });
+
+  it("a failed action rejects without logging", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useConversationMembers({ conversationId: "conversation-1" }),
+      {
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", { data: [] }),
+      },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    for (const [run, method] of [
+      [() => result.current.addMember({ userId: "user-2" }), "post"],
+      [() => result.current.removeMember({ userId: "user-2" }), "delete"],
+      [() => result.current.leave(), "delete"],
+      [() => result.current.changeRole({ userId: "user-2", role: "admin" }), "patch"],
+    ] as const) {
+      axiosPrivate.mockError(method, 403, { error: "No.", code: "chat/forbidden" });
+      await expect(run()).rejects.toMatchObject({ name: "SublayError", code: "chat/forbidden" });
+    }
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("guards: no project rejects without a code, no conversation → sdk/not-loaded, no userId → sdk/invalid-input", async () => {
+    const noProject = renderHookWithAxios(
+      () => useConversationMembers({ conversationId: "conversation-1" }),
+      { projectId: "" },
+    );
+    for (const run of [
+      () => noProject.result.current.addMember({ userId: "user-2" }),
+      () => noProject.result.current.removeMember({ userId: "user-2" }),
+      () => noProject.result.current.leave(),
+      () => noProject.result.current.changeRole({ userId: "user-2", role: "admin" }),
+    ]) {
+      const caught = await run().catch((e: unknown) => e);
+      expect(caught).toMatchObject({ name: "SublayError" });
+      expect((caught as { code?: string }).code).toBeUndefined();
+    }
+    resetAxiosMocks();
+
+    const noConversation = renderHookWithAxios(() =>
+      useConversationMembers({ conversationId: "" }),
+    );
+    for (const run of [
+      () => noConversation.result.current.addMember({ userId: "user-2" }),
+      () => noConversation.result.current.removeMember({ userId: "user-2" }),
+      () => noConversation.result.current.leave(),
+      () => noConversation.result.current.changeRole({ userId: "user-2", role: "admin" }),
+    ]) {
+      await expect(run()).rejects.toMatchObject({ code: "sdk/not-loaded" });
+    }
+    resetAxiosMocks();
+
+    const withConversation = renderHookWithAxios(
+      () => useConversationMembers({ conversationId: "conversation-1" }),
+      { beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", { data: [] }) },
+    );
+    await waitFor(() => expect(withConversation.result.current.loading).toBe(false));
+    for (const run of [
+      () => withConversation.result.current.addMember({ userId: "" }),
+      () => withConversation.result.current.removeMember({ userId: "" }),
+      () => withConversation.result.current.changeRole({ userId: "", role: "admin" }),
+    ]) {
+      await expect(run()).rejects.toMatchObject({ code: "sdk/invalid-input" });
+    }
+    expect(withConversation.axiosPrivate.calls("post")).toHaveLength(0);
+    expect(withConversation.axiosPrivate.calls("delete")).toHaveLength(0);
   });
 });

@@ -234,9 +234,10 @@ describe("usePushRegistration", () => {
         projectId: "test-project",
       });
 
-      await expect(result.current.register()).rejects.toThrow(
-        "No project ID or authenticated user available",
-      );
+      await expect(result.current.register()).rejects.toMatchObject({
+        name: "SublayError",
+        code: "sdk/not-signed-in",
+      });
       expect(adapter.requestPermission).not.toHaveBeenCalled();
     });
 
@@ -337,9 +338,10 @@ describe("usePushRegistration", () => {
         projectId: "test-project",
       });
 
-      await expect(result.current.unregister()).rejects.toThrow(
-        "No project ID or authenticated user available",
-      );
+      await expect(result.current.unregister()).rejects.toMatchObject({
+        name: "SublayError",
+        code: "sdk/not-signed-in",
+      });
     });
 
     it("re-throws on a failed deregistration request", async () => {

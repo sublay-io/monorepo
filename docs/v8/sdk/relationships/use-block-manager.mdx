@@ -11,7 +11,7 @@ The hook needs a signed-in user who isn't the profile's owner: signed out or on 
 
 ```tsx
 import { useState } from "react";
-import { useBlockManager, useUser } from "@sublay/react-js";
+import { isSublayError, useBlockManager, useUser } from "@sublay/react-js";
 
 export function ProfileBlockButton({ userId }: { userId: string }) {
   const { user } = useUser();
@@ -23,6 +23,7 @@ export function ProfileBlockButton({ userId }: { userId: string }) {
 function BlockButton({ userId }: { userId: string }) {
   const { isBlocking, loading, toggleBlock } = useBlockManager({ userId });
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   const onClick = async () => {
     if (
@@ -32,22 +33,31 @@ function BlockButton({ userId }: { userId: string }) {
       return;
     }
     setBusy(true);
-    await toggleBlock();
-    setBusy(false);
+    setMessage(null);
+    try {
+      await toggleBlock();
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <button onClick={onClick} disabled={loading || busy || isBlocking === null}>
-      {isBlocking ? "Unblock" : "Block"}
-    </button>
+    <div>
+      <button onClick={onClick} disabled={loading || busy || isBlocking === null}>
+        {isBlocking ? "Unblock" : "Block"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
   );
 }
 ```
 
 ## What the Hook Does and Doesn't Do
 
-- **No optimistic update.** `isBlocking` changes after the request succeeds. A failed toggle is only logged; `isBlocking` stays as it was and the promise resolves. To show the reason, call [`useBlockUser`](/v8/hooks/blocks/use-block-user) and [`useUnblockUser`](/v8/hooks/blocks/use-unblock-user) instead: they reject with a [`SublayError`](/v8/hooks/overview#sublayerror).
-- **No double-click guard.** `toggleBlock` sets no flag while it runs, so keep your own, as above.
+- **No optimistic update.** `isBlocking` changes after the request succeeds, and `toggleBlock` resolves with the new state (`true` = now blocking). A failed toggle rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) and `isBlocking` stays as it was.
+- **Refused before sending.** In this order: signed out → `sdk/not-signed-in`; your own user id → `sdk/invalid-state`; the status not loaded yet → `sdk/not-loaded`; a toggle already running → `sdk/in-progress`. `loading` covers only the status load, so the example keeps its own `busy` flag to disable the button while a toggle runs.
 - **A failed status load reads as not blocking** (`isBlocking: false`).
 - **One direction only.** `isBlocking` says whether the signed-in user blocks `userId`, never whether `userId` blocks them.
 - **Nothing else reloads.** After a block, follow and connection buttons, counts and lists on screen are out of date: reload them, or leave the profile.

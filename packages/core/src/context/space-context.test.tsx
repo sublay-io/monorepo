@@ -2,7 +2,7 @@ import React, { useContext } from "react";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, renderHook, act, waitFor } from "@testing-library/react";
 
-import { resetAxiosMocks, makeSpaceDetailed, makeMemberPermissions } from "../test-utils";
+import { resetAxiosMocks, makeSpaceDetailed, makeMemberPermissions, makeAuthUser } from "../test-utils";
 import { makeProvidersWrapper } from "./testHelpers";
 import { SpaceProvider, SpaceContext } from "./space-context";
 
@@ -19,6 +19,7 @@ describe("SpaceProvider", () => {
     const space = makeSpaceDetailed({ id: "space-1" });
 
     const { Wrapper, axiosPrivate } = makeProvidersWrapper({
+      user: makeAuthUser(),
       beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", emptyBreadcrumb()),
     });
 
@@ -44,6 +45,7 @@ describe("SpaceProvider", () => {
     const space = makeSpaceDetailed({ id: "space-1" });
 
     const { Wrapper, axiosPrivate } = makeProvidersWrapper({
+      user: makeAuthUser(),
       beforeRender: ({ axiosPrivate }) => {
         axiosPrivate.mockResponse("get", space);
         axiosPrivate.mockResponse("get", emptyBreadcrumb());
@@ -86,6 +88,7 @@ describe("SpaceProvider", () => {
     const space = makeSpaceDetailed({ id: "space-1", membersCount: 1 });
 
     const { Wrapper, axiosPrivate } = makeProvidersWrapper({
+      user: makeAuthUser(),
       beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", emptyBreadcrumb()),
     });
 

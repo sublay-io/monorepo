@@ -40,7 +40,6 @@ import { ContentFilters } from "../../interfaces/entity-filters/ContentFilters";
 import { AttachmentsFilters } from "../../interfaces/entity-filters/AttachmentsFilters";
 import { KeywordsFilters } from "../../interfaces/entity-filters/KeywordsFilters";
 
-import { handleError } from "../../utils/handleError";
 import type { SublayError } from "../../errors/SublayError";
 import { warnStrayFetchKeys } from "../../utils/warnStrayFetchKeys";
 
@@ -140,7 +139,7 @@ export interface UseEntityListValues {
    */
   refetch: () => Promise<void>;
   /** JSON only: to create an entity with images or files, use `useCreateEntity`. */
-  createEntity: (props: EntityListCreateEntityProps) => Promise<Entity | undefined>;
+  createEntity: (props: EntityListCreateEntityProps) => Promise<Entity>;
   deleteEntity: (props: EntityListDeleteEntityProps) => Promise<void>;
 }
 
@@ -340,43 +339,29 @@ function useEntityList({
     await loadPage(true);
   }, [getList, loadPage]);
 
-  // Create entity function
+  // Create entity function. Rejects with the actions layer's error.
   const createEntity = useCallback(
     async ({
       insertPosition,
       ...restOfProps
-    }: EntityListCreateEntityProps) => {
-      try {
-        const newEntity = await entityActions.createEntity({
-          listId,
-          ...restOfProps,
-          // A new entity takes the list's source and space. A list filtered
-          // to `"none"` (has none) creates it with no source / no space.
-          sourceId: noneToUnset(config?.sourceId),
-          spaceId: noneToUnset(config?.spaceId),
-          insertPosition,
-        });
-
-        return newEntity;
-      } catch (err) {
-        // Error handling is now done in entityActions.createEntity
-        handleError(err, "Failed to create entity");
-      }
-    },
-    [entityActions.createEntity, dispatch, listId, config]
+    }: EntityListCreateEntityProps): Promise<Entity> =>
+      entityActions.createEntity({
+        listId,
+        ...restOfProps,
+        // A new entity takes the list's source and space. A list filtered
+        // to `"none"` (has none) creates it with no source / no space.
+        sourceId: noneToUnset(config?.sourceId),
+        spaceId: noneToUnset(config?.spaceId),
+        insertPosition,
+      }),
+    [entityActions.createEntity, listId, config]
   );
 
-  // Delete entity function
+  // Delete entity function. Rejects with the actions layer's error.
   const deleteEntity = useCallback(
-    async ({ entityId }: EntityListDeleteEntityProps) => {
-      try {
-        await entityActions.deleteEntity({ listId, entityId });
-      } catch (err) {
-        // Error handling is now done in entityActions.deleteEntity
-        handleError(err, "Failed to delete entity");
-      }
-    },
-    [entityActions.deleteEntity, dispatch, listId]
+    async ({ entityId }: EntityListDeleteEntityProps): Promise<void> =>
+      entityActions.deleteEntity({ listId, entityId }),
+    [entityActions.deleteEntity, listId]
   );
 
   // Load more entities when page changes - REMOVED

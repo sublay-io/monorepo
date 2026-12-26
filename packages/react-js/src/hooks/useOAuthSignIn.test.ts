@@ -82,28 +82,50 @@ describe("useOAuthSignIn (react-js)", () => {
       );
     });
 
-    it("sets an error and skips the request when projectId is unavailable", async () => {
+    it("rejects (no code), sets an error and skips the request when projectId is unavailable", async () => {
       useProject.mockReturnValue({ projectId: null });
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.initiateOAuth({ provider: "google" });
+        caught = await result.current.initiateOAuth({ provider: "google" }).catch((e: unknown) => e);
       });
 
+      expect(caught).toBeInstanceOf(SublayError);
+      expect((caught as SublayError).code).toBeUndefined();
       expect(requestOAuthAuthorizationUrl).not.toHaveBeenCalled();
       expect(result.current.error?.message).toBe("No projectId available.");
     });
 
-    it("surfaces the rejection message and clears loading on failure", async () => {
+    it("rejects, sets error and clears loading on failure", async () => {
       requestOAuthAuthorizationUrl.mockRejectedValue(new Error("network down"));
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
+      await act(async () => {
+        caught = await result.current.initiateOAuth({ provider: "google" }).catch((e: unknown) => e);
+      });
+
+      expect(caught).toBeInstanceOf(SublayError);
+      expect((caught as SublayError).message).toBe("network down");
+      expect(result.current.error?.message).toBe("network down");
+      expect(result.current.loading).toBe(false);
+    });
+
+    it("a success after a failure clears error", async () => {
+      requestOAuthAuthorizationUrl.mockRejectedValueOnce(new Error("network down"));
+      const { result } = renderHook(() => useOAuthSignIn());
+      await act(async () => {
+        await result.current.initiateOAuth({ provider: "google" }).catch(() => undefined);
+      });
+      expect(result.current.error).not.toBeNull();
+
+      requestOAuthAuthorizationUrl.mockResolvedValueOnce("https://provider/auth");
       await act(async () => {
         await result.current.initiateOAuth({ provider: "google" });
       });
-
-      expect(result.current.error?.message).toBe("network down");
-      expect(result.current.loading).toBe(false);
+      expect(result.current.error).toBeNull();
+      expect(window.location.href).toBe("https://provider/auth");
     });
   });
 
@@ -120,10 +142,12 @@ describe("useOAuthSignIn (react-js)", () => {
       );
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.linkOAuthProvider({ provider: "github" });
+        caught = await result.current.linkOAuthProvider({ provider: "github" }).catch((e: unknown) => e);
       });
 
+      expect(caught).toBeInstanceOf(SublayError);
       expect(requestOAuthAuthorizationUrl).toHaveBeenCalledWith(
         expect.objectContaining({ endpoint: "link", accessToken: null }),
       );

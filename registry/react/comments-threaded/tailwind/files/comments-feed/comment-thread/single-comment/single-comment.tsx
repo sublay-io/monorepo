@@ -65,7 +65,8 @@ function RemoveOwnReactionButton({ comment }: { comment: CommentType }) {
       onClick={(event) => {
         // Inside a collapsed row: don't also expand it
         event.stopPropagation();
-        toggleReaction({ reactionType: currentReaction });
+        // A failed toggle puts the reaction back on its own.
+        toggleReaction({ reactionType: currentReaction }).catch(() => {});
       }}
       className="text-[13px] not-italic font-medium text-gray-500 dark:text-neutral-400 px-2 py-1 -ms-2 rounded bg-transparent border-none cursor-pointer hover:text-blue-600 dark:hover:text-blue-300"
     >

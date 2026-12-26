@@ -17,6 +17,7 @@ import {
   insertCollectionEntityAt,
   resetCollections,
   handleError,
+  setCollectionsError,
 } from "../../store/slices/collectionsSlice";
 import {
   renameSavedCollectionInLists,
@@ -38,7 +39,13 @@ import type {
   DeleteCollectionResponse,
 } from "../../interfaces/models/Collection";
 import type { Entity } from "../../interfaces/models/Entity";
-import { rethrowAsSublayError, toSublayError } from "../../errors/SublayError";
+import {
+  SublayError,
+  rethrowAsSublayError,
+  toSublayError,
+  toSublayErrorRecord,
+} from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
 import useProject from "../projects/useProject";
 
@@ -46,20 +53,43 @@ export interface UseCollectionsActionsValues {
   openCollection: (collection: Collection) => void;
   goBack: () => void;
   goToRoot: () => void;
+  /**
+   * Loads. They never reject: a failure keeps what was loaded and sets the
+   * collections `error` (`useCollections().error`); the next successful load
+   * clears it.
+   */
   fetchRootCollection: () => Promise<void>;
   fetchSubCollections: ({ collectionId }: { collectionId: string }) => Promise<void>;
-  createCollection: ({ parentCollectionId, name }: { parentCollectionId: string; name: string }) => Promise<void>;
-  /** The collection's id and, next to it, the changes. */
-  updateCollection: ({ collectionId, name }: { collectionId: string; name: string }) => Promise<void>;
+  // The actions below reject with a `SublayError` when they fail:
+  // `"sdk/invalid-input"` (before sending) for a missing argument, otherwise
+  // the server's error. A missing project rejects without a `code`.
+  /** Resolves with the new collection, which also becomes the current one. */
+  createCollection: ({ parentCollectionId, name }: { parentCollectionId: string; name: string }) => Promise<Collection>;
+  /** The collection's id and, next to it, the changes. Resolves with the updated collection. */
+  updateCollection: ({ collectionId, name }: { collectionId: string; name: string }) => Promise<Collection>;
   /**
-   * Resolves to `{ deletedCollectionIds }` (the collection and every
-   * collection under it) once the delete succeeds, or `undefined` when it
-   * didn't happen (missing parameters or a failed request).
+   * Resolves with `{ deletedCollectionIds }` (the collection and every
+   * collection under it) once the delete succeeds.
    */
-  deleteCollection: ({ collection }: { collection: Collection }) => Promise<DeleteCollectionResponse | undefined>;
+  deleteCollection: ({ collection }: { collection: Collection }) => Promise<DeleteCollectionResponse>;
+  /** Shows the entity in the collection at once; takes it out again if the save fails. */
   addToCollection: ({ collectionId, entity }: { collectionId: string; entity: Entity }) => Promise<void>;
+  /** Takes the entity out of the collection at once; puts it back if the removal fails. */
   removeFromCollection: ({ collectionId, entityId }: { collectionId: string; entityId: string }) => Promise<void>;
   resetCollections: () => void;
+}
+
+// A missing project: a setup mistake, refused without a code.
+function noProject(): SublayError {
+  return new SublayError("No projectId available.");
+}
+
+// A missing argument, refused before sending.
+function missing(action: string, what: string): SublayError {
+  return sdkError(
+    SDK_ERROR_CODES.invalidInput,
+    `[Sublay] ${action}: ${what} is required.`
+  );
 }
 
 /**
@@ -126,9 +156,11 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
         const rootCollection = { ...result, parentCollectionId: null };
         dispatch(setCurrentCollection(rootCollection));
       }
+      dispatch(setCollectionsError(null));
     } catch (err) {
       handleErrorUtil(err, "Failed fetching root collection");
       dispatch(handleError());
+      dispatch(setCollectionsError(toSublayErrorRecord(err)));
     } finally {
       dispatch(setLoading(false));
     }
@@ -148,9 +180,11 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
       if (result) {
         dispatch(setSubCollections({ collections: result, parentCollectionId: collectionId }));
       }
+      dispatch(setCollectionsError(null));
     } catch (err) {
       handleErrorUtil(err, "Failed fetching sub-collections");
       dispatch(handleError());
+      dispatch(setCollectionsError(toSublayErrorRecord(err)));
     } finally {
       dispatch(setLoading(false));
     }
@@ -163,60 +197,57 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
   }: {
     parentCollectionId: string;
     name: string;
-  }): Promise<void> => {
-    if (!projectId || !parentCollectionId || !name) {
-      console.error("Missing required parameters for creating collection.");
-      return;
-    }
+  }): Promise<Collection> => {
+    if (!projectId) throw noProject();
+    if (!parentCollectionId) throw missing("createCollection", "parentCollectionId");
+    if (!name) throw missing("createCollection", "a name");
 
+    let result: Collection;
     try {
-      const result = await createCollectionMutation({
+      result = await createCollectionMutation({
         projectId,
         parentCollectionId,
         name,
       }).unwrap().catch(rethrowAsSublayError);
-
-      if (result) {
-        dispatch(addNewCollectionAndNavigate(result));
-      }
     } catch (err) {
-      handleErrorUtil(err, "Failed to create collection");
+      throw toSublayError(err);
     }
+
+    dispatch(addNewCollectionAndNavigate(result));
+    return result;
   }, [createCollectionMutation, dispatch, projectId]);
 
   // Update collection
   const updateCollection = useCallback(async (props: {
     collectionId: string;
     name: string;
-  }): Promise<void> => {
+  }): Promise<Collection> => {
+    if (!projectId) throw noProject();
     refuseUpdateWrapper("useCollectionsActions().updateCollection", props, "next to collectionId");
     // The id goes in the path; the body is the changes alone.
     const { collectionId, name } = props;
-    if (!projectId || !collectionId) {
-      console.error("Missing required parameters for updating collection.");
-      return;
-    }
+    if (!collectionId) throw missing("updateCollection", "collectionId");
 
+    let result: Collection;
     try {
-      const result = await updateCollectionMutation({
+      result = await updateCollectionMutation({
         projectId,
         collectionId,
         update: { name },
       }).unwrap().catch(rethrowAsSublayError);
-
-      if (result) {
-        // Check if it's the current collection or a sub-collection
-        dispatch(updateCollectionInSubCollections(result));
-        // Loaded entities that list this collection in `saved` show the new name.
-        if (result.name) {
-          dispatch(
-            renameSavedCollectionInLists({ collectionId, name: result.name })
-          );
-        }
-      }
     } catch (err) {
-      handleErrorUtil(err, "Failed to update collection");
+      throw toSublayError(err);
     }
+
+    // Check if it's the current collection or a sub-collection
+    dispatch(updateCollectionInSubCollections(result));
+    // Loaded entities that list this collection in `saved` show the new name.
+    if (result.name) {
+      dispatch(
+        renameSavedCollectionInLists({ collectionId, name: result.name })
+      );
+    }
+    return result;
   }, [updateCollectionMutation, dispatch, projectId]);
 
   // Delete collection
@@ -224,11 +255,9 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
     collection,
   }: {
     collection: Collection;
-  }): Promise<DeleteCollectionResponse | undefined> => {
-    if (!projectId || !collection) {
-      console.error("Missing required parameters for deleting collection.");
-      return;
-    }
+  }): Promise<DeleteCollectionResponse> => {
+    if (!projectId) throw noProject();
+    if (!collection?.id) throw missing("deleteCollection", "a collection");
 
     let deletedCollectionIds: string[];
     try {
@@ -241,8 +270,7 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
       const returnedIds = result?.deletedCollectionIds;
       deletedCollectionIds = Array.isArray(returnedIds) ? returnedIds : [];
     } catch (err) {
-      handleErrorUtil(err, "Failed to delete collection");
-      return;
+      throw toSublayError(err);
     }
 
     dispatch(
@@ -267,10 +295,9 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
     collectionId: string;
     entity: Entity;
   }): Promise<void> => {
-    if (!projectId || !collectionId || !entity?.id) {
-      console.error("Missing required parameters for adding to collection.");
-      return;
-    }
+    if (!projectId) throw noProject();
+    if (!collectionId) throw missing("addToCollection", "collectionId");
+    if (!entity?.id) throw missing("addToCollection", "an entity");
 
     // A repeat save of an entity already listed here neither adds a second
     // copy nor, if the call fails, takes out the copy that is really saved.
@@ -296,7 +323,6 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
       if (!alreadyListed) {
         dispatch(removeCollectionEntity({ collectionId, entityId: entity.id }));
       }
-      handleErrorUtil(err, "Failed to add entity to collection");
       throw toSublayError(err);
     }
 
@@ -325,10 +351,9 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
     collectionId: string;
     entityId: string;
   }): Promise<void> => {
-    if (!projectId || !collectionId || !entityId) {
-      console.error("Missing required parameters for removing from collection.");
-      return;
-    }
+    if (!projectId) throw noProject();
+    if (!collectionId) throw missing("removeFromCollection", "collectionId");
+    if (!entityId) throw missing("removeFromCollection", "entityId");
 
     const currentList = entitiesByCollectionIdRef.current[collectionId] ?? [];
     const originalIndex = currentList.findIndex((e) => e.id === entityId);
@@ -345,7 +370,6 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
       if (entityToRestore) {
         dispatch(insertCollectionEntityAt({ collectionId, entity: entityToRestore, index: originalIndex }));
       }
-      handleErrorUtil(err, "Failed to remove entity from collection");
       throw toSublayError(err);
     }
 

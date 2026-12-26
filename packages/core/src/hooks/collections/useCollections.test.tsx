@@ -14,6 +14,7 @@ import {
 } from "../../test-utils";
 import { setUser } from "../../store/slices/authSlice";
 import useCollections from "./useCollections";
+import { useCollectionsActions } from "./useCollectionsActions";
 import { setEntityListEntities } from "../../store/slices/entityListsSlice";
 import type { Collection } from "../../interfaces/models/Collection";
 import type { Entity } from "../../interfaces/models/Entity";
@@ -95,44 +96,203 @@ describe("useCollections", () => {
   });
 
   describe("CRUD guard clauses", () => {
-    it("createCollection no-ops without a current collection", async () => {
-      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("actions needing the current collection reject with sdk/not-loaded before one loads", async () => {
       const { result } = renderHookWithStore(() => useCollections());
 
-      await act(async () => {
-        await result.current.createCollection({ name: "My List" });
-      });
-
+      for (const run of [
+        () => result.current.createCollection({ name: "My List" }),
+        () => result.current.addToCollection({ entity: { id: "entity-1" } as never }),
+        // Not loaded wins over a missing argument.
+        () => result.current.addToCollection({ entity: {} as never }),
+        () => result.current.removeFromCollection({ entityId: "entity-1" }),
+      ]) {
+        await expect(run()).rejects.toMatchObject({
+          name: "SublayError",
+          code: "sdk/not-loaded",
+        });
+      }
       expect(fetchHandle.calls().some((c) => c.method !== "GET")).toBe(false);
-      expect(consoleSpy).toHaveBeenCalledWith("No current collection.");
-      consoleSpy.mockRestore();
     });
 
-    it("addToCollection no-ops without an entity id", async () => {
-      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const { result } = renderHookWithStore(() => useCollections());
+    it("missing arguments reject with sdk/invalid-input before sending", async () => {
+      const { result, store } = renderHookWithStore(() => useCollections());
+      store.dispatch(setUser(makeAuthUser()));
+      await waitFor(() => expect(result.current.currentCollection?.id).toBe("root"));
 
-      await act(async () => {
+      for (const run of [
+        () => result.current.createCollection({ name: "" }),
         // @ts-expect-error -- intentionally omitting the entity to exercise the guard clause
-        await result.current.addToCollection({ entity: {} });
-      });
-
+        () => result.current.addToCollection({ entity: {} }),
+        () => result.current.removeFromCollection({ entityId: "" }),
+        () => result.current.updateCollection({ collectionId: "", name: "x" }),
+        () => result.current.deleteCollection({ collection: undefined as never }),
+      ]) {
+        await expect(run()).rejects.toMatchObject({
+          name: "SublayError",
+          code: "sdk/invalid-input",
+        });
+      }
       expect(fetchHandle.calls().some((c) => c.method !== "GET")).toBe(false);
-      expect(consoleSpy).toHaveBeenCalledWith("No entity provided.");
-      consoleSpy.mockRestore();
     });
 
-    it("removeFromCollection no-ops without a current collection", async () => {
-      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const { result } = renderHookWithStore(() => useCollections());
+    it("every action rejects without a code when there is no project", async () => {
+      const { result } = renderHookWithStore(() => useCollections(), { projectId: "" });
+
+      for (const run of [
+        () => result.current.createCollection({ name: "My List" }),
+        () => result.current.updateCollection({ collectionId: "root", name: "x" }),
+        // The no-project refusal comes before the `update`-wrapper check.
+        () => result.current.updateCollection({ collectionId: "root", update: { name: "x" } } as never),
+        () => result.current.deleteCollection({ collection: ROOT }),
+        () => result.current.addToCollection({ entity: { id: "entity-1" } as never }),
+        () => result.current.removeFromCollection({ entityId: "entity-1" }),
+      ]) {
+        const caught = await run().catch((e: unknown) => e);
+        expect(caught).toMatchObject({ name: "SublayError", message: "No projectId available." });
+        expect((caught as { code?: string }).code).toBeUndefined();
+      }
+    });
+  });
+
+  describe("results and failures", () => {
+    async function loaded() {
+      const rendered = renderHookWithStore(() => useCollections());
+      rendered.store.dispatch(setUser(makeAuthUser()));
+      await waitFor(() => expect(rendered.result.current.currentCollection?.id).toBe("root"));
+      await waitFor(() => expect(rendered.result.current.subCollections).toHaveLength(1));
+      return rendered;
+    }
+
+    it("createCollection and updateCollection resolve with the collection; deleteCollection with the deleted ids", async () => {
+      const child = { ...ROOT, id: "new", parentCollectionId: "root", isRoot: false, name: "My List" };
+      fetchHandle.fetchMock.mockImplementation(async (...args: unknown[]) => {
+        const { url, method } = requestUrlAndMethod(args);
+        if (method === "POST" && url.endsWith("/collections/root/sub-collections")) {
+          return jsonResponse(child, 201);
+        }
+        if (method === "PATCH" && url.endsWith("/collections/new")) {
+          return jsonResponse({ ...child, name: "Renamed" });
+        }
+        if (method === "DELETE" && url.endsWith("/collections/new")) {
+          return jsonResponse({ deletedCollectionIds: ["new"] });
+        }
+        return defaultCollectionsResponder(...args);
+      });
+      const { result } = await loaded();
+
+      let created: unknown;
+      await act(async () => {
+        created = await result.current.createCollection({ name: "My List" });
+      });
+      expect(created).toEqual(child);
+
+      let updated: unknown;
+      await act(async () => {
+        updated = await result.current.updateCollection({ collectionId: "new", name: "Renamed" });
+      });
+      expect(updated).toMatchObject({ id: "new", name: "Renamed" });
+
+      let deleted: unknown;
+      await act(async () => {
+        deleted = await result.current.deleteCollection({ collection: { ...child, name: "Renamed" } });
+      });
+      expect(deleted).toEqual({ deletedCollectionIds: ["new"] });
+    });
+
+    it("a failed createCollection rejects with the server's error and logs nothing", async () => {
+      fetchHandle.fetchMock.mockImplementation(async (...args: unknown[]) => {
+        const { url, method } = requestUrlAndMethod(args);
+        if (method === "POST" && url.endsWith("/collections/root/sub-collections")) {
+          return jsonResponse({ error: "Name taken.", code: "collection/name-taken" }, 409);
+        }
+        return defaultCollectionsResponder(...args);
+      });
+      const { result } = await loaded();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      let caught: unknown;
+      await act(async () => {
+        caught = await result.current.createCollection({ name: "My List" }).catch((e: unknown) => e);
+      });
+      expect(caught).toMatchObject({ name: "SublayError", status: 409, code: "collection/name-taken" });
+      expect(result.current.currentCollection?.id).toBe("root");
+      expect(result.current.error).toBeNull();
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it("a failed addToCollection rejects and takes the entity out again, logging nothing", async () => {
+      fetchHandle.fetchMock.mockImplementation(async (...args: unknown[]) => {
+        const { url, method } = requestUrlAndMethod(args);
+        if (method === "POST" && url.endsWith("/collections/root/entities")) {
+          return jsonResponse({ error: "Internal error" }, 500);
+        }
+        return defaultCollectionsResponder(...args);
+      });
+      const { result, store } = await loaded();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      let caught: unknown;
+      await act(async () => {
+        caught = await result.current
+          .addToCollection({ entity: { id: "entity-1" } as never })
+          .catch((e: unknown) => e);
+      });
+      expect(caught).toMatchObject({ name: "SublayError", status: 500 });
+      expect(store.getState().sublay.collections.entitiesByCollectionId.root ?? []).toEqual([]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it("a failed root load sets error without rejecting, and a later load clears it", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      let failRoot = true;
+      fetchHandle.fetchMock.mockImplementation(async (...args: unknown[]) => {
+        const { url, method } = requestUrlAndMethod(args);
+        if (method === "GET" && url.endsWith("/collections/root") && failRoot) {
+          return jsonResponse({ error: "Internal error" }, 500);
+        }
+        return defaultCollectionsResponder(...args);
+      });
+      const { result, store } = renderHookWithStore(() => useCollections());
+      store.dispatch(setUser(makeAuthUser()));
+
+      await waitFor(() => expect(result.current.error?.message).toBe("Internal error"));
+      expect(result.current.error?.status).toBe(500);
+      expect(result.current.currentCollection).toBeNull();
+      expect(result.current.loading).toBe(false);
+
+      failRoot = false;
+      // A load called directly never rejects either.
+      const { result: direct } = renderHookWithStore(() => useCollectionsActions(), { store });
+      await act(async () => {
+        await expect(direct.current.fetchRootCollection()).resolves.toBeUndefined();
+      });
+      await waitFor(() => expect(result.current.currentCollection?.id).toBe("root"));
+      expect(result.current.error).toBeNull();
+      errorSpy.mockRestore();
+    });
+
+    it("a failed sub-collections load keeps what was loaded and sets error", async () => {
+      const { result, store } = await loaded();
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      fetchHandle.fetchMock.mockImplementation(async (...args: unknown[]) => {
+        const { url, method } = requestUrlAndMethod(args);
+        if (method === "GET" && url.match(/\/collections\/root\/sub-collections/)) {
+          return jsonResponse({ error: "Internal error" }, 500);
+        }
+        return defaultCollectionsResponder(...args);
+      });
+      const { result: direct } = renderHookWithStore(() => useCollectionsActions(), { store });
 
       await act(async () => {
-        await result.current.removeFromCollection({ entityId: "entity-1" });
+        await expect(
+          direct.current.fetchSubCollections({ collectionId: "root" }),
+        ).resolves.toBeUndefined();
       });
-
-      expect(fetchHandle.calls().some((c) => c.method !== "GET")).toBe(false);
-      expect(consoleSpy).toHaveBeenCalledWith("No current collection.");
-      consoleSpy.mockRestore();
+      expect(result.current.error?.message).toBe("Internal error");
+      expect(result.current.subCollections.map((c) => c.id)).toEqual(["child"]);
+      errorSpy.mockRestore();
     });
   });
 

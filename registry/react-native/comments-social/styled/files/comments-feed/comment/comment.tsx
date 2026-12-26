@@ -87,7 +87,8 @@ const Comment = React.memo(
         return;
       }
 
-      toggleReaction({ reactionType: "like" });
+      // A failed toggle puts the reaction back on its own.
+      toggleReaction({ reactionType: "like" }).catch(() => {});
     };
 
     const handleRemoveCommentUpvote = () => {
@@ -96,7 +97,8 @@ const Comment = React.memo(
         return;
       }
 
-      toggleReaction({ reactionType: "like" });
+      // A failed toggle puts the reaction back on its own.
+      toggleReaction({ reactionType: "like" }).catch(() => {});
     };
 
     const userUpvotedComment = currentReaction === "like";
@@ -197,7 +199,7 @@ const Comment = React.memo(
             {isUnavailable ? (
               currentReaction && (
                 <TouchableOpacity
-                  onPress={() => toggleReaction({ reactionType: currentReaction })}
+                  onPress={() => toggleReaction({ reactionType: currentReaction }).catch(() => {})}
                 >
                   <Text
                     style={{

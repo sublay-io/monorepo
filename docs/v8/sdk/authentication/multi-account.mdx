@@ -102,14 +102,14 @@ function AddAccountButton() {
   const { addAccount, canAddAccount } = useAddAccount();
 
   return (
-    <button onClick={addAccount} disabled={!canAddAccount}>
+    <button onClick={() => addAccount().catch(() => {})} disabled={!canAddAccount}>
       Add Account
     </button>
   );
 }
 ```
 
-`canAddAccount` is `false` when 5 accounts are already stored.
+`canAddAccount` is `false` when 5 accounts are already stored. Called then, `addAccount` changes nothing and rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) with code `sdk/invalid-state` (a rejection, never a synchronous throw). A button disabled on `!canAddAccount`, as above, never calls it then.
 
 ## Switching Accounts
 
@@ -312,7 +312,7 @@ export function AccountSwitcher({
           );
         })}
       </ul>
-      <button disabled={!canAddAccount} onClick={addAccount}>
+      <button disabled={!canAddAccount} onClick={() => addAccount().catch(() => {})}>
         Add account
       </button>
       <button onClick={() => run(signOutAll)}>Sign out of all accounts</button>

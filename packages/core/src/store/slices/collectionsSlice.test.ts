@@ -55,6 +55,7 @@ const initial: CollectionsState = {
   currentCollectionId: null,
   collectionHistory: [],
   loading: false,
+  error: null,
   currentProjectId: undefined,
   entitiesByCollectionId: {},
   deletedCollectionIds: {},

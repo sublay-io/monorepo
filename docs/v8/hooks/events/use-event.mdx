@@ -16,28 +16,39 @@ icon: "plug"
 
 **What it keeps.** The provider loads the event once per `eventId` and keeps it, in memory, for as long as it is mounted: it doesn't fetch again when the signed-in user changes, so the event keeps the old user's `userRsvp` and visibility. Mount `EventProvider` with `key={user?.id}` so a new user gets a fresh load. Changes made elsewhere (another hook, another user) don't reach it; to reload, remount it with a new `key`.
 
-**When something fails.** The actions never reject: a failure is logged and the promise resolves to `undefined`, with no `error` to read. A failed load leaves `event` `undefined`, the same as loading. To show why something failed, call the single hook instead ([`useFetchEvent`](/v8/hooks/events/use-fetch-event), [`useCancelEvent`](/v8/hooks/events/use-cancel-event), [`useSetRsvp`](/v8/hooks/events/use-set-rsvp), [`useDeleteEvent`](/v8/hooks/events/use-delete-event)) and pass its result to `setEvent`; the [event page guide](/v8/sdk/events/provider-and-hook#an-event-page) does this for delete.
+**When something fails.** Each action resolves only when it happened:
+
+- **Failure:** it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), and the event stays as it was. There is no `error` field: the rejection is the report.
+- **Refused before sending:** with no event loaded yet, it rejects with `sdk/not-loaded` (see [SDK Error Codes](/v8/hooks/overview#sdk-error-codes)) and nothing is sent.
+- **The provider moved on:** if it switched to another event while the request was out, the action still resolves with its result (the change happened), and nothing is written to the event it shows now.
+
+A failed load leaves `event` `undefined`, the same as loading. To show why a load failed, fetch with [`useFetchEvent`](/v8/hooks/events/use-fetch-event) and pass its result to `setEvent`.
 
 ## Usage Example
 
 ```tsx
 import { useState } from "react";
-import { EventProvider, useEvent, useUser } from "@sublay/react-js";
+import { EventProvider, isSublayError, useEvent, useUser } from "@sublay/react-js";
 
 function RsvpBar() {
   const { event, setRsvp, withdrawRsvp } = useEvent();
-  const [failed, setFailed] = useState<boolean>(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   if (event === undefined) return <p>Loading…</p>;
   if (event === null) return <p>This event is gone.</p>;
   if (event.status === "cancelled") return <p>This event was cancelled.</p>;
 
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const choose = async (status: "going" | "maybe" | "not-going") => {
-    setFailed(false);
-    const updated = await setRsvp?.(status, timezone);
-    if (!updated) setFailed(true);
+  const run = async (action: (() => Promise<unknown>) | undefined) => {
+    setMessage(null);
+    try {
+      await action?.();
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Your RSVP wasn't saved.");
+    }
   };
+  const choose = (status: "going" | "maybe" | "not-going") =>
+    run(setRsvp && (() => setRsvp(status, timezone)));
 
   return (
     <div>
@@ -45,8 +56,8 @@ function RsvpBar() {
       <button onClick={() => choose("going")}>Going</button>
       {event.allowMaybe && <button onClick={() => choose("maybe")}>Maybe</button>}
       <button onClick={() => choose("not-going")}>Can't go</button>
-      {event.userRsvp && <button onClick={() => withdrawRsvp?.()}>Withdraw</button>}
-      {failed && <p role="alert">Your RSVP wasn't saved. The event may be full or closed; reload to see.</p>}
+      {event.userRsvp && <button onClick={() => run(withdrawRsvp)}>Withdraw</button>}
+      {message && <p role="alert">{message}</p>}
     </div>
   );
 }
@@ -66,11 +77,11 @@ export function EventRsvp({ eventId }: { eventId: string }) {
 
 <ResponseField name="event" type="Event | null | undefined">The event. `undefined` while loading, and also after a failed load (the event doesn't exist, the user can't see it, or the request failed): the hook doesn't tell these apart. `null` after `deleteEvent`, and after a cancel or withdraw answers with a short body because the user can no longer see the event; it then stays `null` for that `eventId` and isn't fetched again.</ResponseField>
 <ResponseField name="setEvent" type="React.Dispatch<React.SetStateAction<Event | null | undefined>>">Sets the held event directly, for example to apply the result of a single hook.</ResponseField>
-<ResponseField name="updateEvent" type='(changes: Omit<UpdateEventProps, "eventId">) => Promise<Event | undefined>'>Updates the event: takes the changes alone, e.g. `updateEvent({ capacity: 150 })`, the fields of [`useUpdateEvent`](/v8/hooks/events/use-update-event) without `eventId` (an `update` wrapper throws). Hosts only, with standing in the event's space. Resolves to the updated event, merged into the held one, or `undefined` on failure.</ResponseField>
-<ResponseField name="deleteEvent" type="() => Promise<void>">Deletes the event (its [owner](/v8/data-models/event#owner-and-hosts), or the admins and moderators of its space or of a space above it). Sets `event` to `null` on success; on failure `event` is unchanged.</ResponseField>
-<ResponseField name="cancelEvent" type="() => Promise<CancelEventResponse | undefined>">Cancels the event (the same users as delete). Resolves with the event, merged into the held one (`status: "cancelled"`), or with `{ id, status: "cancelled" }` when the user can't see it, which sets `event` to `null`. `undefined` on failure.</ResponseField>
-<ResponseField name="setRsvp" type="(status: RsvpStatus, timezone?: string | null) => Promise<Event | undefined>">Sets or changes the user's RSVP: `"going"`, `"maybe"` or `"not-going"`. Pass the user's `timezone` so RSVPs to a floating all-day event stay open until their own day begins; see [Set RSVP](/v8/hooks/events/use-set-rsvp). Resolves to the event with the new `rsvpCounts` and `userRsvp`, or `undefined` on failure (the event is full, closed or cancelled, among others).</ResponseField>
-<ResponseField name="withdrawRsvp" type="() => Promise<WithdrawRsvpResponse | undefined>">Withdraws the user's RSVP. Resolves with the event, or with `{ id, userRsvp: null }` when the user can no longer see it, which sets `event` to `null`. `undefined` on failure.</ResponseField>
+<ResponseField name="updateEvent" type='(changes: Omit<UpdateEventProps, "eventId">) => Promise<Event>'>Updates the event: takes the changes alone, e.g. `updateEvent({ capacity: 150 })`, the fields of [`useUpdateEvent`](/v8/hooks/events/use-update-event) without `eventId` (an `update` wrapper rejects with `sdk/invalid-input` before sending). Hosts only, with standing in the event's space. Resolves with the updated event as the server sent it, which is merged into the held one (an RSVP that landed meanwhile stays).</ResponseField>
+<ResponseField name="deleteEvent" type="() => Promise<void>">Deletes the event (its [owner](/v8/data-models/event#owner-and-hosts), or the admins and moderators of its space or of a space above it). Resolves once it's deleted and sets `event` to `null`; on failure it rejects and `event` is unchanged.</ResponseField>
+<ResponseField name="cancelEvent" type="() => Promise<CancelEventResponse>">Cancels the event (the same users as delete). Resolves with the event, merged into the held one (`status: "cancelled"`), or with `{ id, status: "cancelled" }` when the user can't see it, which sets `event` to `null`.</ResponseField>
+<ResponseField name="setRsvp" type="(status: RsvpStatus, timezone?: string | null) => Promise<Event>">Sets or changes the user's RSVP: `"going"`, `"maybe"` or `"not-going"`. Pass the user's `timezone` so RSVPs to a floating all-day event stay open until their own day begins; see [Set RSVP](/v8/hooks/events/use-set-rsvp). Resolves with the event carrying the new `rsvpCounts` and `userRsvp`. Rejects when the server refuses it (the event is full, closed or cancelled, among others; [Set RSVP](/v8/api-reference/events/set-rsvp#error-responses) lists the codes).</ResponseField>
+<ResponseField name="withdrawRsvp" type="() => Promise<WithdrawRsvpResponse>">Withdraws the user's RSVP. Resolves with the event, or with `{ id, userRsvp: null }` when the user can no longer see it, which sets `event` to `null`.</ResponseField>
 
 Every full-event response is merged into the held event: what the response leaves out (`space`, and `files` unless it carries them) stays as loaded.
 
@@ -101,11 +112,11 @@ The same values as [`useEvent`](#returns), always defined:
 
 <ResponseField name="event" type="Event | null | undefined">As on `useEvent`.</ResponseField>
 <ResponseField name="setEvent" type="React.Dispatch<React.SetStateAction<Event | null | undefined>>">As on `useEvent`.</ResponseField>
-<ResponseField name="updateEvent" type='(changes: Omit<UpdateEventProps, "eventId">) => Promise<Event | undefined>'>As on `useEvent`.</ResponseField>
+<ResponseField name="updateEvent" type='(changes: Omit<UpdateEventProps, "eventId">) => Promise<Event>'>As on `useEvent`.</ResponseField>
 <ResponseField name="deleteEvent" type="() => Promise<void>">As on `useEvent`.</ResponseField>
-<ResponseField name="cancelEvent" type="() => Promise<CancelEventResponse | undefined>">As on `useEvent`.</ResponseField>
-<ResponseField name="setRsvp" type="(status: RsvpStatus, timezone?: string | null) => Promise<Event | undefined>">As on `useEvent`.</ResponseField>
-<ResponseField name="withdrawRsvp" type="() => Promise<WithdrawRsvpResponse | undefined>">As on `useEvent`.</ResponseField>
+<ResponseField name="cancelEvent" type="() => Promise<CancelEventResponse>">As on `useEvent`.</ResponseField>
+<ResponseField name="setRsvp" type="(status: RsvpStatus, timezone?: string | null) => Promise<Event>">As on `useEvent`.</ResponseField>
+<ResponseField name="withdrawRsvp" type="() => Promise<WithdrawRsvpResponse>">As on `useEvent`.</ResponseField>
 
 ## See Also
 

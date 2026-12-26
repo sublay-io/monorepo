@@ -116,10 +116,35 @@ describe("useAppNotificationsActions", () => {
 
       await expect(
         result.current.markNotificationAsRead({ notificationId: "n1" }),
-      ).rejects.toThrow("No project ID or authenticated user available");
+      ).rejects.toMatchObject({ name: "SublayError", code: "sdk/not-signed-in" });
     });
 
-    it("re-throws on a failed request", async () => {
+    it("rejects sdk/invalid-input without a notificationId, and no project without a code", async () => {
+      const { result, store } = renderHookWithStore(() => useAppNotificationsActions(), {
+        projectId: "test-project",
+      });
+      act(() => store.dispatch(setUser(makeAuthUser())));
+      await expect(
+        result.current.markNotificationAsRead({ notificationId: "" }),
+      ).rejects.toMatchObject({ code: "sdk/invalid-input" });
+
+      const noProject = renderHookWithStore(() => useAppNotificationsActions(), {
+        projectId: "",
+      });
+      act(() => noProject.store.dispatch(setUser(makeAuthUser())));
+      const caught = await noProject.result.current
+        .markNotificationAsRead({ notificationId: "n1" })
+        .catch((e: unknown) => e);
+      expect(caught).toMatchObject({ name: "SublayError", message: "No project specified" });
+      expect((caught as { code?: string }).code).toBeUndefined();
+      const caughtAll = await noProject.result.current
+        .markAllNotificationsAsRead()
+        .catch((e: unknown) => e);
+      expect((caughtAll as { code?: string }).code).toBeUndefined();
+    });
+
+    it("re-throws on a failed request, without logging", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
       fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ message: "boom" }, 500));
       const { result, store } = renderHookWithStore(
         () => useAppNotificationsActions(),
@@ -129,7 +154,9 @@ describe("useAppNotificationsActions", () => {
 
       await expect(
         result.current.markNotificationAsRead({ notificationId: "n1" }),
-      ).rejects.toBeTruthy();
+      ).rejects.toMatchObject({ name: "SublayError", status: 500 });
+      expect(consoleError).not.toHaveBeenCalled();
+      consoleError.mockRestore();
     });
 
     // Not wrapped in act(): act drops the catch block's dispatch on a reject.
@@ -299,9 +326,10 @@ describe("useAppNotificationsActions", () => {
         projectId: "test-project",
       });
 
-      await expect(result.current.markAllNotificationsAsRead()).rejects.toThrow(
-        "No project ID or authenticated user available",
-      );
+      await expect(result.current.markAllNotificationsAsRead()).rejects.toMatchObject({
+        name: "SublayError",
+        code: "sdk/not-signed-in",
+      });
     });
   });
 });

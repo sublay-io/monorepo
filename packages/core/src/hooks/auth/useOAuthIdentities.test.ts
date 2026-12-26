@@ -77,7 +77,7 @@ describe("useOAuthIdentities", () => {
     expect(call.url).toBe("/test-project/oauth/identities/identity-1");
   });
 
-  it("sets an error when unlinking fails, leaving local state unchanged", async () => {
+  it("rejects and sets error when unlinking fails, leaving local state unchanged", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useOAuthIdentities());
 
     axiosPrivate.mockResponse("get", { data: [makeIdentity()] });
@@ -86,15 +86,51 @@ describe("useOAuthIdentities", () => {
     });
 
     axiosPrivate.mockError("delete", 403, { error: "Forbidden" });
+    let caught: unknown;
     await act(async () => {
-      await result.current.unlinkIdentity({ identityId: "identity-1" });
+      caught = await result.current
+        .unlinkIdentity({ identityId: "identity-1" })
+        .catch((e: unknown) => e);
     });
 
+    expect(caught).toMatchObject({ name: "SublayError", status: 403, message: "Forbidden" });
     expect(result.current.error?.message).toBe("Forbidden");
+    expect(result.current.loading).toBe(false);
     expect(result.current.identities).toHaveLength(1);
   });
 
-  it("does nothing when there is no project", async () => {
+  it("unlinkIdentity: no project rejects without a code; a missing id rejects sdk/invalid-input", async () => {
+    const noProject = renderHookWithAxios(() => useOAuthIdentities(), { projectId: "" });
+    const caught = await noProject.result.current
+      .unlinkIdentity({ identityId: "identity-1" })
+      .catch((e: unknown) => e);
+    expect(caught).toMatchObject({ name: "SublayError" });
+    expect((caught as { code?: string }).code).toBeUndefined();
+    expect(noProject.axiosPrivate.calls("delete")).toHaveLength(0);
+    resetAxiosMocks();
+
+    const noId = renderHookWithAxios(() => useOAuthIdentities());
+    await expect(noId.result.current.unlinkIdentity({ identityId: "" })).rejects.toMatchObject({
+      code: "sdk/invalid-input",
+    });
+  });
+
+  it("a successful unlink clears an earlier error", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() => useOAuthIdentities());
+    axiosPrivate.mockError("delete", 500, { error: "Boom" });
+    await act(async () => {
+      await result.current.unlinkIdentity({ identityId: "identity-1" }).catch(() => undefined);
+    });
+    expect(result.current.error).not.toBeNull();
+
+    axiosPrivate.mockResponse("delete", "", 204);
+    await act(async () => {
+      await result.current.unlinkIdentity({ identityId: "identity-1" });
+    });
+    expect(result.current.error).toBeNull();
+  });
+
+  it("fetchIdentities does nothing when there is no project", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useOAuthIdentities(), {
       projectId: "",
     });

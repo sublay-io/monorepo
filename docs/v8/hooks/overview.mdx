@@ -14,19 +14,25 @@ For higher-level integration guidance, see the [SDK Reference](/v8/sdk/getting-s
 Every hook follows the same rules for its flags, errors and functions.
 
 - **Flags.** A fact about the data starts with `is`, `has` or `can` (`isMember`, `isFollowing`, `hasMore`, `canPost`). Something in progress right now is the bare "-ing" word: `loading`, `uploading`, `updating`, `switching`, `removing`, `streaming`.
-- **Errors.** Every `error` a hook returns is a [`SublayError`](#sublayerror) or `null`. Most functions a hook returns reject with a `SublayError` when they fail, and some resolve anyway: see [Functions That Resolve on Failure](#functions-that-resolve-on-failure). One field is not an `error`: the comment section's [`createError`](/v8/sdk/comments/comment-section) is a plain `CommentCreateError` record (`code`, `message`, `status`, `parentCommentId`), because it describes a failed comment create together with the reply it was for, and is what `commentCreateFailedCallback` receives. `createComment` sets it and also rejects.
+- **Errors.** Every `error` a hook returns is a [`SublayError`](#sublayerror) or `null`. Every action a hook returns rejects with a `SublayError` when it fails (see [Actions](#actions)); loads and searches resolve and set `error` instead (see [Functions That Resolve on Failure](#functions-that-resolve-on-failure)). One field is not an `error`: the comment section's [`createError`](/v8/sdk/comments/comment-section) is a plain `CommentCreateError` record (`code`, `message`, `status`, `parentCommentId`), because it describes a failed comment create together with the reply it was for, and is what `commentCreateFailedCallback` receives. `createComment` sets it and also rejects.
 - **Action hooks** return one function that takes one object: `const createEntity = useCreateEntity(); createEntity({ title })`. A hook with live state of its own returns an object with the function, its "-ing" flag and that state instead: `const { uploadImage, uploading, progress } = useUploadImage()`, and the same for [`useUploadFile`](/v8/hooks/storage/use-upload-file).
 - **Functions on a data hook** take one object too: `updateRow({ rowId, data })`, and the list fetches `fetchEntities({ filters, sort, config, options })`, `fetchSpaces({ filters, config, options })` and `fetchWorkspaces({ filters, config, options })`, whose groups stay apart because they behave differently (`filters` merge into the current ones, `sort` and `config` are the list's settings, `options` control the one fetch). Outside production builds (in development and in test runs), a key other than those groups logs a warning (it would otherwise be ignored).
 - **Setters** on a data hook take their one value directly, like React's `setState`: `setSortBy("top")`, `setRsvp("going")`, `setShowReplyBanner(true)`.
 
-### Comment Section and Entity Actions
+### Actions
 
-`createComment`, `updateComment` and `deleteComment` in the [comment section](/v8/sdk/comments/comment-section), and `updateEntity` and `deleteEntity` in [`useEntity`](/v8/hooks/entities/use-entity) and [`useEntityData`](/v8/hooks/entities/use-entity-data), resolve only when the change was made:
+Every action a hook or provider returns (create, update, delete, join, leave, toggle, RSVP, mark, link, sign and the rest) resolves only when the change was made. If it resolves, it happened:
 
-- **Success:** they resolve with the result (the created or edited comment, the updated entity; a delete resolves with nothing).
-- **Failure:** they first undo what they showed early (a comment shown at once is taken back, a deleted comment is put back), then reject with the server's error as a [`SublayError`](#sublayerror). It carries the server's `code`, and has none when no answer arrived (a network error, for example).
-- **Refused before sending:** they reject with one of the [SDK codes](#sdk-error-codes) and nothing is sent: not signed in, the entity not loaded yet, invalid input, the same create already running.
-- **The section or provider moved on:** if it switched to another entity while the request was out, the call still resolves with its result (the change happened), and nothing is written into the entity it shows now.
+- **Success:** it resolves with the result: the created or updated record, the server's answer (an RSVP, a cancelled event, a membership), the new state of a toggle (`toggleFollow` and `toggleBlock` resolve `true` or `false`), or nothing for a delete. Each hook's page gives the type.
+- **Failure:** it first undoes what it showed early (a comment shown at once is taken back, a deleted comment is put back, a vote or a notification's read mark goes back), then rejects with the server's error as a [`SublayError`](#sublayerror). It carries the server's `code`, and has none when no answer arrived (a network error, for example). Marking a conversation read is the one exception to the undo: the unread count it cleared stays cleared, because the user has read the messages.
+- **Refused before sending:** it rejects with one of the [SDK codes](#sdk-error-codes) and nothing is sent: the record not loaded yet, invalid input, the same action already running, or an action that doesn't apply (following yourself). Hooks that need a signed-in user for every action check for one first and reject with `sdk/not-signed-in`: `useSpace` and `useSpaceData`, the follow, block and connection managers, `useReactionToggle`, the comment section's `createComment`, `useUser().updateUser`, the notification marks, muting a conversation, push registration and notification preferences, and `linkOAuthProvider`. The others (`useEvent`, `useEntity`, `useCollections`, the lists, conversation members and the like) send the request, and a signed-out call rejects with the server's `401`. Most single-action hooks, such as `useCreateComment` or `useJoinSpace`, make their own checks with a plain message instead (see [`SublayError`](#sublayerror)).
+- **The hook moved on:** if it switched to another record (another entity, space or event, another user in a follow, block or connection manager, another reaction target, another account) while the request was out, the call still resolves with its result (the change happened), and nothing is written into the record it shows now.
+- **An `error` field next to the action:** where a hook has one for its actions (`useSpace`, `useOAuthSignIn`, `useOAuthIdentities`, the comment section's `createError`), a failure still sets it, for apps that render it. `useSpace` clears it when a load starts or an action succeeds; `useOAuthSignIn` and `useOAuthIdentities` clear it when the next call starts. A refusal before sending leaves it alone in `useSpace`, `useOAuthIdentities` and the comment section; `useOAuthSignIn` also sets `error` on its own refusals. A toggle such as `toggleReaction` has no `error`: its rejection is the report.
+- **Expo OAuth after the browser opened:** a sign-in or link the user canceled (the browser closed or dismissed) rejects with `sdk/canceled`, and one started while another sign-in session was already open (`locked`) rejects with `sdk/in-progress`. Both happen after the sign-in started, and both leave `error` `null`.
+- **Web OAuth** (`initiateOAuth` and `linkOAuthProvider` from `@sublay/react-js`): resolving means the browser redirect started. A refusal from the provider arrives later, through `handleOAuthCallback` and `error`.
+- **A provider sign-in at the account limit** resolves too: the refusal shows only as `accountLimitReached` on [`useAccounts`](/v8/hooks/auth/use-accounts) and [`useAddAccount`](/v8/hooks/auth/use-add-account), because it is found only after the provider returns (see [OAuth](/v8/sdk/authentication/oauth#the-account-limit)).
+
+The SDK's own calls of these functions never reject into your app: they catch and log a failure. The conversation provider, which marks the newest message read by itself, marks it again the next time it checks.
 
 ```tsx
 import { useState } from "react";
@@ -57,21 +63,20 @@ export function RenameEntity() {
 
 ### Functions That Resolve on Failure
 
-These log the failure, put it in the hook's `error`, or both, and their promise resolves, so a `catch` never runs:
+Loads and searches never reject: their promise resolves, so a `catch` never runs. For the functions below, a failure keeps what was loaded (never a guess such as "not connected") and sets the hook's `error`; the next successful load clears it:
 
 - **List loading:** `loadMore` and `refetch`, and in a conversation `refetchMessages`, `loadMoreMembers` and `refetchMembers`.
-- **Lists:** create and delete in `useEntityList`, `useSpaceList` and `useWorkspaceList`.
-- **Collections:** fetching, creating, renaming and deleting a collection in [`useCollections`](/v8/hooks/collections/use-collections#error-codes) and `useCollectionsActions`.
-- **Spaces and events:** the actions of `useSpace`, `useSpaceData`, `useEvent` and `useEventData`.
-- **Toggles:** `toggleReaction`, `toggleFollow` and `toggleBlock`, and `refreshConnectionStatus`.
+- **Other loads:** `fetchIdentities` in [`useOAuthIdentities`](/v8/hooks/auth/use-oauth-identities), `refreshConnectionStatus` in [`useConnectionManager`](/v8/hooks/connections/use-connection-manager), and `fetchRootCollection` and `fetchSubCollections` in [`useCollectionsActions`](/v8/hooks/collections/use-collections-actions) (their failure is in `useCollections().error`).
 - **Search and matching:** `useSearchContent`, `useSearchSpaces`, `useSearchUsers`, `useMatchUsers` and `useAskContent`.
-- **Others:** `initiateOAuth` and `linkOAuthProvider` from `useOAuthSignIn`, `useOAuthIdentities`, `useMarkConversationAsRead` (also `mark` in a conversation) and `useSignTestingJwt`.
+- **The unread notification count:** `updateUnreadCount` in `useAppNotificationsActions` keeps the last count and only logs a failure. It sets no `error`, because the notifications' `error` is the list's own status and drives its retry.
 
-To catch the error of an action, call the hook for that one action where there is one, such as `useUpdateEntity` or `useJoinSpace`.
+One load works differently: the follow and block status that [`useFollowManager`](/v8/hooks/follows/use-follow-manager) and [`useBlockManager`](/v8/hooks/blocks/use-block-manager) load for themselves reads a failure as `false` (not following, not blocking) and only logs it; neither hook has an `error`.
+
+A load that an action runs after its change (a space reloaded after a join, for example) follows the same rule: its failure sets `error` and doesn't reject the action, which did happen.
 
 ### SublayError
 
-`SublayError` extends `Error` and is exported from `@sublay/core` (and so from `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`). It is what a hook's `error` field holds and what a hook's functions reject with: a request the server refused, a request that never got an answer, and a check the SDK makes before sending. The checks of the comment section's `createComment`, `updateComment` and `deleteComment`, `updateEntity` and `deleteEntity` in `useEntity` and `useEntityData`, and the `update`-object check of every update hook carry one of the [SDK codes](#sdk-error-codes), except a call made with no project. Other checks before sending have a `message` and no `code`.
+`SublayError` extends `Error` and is exported from `@sublay/core` (and so from `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`). It is what a hook's `error` field holds and what a hook's functions reject with: a request the server refused, a request that never got an answer, and a check the SDK makes before sending. The checks every [action](#actions) makes before sending, and the `update`-object check of every update hook, carry one of the [SDK codes](#sdk-error-codes), except a call made with no project, which has a `message` and no `code`, and [`useRemoveAccount`](/v8/hooks/auth/use-remove-account)'s unknown account, an `AccountTransitionError` with `accountNotFound` set and no `code`, and [`useAuth`](/v8/hooks/auth/use-auth)'s `signOut` with nobody signed in, which has a `message` and no `code`. The other checks of the single-action hooks (`useCreateComment`, `useJoinSpace`, `useUpdateEntity` and the like) have a `message` and no `code`.
 
 <ResponseField name="message" type="string">
   When the server answered, the `error` text of its response. Otherwise what went wrong on the way: no network, a timeout, or a failure inside the SDK.
@@ -82,7 +87,7 @@ To catch the error of an action, call the hook for that one action where there i
 </ResponseField>
 
 <ResponseField name="code" type="string | undefined">
-  The machine-readable error code. When the server answered, its code, such as `"space/not-found"` or `"user/suspended"`. When one of the calls listed under [SDK Error Codes](#sdk-error-codes) is refused before sending, one of those codes, such as `"sdk/not-signed-in"`. There is no `code` for a network error, another check before sending (a call made with no project, for example), or another failure inside the SDK.
+  The machine-readable error code. When the server answered, its code, such as `"space/not-found"` or `"user/suspended"`. When an action is refused before sending, one of the [SDK codes](#sdk-error-codes), such as `"sdk/not-signed-in"`. There is no `code` for a network error, a call made with no project, the other checks of the single-action hooks, or another failure inside the SDK.
 </ResponseField>
 
 <ResponseField name="status" type="number | undefined">
@@ -101,25 +106,38 @@ To catch the error of an action, call the hook for that one action where there i
   The original thrown value, such as the HTTP client's error.
 </ResponseField>
 
-Branch on `code`, which stays the same when the server rewords a message. In a provider, a failed action lands in the hook's `error`:
+Branch on `code`, which stays the same when the server rewords a message. A provider's action rejects, and also sets the provider's `error` where it has one:
 
 ```tsx
-import { SpaceProvider, useSpace, useUser } from "@sublay/react-js";
+import { useState } from "react";
+import { SpaceProvider, isSublayError, useSpace, useUser } from "@sublay/react-js";
 
 function JoinPanel() {
   const { user } = useUser();
-  const { space, joinSpace, loading, error } = useSpace();
+  const { space, joinSpace, loading } = useSpace();
+  const [message, setMessage] = useState<string | null>(null);
 
   if (!space) return null;
   if (!user) return <p>Sign in to join {space.name}.</p>;
 
+  const handleJoin = () => {
+    setMessage(null);
+    joinSpace?.()
+      .then((member) =>
+        setMessage(member.status === "pending" ? "Your request to join was sent." : "You joined.")
+      )
+      .catch((err) => {
+        if (isSublayError(err) && err.code === "space/banned") setMessage("You can't join this space.");
+        else setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+      });
+  };
+
   return (
     <div>
-      <button onClick={() => joinSpace()} disabled={loading}>
+      <button onClick={handleJoin} disabled={loading}>
         Join {space.name}
       </button>
-      {error?.code === "space/banned" && <p>You can't join this space.</p>}
-      {error && error.code !== "space/banned" && <p>{error.message}</p>}
+      {message && <p>{message}</p>}
     </div>
   );
 }
@@ -133,7 +151,7 @@ export function SpacePage({ spaceId }: { spaceId: string }) {
 }
 ```
 
-The same works for a function's rejection:
+The single-action hooks reject the same way:
 
 ```tsx
 import { useState } from "react";
@@ -172,17 +190,18 @@ Prefer `isSublayError(err)` to `err instanceof SublayError`: it also recognises 
 
 ### SDK Error Codes
 
-When the comment section's `createComment`, `updateComment` and `deleteComment`, `updateEntity` and `deleteEntity` in `useEntity` and `useEntityData`, and the `update`-object check of every update hook refuse a call before sending anything, they reject with a `SublayError` whose `code` starts with `sdk/` and that has no `status`, except a call made with no project, which has no `code`. Other checks the SDK makes before sending reject with a `message` and no `code`. `SDK_ERROR_CODES` (exported next to `SublayError`) holds them, so you can compare without typing the strings: `err.code === SDK_ERROR_CODES.notSignedIn`. The type `SdkErrorCode` is their union.
+Most `sdk/` codes mean a call was refused before anything was sent: when an [action](#actions), or the `update`-object check of any update hook, refuses a call, it rejects with a `SublayError` whose `code` starts with `sdk/` and that has no `status`, except a call made with no project, which has no `code`. The exception is `sdk/canceled` (and `sdk/in-progress` for an Expo `locked` result): an Expo OAuth sign-in that had already opened the browser. The other checks of the single-action hooks (`useCreateComment`, `useJoinSpace` and the like) reject with a `message` and no `code`. `SDK_ERROR_CODES` (exported next to `SublayError`) holds them, so you can compare without typing the strings: `err.code === SDK_ERROR_CODES.notSignedIn`. The type `SdkErrorCode` is their union.
 
 | Code | Key | When |
 |---|---|---|
 | `sdk/not-signed-in` | `notSignedIn` | The action needs a signed-in user and there is none. |
-| `sdk/invalid-state` | `invalidState` | The action doesn't apply to the current state, such as posting a comment with no username when the section has a `usernameRequiredCallback`. |
-| `sdk/not-loaded` | `notLoaded` | The record the hook acts on isn't loaded yet, such as the comment section's or `useEntity`'s entity. |
+| `sdk/invalid-state` | `invalidState` | The action doesn't apply to the current state: following, blocking or connecting with your own user, a connection action that doesn't fit the connection's status, adding an account at the account limit, or posting a comment with no username when the section has a `usernameRequiredCallback`. |
+| `sdk/not-loaded` | `notLoaded` | The record the hook acts on isn't loaded yet: the entity, space, event, current collection or conversation, the follow, block or connection status, or the reaction target (`useReactionToggle` with no `targetId`). |
 | `sdk/invalid-input` | `invalidInput` | The input is refused before sending: a comment that's too short, an id that isn't a UUID, a missing argument, or changes wrapped in an `update` object. |
-| `sdk/in-progress` | `inProgress` | The same action is already running on this hook, such as a second `createComment` while one is being posted. |
+| `sdk/in-progress` | `inProgress` | The same action is already running on this hook, such as a second `createComment` while one is being posted or a second tap on a reaction, or (Expo OAuth) another sign-in session is already open. |
+| `sdk/canceled` | `canceled` | The user canceled: an Expo OAuth sign-in or link whose browser was closed or dismissed. |
 
-When several apply, the first in this order wins: `sdk/not-signed-in`, `sdk/invalid-state`, `sdk/not-loaded`, `sdk/invalid-input`, `sdk/in-progress`.
+When several apply, the first in this order wins: `sdk/not-signed-in`, `sdk/invalid-state`, `sdk/not-loaded`, `sdk/invalid-input`, `sdk/in-progress`. The exception is [`useConnectionManager`](/v8/hooks/connections/use-connection-manager#error-codes), whose order is on its page.
 
 ## List Hooks
 

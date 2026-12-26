@@ -1,5 +1,5 @@
+import { useCallback } from "react";
 import axios from "../../config/axios";
-import { handleError } from "../../utils/handleError";
 import { SublayError } from "../../errors/SublayError";
 
 const WARNING = `
@@ -20,13 +20,13 @@ export interface SignTestingJwtProps {
   userData: { id: string } & Record<string, any>;
 }
 
-function useSignTestingJwt(): (props: SignTestingJwtProps) => Promise<string | undefined> {
-  const signTestingJwt = async ({
-    projectId,
-    privateKey,
-    userData,
-  }: SignTestingJwtProps) => {
-    try {
+/**
+ * Signs a user JWT with the project's secret key, for development only.
+ * Resolves with the token; rejects with a `SublayError` on failure.
+ */
+function useSignTestingJwt(): (props: SignTestingJwtProps) => Promise<string> {
+  const signTestingJwt = useCallback(
+    async ({ projectId, privateKey, userData }: SignTestingJwtProps): Promise<string> => {
       if (!projectId) {
         throw new SublayError("No project specified");
       }
@@ -43,10 +43,9 @@ function useSignTestingJwt(): (props: SignTestingJwtProps) => Promise<string | u
       );
 
       return response.data as string;
-    } catch (err: unknown) {
-      handleError(err, "Failed to sign testing jwt: ");
-    }
-  };
+    },
+    [],
+  );
 
   return signTestingJwt;
 }

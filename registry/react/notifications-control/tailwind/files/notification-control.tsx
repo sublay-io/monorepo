@@ -213,7 +213,8 @@ function NotificationControl({
   };
 
   const handleMarkAsRead = (notificationId: string) => {
-    markNotificationAsRead({ notificationId });
+    // A failed mark shows the notification as unread again on its own.
+    markNotificationAsRead({ notificationId }).catch(() => {});
   };
 
   const handleNotificationClick = (
@@ -278,7 +279,10 @@ function NotificationControl({
 
             {unreadAppNotificationsCount > 0 && (
               <button
-                onClick={markAllNotificationsAsRead}
+                onClick={() => {
+                  // A failed mark shows the notifications as unread again on its own.
+                  markAllNotificationsAsRead().catch(() => {});
+                }}
                 className={cn(
                   "bg-transparent border-none p-1 text-xs text-gray-600 dark:text-gray-400",
                   "cursor-pointer rounded flex items-center transition-colors",

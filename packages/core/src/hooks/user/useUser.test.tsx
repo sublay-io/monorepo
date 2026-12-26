@@ -73,9 +73,10 @@ describe("useUser", () => {
     it("throws without a current user", async () => {
       const { result } = renderHookWithStore(() => useUser(), { projectId: "test-project" });
 
-      await expect(result.current.updateUser({ name: "New" })).rejects.toThrow(
-        "No user available to update",
-      );
+      await expect(result.current.updateUser({ name: "New" })).rejects.toMatchObject({
+        name: "SublayError",
+        code: "sdk/not-signed-in",
+      });
     });
 
     it("throws without a projectId", async () => {
@@ -159,5 +160,26 @@ describe("useUser updateUser input shape", () => {
       "[Sublay] useUser().updateUser: pass the changes as the argument itself, not inside an `update` object.",
     );
     expect(fetchHandle.calls()).toHaveLength(0);
+  });
+
+  it("checks for a signed-in user before the `update` wrapper", async () => {
+    const { result } = renderHookWithStore(() => useUser(), { projectId: "test-project" });
+
+    await expect(
+      result.current.updateUser({ update: { name: "New" } } as any),
+    ).rejects.toMatchObject({ name: "SublayError", code: "sdk/not-signed-in" });
+    expect(fetchHandle.calls()).toHaveLength(0);
+  });
+
+  it("checks for a project before the `update` wrapper (no code)", async () => {
+    const { result, store } = renderHookWithStore(() => useUser(), { projectId: "" });
+    act(() => store.dispatch(setSliceUser(makeAuthUser({ id: "user-1" }))));
+
+    const err = await result.current
+      .updateUser({ update: { name: "New" } } as any)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SublayError);
+    expect((err as SublayError).message).toBe("No projectId available");
+    expect((err as SublayError).code).toBeUndefined();
   });
 });

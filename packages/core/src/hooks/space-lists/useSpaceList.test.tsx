@@ -332,6 +332,58 @@ describe("useSpaceList", () => {
 
       expect(result.current.spaces).toEqual([]);
     });
+
+    it("createSpace rejects with the server's error, adds nothing, and logs nothing", async () => {
+      fetchHandle.fetchMock.mockResolvedValueOnce(paginated([{ id: "s1" }], false));
+      const { result } = renderHookWithStore(() => useSpaceList({ listId: "feed" }), {
+        projectId: "test-project",
+      });
+      act(() => result.current.fetchSpaces());
+      await waitFor(() => expect(result.current.spaces).toHaveLength(1));
+
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      fetchHandle.fetchMock.mockResolvedValueOnce(
+        jsonResponse({ error: "Slug taken.", code: "space/slug-taken" }, 409),
+      );
+      let caught: unknown;
+      await act(async () => {
+        caught = await result.current.createSpace({ name: "Hello" }).catch((e: unknown) => e);
+      });
+      expect(caught).toMatchObject({ name: "SublayError", status: 409, code: "space/slug-taken" });
+      expect(result.current.spaces.map((s) => s.id)).toEqual(["s1"]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it("deleteSpace rejects with the server's error and keeps the space", async () => {
+      fetchHandle.fetchMock.mockResolvedValueOnce(paginated([{ id: "s1" }], false));
+      const { result } = renderHookWithStore(() => useSpaceList({ listId: "feed" }), {
+        projectId: "test-project",
+      });
+      act(() => result.current.fetchSpaces());
+      await waitFor(() => expect(result.current.spaces).toHaveLength(1));
+
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      fetchHandle.fetchMock.mockResolvedValueOnce(jsonResponse({ error: "Internal error" }, 500));
+      let caught: unknown;
+      await act(async () => {
+        caught = await result.current.deleteSpace({ spaceId: "s1" }).catch((e: unknown) => e);
+      });
+      expect(caught).toMatchObject({ name: "SublayError", status: 500, message: "Internal error" });
+      expect(result.current.spaces.map((s) => s.id)).toEqual(["s1"]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it("deleteSpace with no spaceId rejects with sdk/invalid-input", async () => {
+      const { result } = renderHookWithStore(() => useSpaceList({ listId: "feed" }), {
+        projectId: "test-project",
+      });
+      await expect(result.current.deleteSpace({ spaceId: "" })).rejects.toMatchObject({
+        name: "SublayError",
+        code: "sdk/invalid-input",
+      });
+    });
   });
 });
 

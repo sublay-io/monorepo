@@ -40,7 +40,8 @@ function VoteButtons({
     : null;
 
   const handleVote = (voteType: "up" | "down") => {
-    toggleReaction({ reactionType: voteType === "up" ? "upvote" : "downvote" });
+    // A failed toggle puts the reaction back on its own.
+    toggleReaction({ reactionType: voteType === "up" ? "upvote" : "downvote" }).catch(() => {});
   };
 
   // Size-based styling

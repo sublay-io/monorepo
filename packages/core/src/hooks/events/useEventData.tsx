@@ -18,6 +18,8 @@ import {
   WithdrawRsvpResponse,
 } from "../../interfaces/models/Event";
 import { handleError } from "../../utils/handleError";
+import { toSublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 import { keepHeldAvatar } from "../../utils/heldAvatar";
 
 // A short body (`{ id, status }`, `{ id, userRsvp }`) answers a caller who
@@ -52,6 +54,14 @@ function mergeEventResponse(
   return merged;
 }
 
+// The refusal of an action called before the event loaded.
+function notLoaded(action: string) {
+  return sdkError(
+    SDK_ERROR_CODES.notLoaded,
+    `[Sublay] ${action}: no event is loaded yet.`
+  );
+}
+
 export type UseEventDataProps =
   | {
       event: Event;
@@ -67,18 +77,42 @@ export type UseEventDataProps =
 export interface UseEventDataValues {
   event: Event | null | undefined;
   setEvent: React.Dispatch<React.SetStateAction<Event | null | undefined>>;
-  /** The changes alone: the event is the one this provider holds. */
+  // Each action rejects with a `SublayError` when it fails:
+  // `"sdk/not-loaded"` (before sending) when no event is held yet, otherwise
+  // the server's error, with the event left as it was. When the provider
+  // moved to another event while the request was out, the action still
+  // resolves (it happened) and nothing is written to the event shown now.
+  /**
+   * Update the event this provider holds; pass the changes alone. Resolves
+   * with the updated event as the server sent it, which the provider merges
+   * onto the event it shows. Also rejects with `"sdk/invalid-input"` when the
+   * changes are wrapped in an `update` object.
+   */
   updateEvent(
     changes: Omit<UpdateEventProps, "eventId">
-  ): Promise<Event | undefined>;
+  ): Promise<Event>;
+  /** Delete the event this provider holds. Resolves once it's deleted; `event` becomes `null`. */
   deleteEvent: () => Promise<void>;
-  cancelEvent: () => Promise<CancelEventResponse | undefined>;
   /**
+   * Cancel the event this provider holds. Resolves with the server's answer:
+   * the cancelled event, or `{ id, status }` when the caller can no longer
+   * see it (then `event` becomes `null`).
+   */
+  cancelEvent: () => Promise<CancelEventResponse>;
+  /**
+   * RSVP to the event this provider holds. Resolves with the event as the
+   * server sent it, carrying the new `userRsvp`.
+   *
    * `timezone`: the RSVPer's IANA timezone name, read only for a floating
    * all-day event (see `useSetRsvp`).
    */
-  setRsvp: (status: RsvpStatus, timezone?: string | null) => Promise<Event | undefined>;
-  withdrawRsvp: () => Promise<WithdrawRsvpResponse | undefined>;
+  setRsvp: (status: RsvpStatus, timezone?: string | null) => Promise<Event>;
+  /**
+   * Withdraw the caller's RSVP. Resolves with the server's answer: the
+   * event, or `{ id, userRsvp }` when the caller can no longer see it (then
+   * `event` becomes `null`).
+   */
+  withdrawRsvp: () => Promise<WithdrawRsvpResponse>;
 }
 
 function useEventData(props: UseEventDataProps): UseEventDataValues {
@@ -106,92 +140,100 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
   const withdrawRsvp = useWithdrawRsvp();
 
   // Merge a full-event response onto the current state and keep the cache in
-  // step, so switching away and back shows it.
-  const applyEvent = useCallback(
-    (response: Event) => {
-      const merged = mergeEventResponse(event, response);
-      eventCache.current[merged.id] = merged;
-      setEvent(merged);
-    },
-    [event]
-  );
+  // step, so switching away and back shows it. Merged onto the event held
+  // now (never the one captured when the action started, so an RSVP that
+  // landed meanwhile stays), and only while the hook holds that event.
+  const applyEvent = useCallback((response: Event) => {
+    const cached = eventCache.current[response.id];
+    if (cached) eventCache.current[response.id] = mergeEventResponse(cached, response);
+    setEvent((current) => {
+      if (!current || current.id !== response.id) return current;
+      const merged = mergeEventResponse(current, response);
+      eventCache.current[response.id] = merged;
+      return merged;
+    });
+  }, []);
 
-  // The event is gone for this caller (deleted, or no longer visible).
+  // The event is gone for this caller (deleted, or no longer visible). The
+  // event shown becomes `null` only while it is that one.
   const markGone = useCallback((id: string) => {
     delete eventCache.current[id];
     goneIds.current.add(id);
-    setEvent(null);
+    setEvent((current) => (current && current.id === id ? null : current));
   }, []);
 
   const handleUpdateEvent = useCallback(
-    async (changes: Omit<UpdateEventProps, "eventId">) => {
+    async (changes: Omit<UpdateEventProps, "eventId">): Promise<Event> => {
+      if (!event) throw notLoaded("updateEvent");
       refuseUpdateWrapper("useEvent().updateEvent", changes, "as the argument itself");
-      if (!event) return;
+      let newEvent: Event;
       try {
-        const newEvent = await updateEvent({ ...changes, eventId: event.id });
-        if (newEvent) applyEvent(newEvent);
-        return newEvent;
+        newEvent = await updateEvent({ ...changes, eventId: event.id });
       } catch (err) {
-        handleError(err, "Failed to update event");
+        throw toSublayError(err);
       }
+      applyEvent(newEvent);
+      return newEvent;
     },
     [event, updateEvent, applyEvent]
   );
 
-  const handleDeleteEvent = useCallback(async () => {
-    if (!event) return;
+  const handleDeleteEvent = useCallback(async (): Promise<void> => {
+    if (!event) throw notLoaded("deleteEvent");
+    const id = event.id;
     try {
-      await deleteEvent({ eventId: event.id });
-      markGone(event.id);
+      await deleteEvent({ eventId: id });
     } catch (err) {
-      handleError(err, "Failed to delete event");
+      throw toSublayError(err);
     }
+    markGone(id);
   }, [event, deleteEvent, markGone]);
 
-  const handleCancelEvent = useCallback(async () => {
-    if (!event) return;
+  const handleCancelEvent = useCallback(async (): Promise<CancelEventResponse> => {
+    if (!event) throw notLoaded("cancelEvent");
+    const id = event.id;
+    let response: CancelEventResponse;
     try {
-      const response = await cancelEvent({ eventId: event.id });
-      if (response) {
-        if (isFullEvent(response)) applyEvent(response);
-        else markGone(event.id);
-      }
-      return response;
+      response = await cancelEvent({ eventId: id });
     } catch (err) {
-      handleError(err, "Failed to cancel event");
+      throw toSublayError(err);
     }
+    if (isFullEvent(response)) applyEvent(response);
+    else markGone(id);
+    return response;
   }, [event, cancelEvent, applyEvent, markGone]);
 
   const handleSetRsvp = useCallback(
-    async (status: RsvpStatus, timezone?: string | null) => {
-      if (!event) return;
+    async (status: RsvpStatus, timezone?: string | null): Promise<Event> => {
+      if (!event) throw notLoaded("setRsvp");
+      let newEvent: Event;
       try {
-        const newEvent = await setRsvp(
+        newEvent = await setRsvp(
           timezone === undefined
             ? { eventId: event.id, status }
             : { eventId: event.id, status, timezone },
         );
-        if (newEvent) applyEvent(newEvent);
-        return newEvent;
       } catch (err) {
-        handleError(err, "Failed to set RSVP");
+        throw toSublayError(err);
       }
+      applyEvent(newEvent);
+      return newEvent;
     },
     [event, setRsvp, applyEvent]
   );
 
-  const handleWithdrawRsvp = useCallback(async () => {
-    if (!event) return;
+  const handleWithdrawRsvp = useCallback(async (): Promise<WithdrawRsvpResponse> => {
+    if (!event) throw notLoaded("withdrawRsvp");
+    const id = event.id;
+    let response: WithdrawRsvpResponse;
     try {
-      const response = await withdrawRsvp({ eventId: event.id });
-      if (response) {
-        if (isFullEvent(response)) applyEvent(response);
-        else markGone(event.id);
-      }
-      return response;
+      response = await withdrawRsvp({ eventId: id });
     } catch (err) {
-      handleError(err, "Failed to withdraw RSVP");
+      throw toSublayError(err);
     }
+    if (isFullEvent(response)) applyEvent(response);
+    else markGone(id);
+    return response;
   }, [event, withdrawRsvp, applyEvent, markGone]);
 
   useEffect(() => {

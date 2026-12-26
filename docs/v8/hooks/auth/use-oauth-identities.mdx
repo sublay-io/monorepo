@@ -47,6 +47,8 @@ function ConnectedAccounts() {
     fetchIdentities();
   }, [handleOAuthCallback, fetchIdentities]);
 
+  // A failed unlink or link is also set in `error` / `linkError`, shown below,
+  // so the rejections are only caught here.
   const isLast = identities.length === 1 && !hasPassword;
   const connected = new Set(identities.map((identity) => identity.provider));
 
@@ -61,7 +63,7 @@ function ConnectedAccounts() {
             {identity.provider} {identity.email ? `(${identity.email})` : ""}
             <button
               disabled={loading || isLast}
-              onClick={() => unlinkIdentity({ identityId: identity.id })}
+              onClick={() => unlinkIdentity({ identityId: identity.id }).catch(() => {})}
             >
               Unlink
             </button>
@@ -73,7 +75,9 @@ function ConnectedAccounts() {
         <button
           key={provider}
           disabled={linking}
-          onClick={() => linkOAuthProvider({ provider, redirectAfterAuth: SETTINGS_URL })}
+          onClick={() =>
+            linkOAuthProvider({ provider, redirectAfterAuth: SETTINGS_URL }).catch(() => {})
+          }
         >
           Connect {provider}
         </button>
@@ -109,7 +113,9 @@ On Expo, `linkOAuthProvider` finishes before its promise resolves, so call `fetc
 </ResponseField>
 
 <ResponseField name="unlinkIdentity" type="({ identityId }: { identityId: string }) => Promise<void>">
-  Unlinks one connection ([Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity)) and removes it from `identities`. A user with no password can't unlink their only connection (`oauth/last-identity`). Never rejects: a failure is set in `error` and the list is unchanged. `hasPassword` isn't changed.
+  Unlinks one connection ([Unlink OAuth Identity](/v8/api-reference/oauth/unlink-identity)) and removes it from `identities`. A user with no password can't unlink their only connection (`oauth/last-identity`). `hasPassword` isn't changed.
+
+  Resolves once the connection is unlinked. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the server refuses it or no answer arrives; that error is also set in `error`, and the list is unchanged. Refused before sending, without changing `error`: no `identityId` → `sdk/invalid-input`; no project → no `code`.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
@@ -117,7 +123,7 @@ On Expo, `linkOAuthProvider` finishes before its promise resolves, so call `fetc
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The failure of the last call, or `null`; cleared when a call starts. A [`SublayError`](/v8/hooks/overview#sublayerror).
+  The failure of the last fetch or unlink, or `null`; cleared when one starts. A [`SublayError`](/v8/hooks/overview#sublayerror). A failed unlink also rejects with it.
 </ResponseField>
 
 ### OAuthIdentity

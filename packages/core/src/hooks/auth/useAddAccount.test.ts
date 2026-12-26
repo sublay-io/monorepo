@@ -134,7 +134,7 @@ describe("useAddAccount", () => {
     expect(result.current.accountLimitReached).toBe(true);
   });
 
-  it("reports canAddAccount as false and no-ops once MAX_ACCOUNTS is reached", () => {
+  it("reports canAddAccount as false and rejects sdk/invalid-state, changing nothing, once MAX_ACCOUNTS is reached", async () => {
     const { result, store } = renderHookWithAxios(() => useAddAccount(), {
       accessToken: "access-1",
       refreshToken: "refresh-1",
@@ -148,9 +148,12 @@ describe("useAddAccount", () => {
 
     expect(result.current.canAddAccount).toBe(false);
 
-    act(() => {
-      result.current.addAccount();
-    });
+    // A rejection, never a synchronous throw.
+    let call: Promise<void> | undefined;
+    expect(() => {
+      call = result.current.addAccount();
+    }).not.toThrow();
+    await expect(call).rejects.toMatchObject({ name: "SublayError", code: "sdk/invalid-state" });
 
     // Nothing was torn down, since the cap was already reached: the user is
     // still signed in where they were rather than being dropped onto a sign-in

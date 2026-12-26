@@ -36,6 +36,7 @@ describe("SDK_ERROR_CODES", () => {
       notLoaded: "sdk/not-loaded",
       invalidInput: "sdk/invalid-input",
       inProgress: "sdk/in-progress",
+      canceled: "sdk/canceled",
     });
   });
 });

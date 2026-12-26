@@ -16,13 +16,15 @@ Every entity and comment comes with two fields, so a reaction bar needs no extra
 
 ## Build a Reaction Bar
 
-[`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle) takes those two fields and does the rest. The change shows at once, choosing the current reaction again removes it, and a failed request is undone.
+[`useReactionToggle`](/v8/hooks/reactions/use-reaction-toggle) takes those two fields and does the rest. The change shows at once, choosing the current reaction again removes it, and a failed request is undone before `toggleReaction` rejects with its error.
 
 ```tsx
-import { useReactionToggle, useUser, type Entity } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useReactionToggle, useUser, type Entity } from "@sublay/react-js";
 
 function VoteButtons({ entity }: { entity: Entity }) {
   const { user } = useUser();
+  const [message, setMessage] = useState<string | null>(null);
   const { currentReaction, reactionCounts, toggleReaction, loading } =
     useReactionToggle({
       targetType: "entity",
@@ -36,13 +38,20 @@ function VoteButtons({ entity }: { entity: Entity }) {
       {(["upvote", "downvote"] as const).map((type) => (
         <button
           key={type}
-          onClick={() => toggleReaction({ reactionType: type })}
+          onClick={() => {
+            setMessage(null);
+            // On failure the vote is already back; show why.
+            toggleReaction({ reactionType: type }).catch((err) =>
+              setMessage(isSublayError(err) ? err.message : "Something went wrong.")
+            );
+          }}
           disabled={!user || loading}
           aria-pressed={currentReaction === type}
         >
           {type} ({reactionCounts[type] ?? 0})
         </button>
       ))}
+      {message && <p>{message}</p>}
     </div>
   );
 }
@@ -57,7 +66,7 @@ For a comment, pass `targetType: "comment"` and the comment's fields. Show only 
 
 After a toggle, lists loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) show the new reaction too. Comments and entities you hold elsewhere keep their old values until you reload them; see [What stays in step](/v8/hooks/reactions/use-reaction-toggle#what-stays-in-step).
 
-To show the user why a reaction was refused, use [`useAddReaction`](/v8/hooks/reactions/use-add-reaction) and [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction), which reject with the error.
+`toggleReaction` resolves with the updated entity or comment and rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the toggle fails or is refused before sending (`sdk/not-signed-in`, `sdk/not-loaded` with no `targetId`, `sdk/in-progress` while one is running). The hook has no `error` field: catch the rejection to show the user why, as above.
 
 ## Show Who Reacted
 

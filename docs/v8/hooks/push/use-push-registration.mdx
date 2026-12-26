@@ -94,7 +94,7 @@ On Expo use `expoPushTokenAdapter` from `@sublay/expo/push` and the hooks from `
 <ResponseField name="register" type="() => Promise<boolean>">
   Asks for permission, reads the device's token or subscription, and binds it to the signed-in account ([Register Device](/v8/api-reference/push-notifications/register-device)).
 
-  Resolves `true` when the device is bound. Resolves `false`, with nothing sent, when the user declines the prompt or the adapter can't produce a token: on web, when the browser has no Push API or web push isn't enabled for the project. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when no user is signed in, when the request fails (its `code` is the server's, such as `auth/session-ended`), or when the platform's push library throws (on Android, for example, when Firebase isn't set up in the app).
+  Resolves `true` when the device is bound. Resolves `false`, with nothing sent, when the user declines the prompt or the adapter can't produce a token: on web, when the browser has no Push API or web push isn't enabled for the project. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when no user is signed in (`sdk/not-signed-in`, before the prompt; see [SDK Error Codes](/v8/hooks/overview#sdk-error-codes)), when the request fails (its `code` is the server's, such as `auth/session-ended`), or when the platform's push library throws (on Android, for example, when Firebase isn't set up in the app).
 
   On web, it never settles if the page has no service worker: register one first.
 
@@ -102,7 +102,7 @@ On Expo use `expoPushTokenAdapter` from `@sublay/expo/push` and the hooks from `
 </ResponseField>
 
 <ResponseField name="unregister" type="() => Promise<void>">
-  Turns push off for the signed-in account on this device: removes its binding ([Deregister Device](/v8/api-reference/push-notifications/deregister-device)) and remembers the choice. Resolves without doing anything when the adapter can't produce a token. Rejects with a `SublayError` when no user is signed in or the request fails; the choice is saved as "off" before the request, so a later reconcile removes a binding that survived. See [`unregister()` Is a Choice the SDK Remembers](#unregister-is-a-choice-the-sdk-remembers).
+  Turns push off for the signed-in account on this device: removes its binding ([Deregister Device](/v8/api-reference/push-notifications/deregister-device)) and remembers the choice. Resolves without doing anything when the adapter can't produce a token. Rejects with a `SublayError` when no user is signed in (`sdk/not-signed-in`, with nothing changed) or the request fails; the choice is saved as "off" before the request, so a later reconcile removes a binding that survived. See [`unregister()` Is a Choice the SDK Remembers](#unregister-is-a-choice-the-sdk-remembers).
 
   On web it reads the device through the same subscribe call as `register()`: the page needs its service worker, and a browser whose permission was since revoked makes it reject.
 </ResponseField>

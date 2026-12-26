@@ -124,7 +124,7 @@ In a space chat, the space's admins and moderators may update it and its admins 
   `true` while the conversation is being fetched. `false` on the first render, before the fetch starts.
 </ResponseField>
 
-<ResponseField name="update" type="(params: Omit<UpdateConversationParams, 'conversationId'>) => Promise<Conversation | undefined>">
+<ResponseField name="update" type="(params: Omit<UpdateConversationParams, 'conversationId'>) => Promise<Conversation>">
   Updates the conversation and puts the result in the store, then resolves to it (with `currentMember` and `memberCount`). Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the update fails. Takes the inputs of [`useUpdateConversation`](/v8/hooks/chat/conversations/use-update-conversation#parameters) without `conversationId`: `name`, `description`, `avatarFile`, `pathParts`, `removeFileIds` and `postingPermission`. Direct conversations can't be updated.
 </ResponseField>
 
@@ -134,10 +134,11 @@ In a space chat, the space's admins and moderators may update it and its admins 
 
 ## Error Codes
 
-`update` and `deleteConversation` reject with a [`SublayError`](/v8/hooks/overview#sublayerror). A suspended user gets a `SuspendedError` from `update` (`code` `user/suspended`); suspension doesn't stop a delete.
+`update` and `deleteConversation` reject with a [`SublayError`](/v8/hooks/overview#sublayerror): the server's error, or `sdk/not-loaded` ([SDK code](/v8/hooks/overview#sdk-error-codes)) before sending when `conversationId` is empty. A suspended user gets a `SuspendedError` from `update` (`code` `user/suspended`); suspension doesn't stop a delete.
 
 | Code | Meaning |
 |---|---|
+| `sdk/not-loaded` | `conversationId` is empty; nothing was sent |
 | `chat/cannot-update-dm`, `chat/cannot-delete-dm` | The conversation is a direct conversation |
 | `chat/forbidden` | The user isn't allowed: not a group admin; in a space chat, not an admin or moderator of the space (update) or not an admin (delete) |
 | `chat/not-a-member` | The user left or was removed from the group |

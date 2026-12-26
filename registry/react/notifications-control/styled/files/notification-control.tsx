@@ -170,7 +170,8 @@ function NotificationControl({
   };
 
   const handleMarkAsRead = (notificationId: string) => {
-    markNotificationAsRead({ notificationId });
+    // A failed mark shows the notification as unread again on its own.
+    markNotificationAsRead({ notificationId }).catch(() => {});
   };
 
   const handleNotificationClick = (
@@ -274,7 +275,10 @@ function NotificationControl({
 
             {unreadAppNotificationsCount > 0 && (
               <button
-                onClick={markAllNotificationsAsRead}
+                onClick={() => {
+                  // A failed mark shows the notifications as unread again on its own.
+                  markAllNotificationsAsRead().catch(() => {});
+                }}
                 style={{
                   background: "transparent",
                   border: "none",

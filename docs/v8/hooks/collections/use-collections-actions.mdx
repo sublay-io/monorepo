@@ -55,7 +55,7 @@ export function SaveToButton({
 
 ### Saving Entities
 
-Both show at once in a list of the collection's entities, and are undone there if the request fails. They then reject with a [`SublayError`](/v8/hooks/overview#sublayerror); the codes are on [`useCollections`](/v8/hooks/collections/use-collections#error-codes).
+Both show at once in a list of the collection's entities, and are undone there if the request fails. They then reject with a [`SublayError`](/v8/hooks/overview#sublayerror); the codes are on [`useCollections`](/v8/hooks/collections/use-collections#error-codes). A missing `collectionId`, `entity` or `entityId` rejects with `sdk/invalid-input` before sending.
 
 <ResponseField name="addToCollection" type="(props: { collectionId: string; entity: Entity }) => Promise<void>">
   Saves an entity into a collection. Takes the whole [entity](/v8/data-models/entity), not its ID. Saving one that is already there changes nothing. In lists loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) and `include: "saved"`, the entity's `saved` then shows the collection.
@@ -67,27 +67,27 @@ Both show at once in a list of the collection's entities, and are undone there i
 
 ### Changing Collections
 
-These three don't reject when the server refuses the change: the failure is logged and nothing changes.
+These three resolve only when the change was made. When the server refuses it, they reject with its error as a [`SublayError`](/v8/hooks/overview#sublayerror) (codes on [`useCollections`](/v8/hooks/collections/use-collections#error-codes)) and nothing changes. A missing argument rejects with `sdk/invalid-input` before sending; a call made with no project rejects without a `code`.
 
-<ResponseField name="createCollection" type="(props: { parentCollectionId: string; name: string }) => Promise<void>">
-  Creates a collection inside the parent you name, and opens it when `useCollections` has a collection open. `name` is 1 to 255 characters after trimming, and no other collection in the same parent may have it. The promise resolves to nothing, also after a failure.
+<ResponseField name="createCollection" type="(props: { parentCollectionId: string; name: string }) => Promise<Collection>">
+  Creates a collection inside the parent you name, and opens it when `useCollections` has a collection open. `name` is 1 to 255 characters after trimming, and no other collection in the same parent may have it. Resolves with the new [collection](/v8/data-models/collection).
 
   If the collections inside that parent weren't loaded yet, call `fetchSubCollections` for the parent afterwards; otherwise only the new one is listed in it.
 </ResponseField>
 
-<ResponseField name="updateCollection" type="(props: { collectionId: string; name: string }) => Promise<void>">
-  Renames a collection, under the same rules for `name`. Pass the new name next to `collectionId`. The root can't be renamed. The new name shows in `useCollections`, and in `saved.collections` of entities in `useEntityList` lists.
+<ResponseField name="updateCollection" type="(props: { collectionId: string; name: string }) => Promise<Collection>">
+  Renames a collection, under the same rules for `name`. Pass the new name next to `collectionId`: changes wrapped in an `update` object reject with `sdk/invalid-input`. Resolves with the renamed collection. The root can't be renamed. The new name shows in `useCollections`, and in `saved.collections` of entities in `useEntityList` lists.
 </ResponseField>
 
-<ResponseField name="deleteCollection" type="(props: { collection: Collection }) => Promise<{ deletedCollectionIds: string[] } | undefined>">
+<ResponseField name="deleteCollection" type="(props: { collection: Collection }) => Promise<{ deletedCollectionIds: string[] }>">
   Deletes a collection and every collection inside it, at any depth. Takes the whole [collection](/v8/data-models/collection). The entities saved in them aren't deleted. The root can't be deleted.
 
-  Resolves to the IDs of all the deleted collections, or to `undefined` when the delete failed. If the open collection was deleted, the last one opened before it that still exists is opened. Entities in `useEntityList` lists drop the deleted collections from `saved.collections`; `isSaved` stays `true` only while another collection is listed.
+  Resolves with the IDs of all the deleted collections. If the open collection was deleted, the last one opened before it that still exists is opened. Entities in `useEntityList` lists drop the deleted collections from `saved.collections`; `isSaved` stays `true` only while another collection is listed.
 </ResponseField>
 
 ### Loading
 
-The results show in `useCollections`; the functions themselves resolve to nothing. They don't reject: a failure is logged.
+The results show in `useCollections`; the functions themselves resolve to nothing. They are loads and never reject: a failure is logged, what was loaded stays, and the failure is in `error` of [`useCollections`](/v8/hooks/collections/use-collections) until the next successful load.
 
 <ResponseField name="fetchRootCollection" type="() => Promise<void>">
   Loads the user's root collection, creating it if they have none, and opens it. `useCollections` does this by itself. Call it to try again after a failure, or to refresh the root's `entityCount` while the root is open. The endpoint allows 10 requests per 5 minutes per IP.

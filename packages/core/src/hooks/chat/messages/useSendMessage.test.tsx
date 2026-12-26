@@ -248,10 +248,14 @@ describe("useSendMessage", () => {
     );
 
     axiosPrivate.mockError("post", 500, { message: "Internal error" });
+    // The rejection is the report: nothing is logged as well.
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(result.current({ content: "hi" })).rejects.toMatchObject({
       status: 500,
     });
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
 
     const messages = selectMessages("conversation-1")(store.getState());
     expect(messages).toHaveLength(1);
@@ -344,5 +348,16 @@ describe("useSendMessage sends fields as given", () => {
     expect(json.body).toHaveProperty("gif");
     expect(form.has("gif")).toBe(false);
     expect([...form.values()]).not.toContain("null");
+  });
+
+  it("rejects sdk/not-loaded without a conversationId, before adding anything", async () => {
+    const { result, store, axiosPrivate } = renderHookWithAxios(() =>
+      useSendMessage({ conversationId: "" }),
+    );
+    await expect(result.current({ content: "Hi" })).rejects.toMatchObject({
+      name: "SublayError",
+      code: "sdk/not-loaded",
+    });
+    expect(axiosPrivate.calls("post")).toHaveLength(0);
   });
 });

@@ -283,14 +283,18 @@ The examples use React on the web. React Native and Expo work the same way — s
       if (!user) return <span>{reactionCounts.like ?? 0} likes</span>;
 
       return (
-        <button onClick={() => toggleReaction({ reactionType: "like" })} disabled={loading}>
+        <button
+          // On failure the like is undone on screen; the rejection carries the error.
+          onClick={() => toggleReaction({ reactionType: "like" }).catch(console.error)}
+          disabled={loading}
+        >
           {currentReaction === "like" ? "Liked" : "Like"} · {reactionCounts.like ?? 0}
         </button>
       );
     }
     ```
 
-    `toggleReaction` doesn't reject: a refused reaction is undone on screen. The reaction types are `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` and `funny`. See [Reactions](/v8/sdk/reactions/overview).
+    When a toggle fails, the reaction is undone on screen and `toggleReaction` rejects with the error, so catch it. The reaction types are `upvote`, `downvote`, `like`, `love`, `wow`, `sad`, `angry` and `funny`. See [Reactions](/v8/sdk/reactions/overview).
   </Step>
 
   <Step title="Put it together">

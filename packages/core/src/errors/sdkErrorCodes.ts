@@ -20,7 +20,9 @@ import { SublayError } from "./SublayError";
  *   sending it (a comment that's too short, an id that isn't a UUID, a missing
  *   argument, changes wrapped in an `update` object).
  * - `inProgress` (`"sdk/in-progress"`): the same action is already running on
- *   this hook.
+ *   this hook (or, for Expo OAuth, another sign-in session is already open).
+ * - `canceled` (`"sdk/canceled"`): the user canceled (Expo OAuth: the browser
+ *   was closed or dismissed).
  */
 export const SDK_ERROR_CODES = {
   notSignedIn: "sdk/not-signed-in",
@@ -28,6 +30,7 @@ export const SDK_ERROR_CODES = {
   notLoaded: "sdk/not-loaded",
   invalidInput: "sdk/invalid-input",
   inProgress: "sdk/in-progress",
+  canceled: "sdk/canceled",
 } as const;
 
 /** One of the {@link SDK_ERROR_CODES} values. */

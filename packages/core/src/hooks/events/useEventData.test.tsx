@@ -89,16 +89,26 @@ describe("useEventData", () => {
     expect(result.current.event?.files).toBe(files);
   });
 
-  it("no-ops updateEvent when there is no event yet", async () => {
+  it("every action rejects with sdk/not-loaded, before sending, when there is no event yet", async () => {
     const { result, axiosPrivate } = renderHookWithAxios(() => useEventData({} as any));
 
-    let returned;
-    await act(async () => {
-      returned = await result.current.updateEvent({ title: "New" });
-    });
-
-    expect(returned).toBeUndefined();
-    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+    for (const run of [
+      () => result.current.updateEvent({ title: "New" }),
+      // Not loaded wins over a wrapped `update` object.
+      () => result.current.updateEvent({ update: { title: "New" } } as any),
+      () => result.current.deleteEvent(),
+      () => result.current.cancelEvent(),
+      () => result.current.setRsvp("going"),
+      () => result.current.withdrawRsvp(),
+    ]) {
+      await expect(run()).rejects.toMatchObject({
+        name: "SublayError",
+        code: "sdk/not-loaded",
+      });
+    }
+    for (const method of ["patch", "delete", "post", "put"] as const) {
+      expect(axiosPrivate.calls(method)).toHaveLength(0);
+    }
   });
 
   it("deletes the event via deleteEvent and sets it to null", async () => {
@@ -337,17 +347,18 @@ describe("useEventData", () => {
     expect(axiosPrivate.calls("get")).toHaveLength(2);
   });
 
-  it("does not throw when updateEvent's request fails", async () => {
+  it("rejects with the server's error when updateEvent's request fails, leaving the event as it was", async () => {
     const event = makeEvent({ id: "event-1" });
     const { result, axiosPrivate } = renderHookWithAxios(() => useEventData({ event }));
 
-    axiosPrivate.mockError("patch", 500, { message: "Internal error" });
+    axiosPrivate.mockError("patch", 500, { error: "Internal error" });
 
-    await expect(
-      act(async () => {
-        await result.current.updateEvent({ title: "New" });
-      }),
-    ).resolves.not.toThrow();
+    let caught: unknown;
+    await act(async () => {
+      caught = await result.current.updateEvent({ title: "New" }).catch((e: unknown) => e);
+    });
+    expect(caught).toMatchObject({ name: "SublayError", status: 500, message: "Internal error" });
+    expect(result.current.event).toEqual(event);
   });
 
   // REGRESSION: an inline `include` array is a fresh reference every render.

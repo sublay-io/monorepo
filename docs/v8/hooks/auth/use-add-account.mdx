@@ -32,7 +32,7 @@ function AddAccountButton() {
   const { addAccount, canAddAccount } = useAddAccount();
 
   return (
-    <button onClick={addAccount} disabled={!canAddAccount}>
+    <button onClick={() => addAccount().catch(() => {})} disabled={!canAddAccount}>
       Add Account
     </button>
   );
@@ -47,7 +47,7 @@ function AddAccountButton() {
   const { addAccount, canAddAccount } = useAddAccount();
 
   return (
-    <Button title="Add Account" onPress={addAccount} disabled={!canAddAccount} />
+    <Button title="Add Account" onPress={() => addAccount().catch(() => {})} disabled={!canAddAccount} />
   );
 }
 ```
@@ -55,7 +55,7 @@ function AddAccountButton() {
 
 ## Returns
 
-<ResponseField name="addAccount" type="function">
+<ResponseField name="addAccount" type="() => Promise<void>">
   Clears the current access token, refresh token, and user state from Redux,
   along with the outgoing account's cached API data and account-scoped feature
   state. The existing accounts map is preserved. After calling this function,
@@ -74,7 +74,14 @@ function AddAccountButton() {
   session behind it. Re-tapping that same account in a switcher signs back into
   it rather than no-opping.
 
-  A no-op when `canAddAccount` is `false`.
+  The session is cleared as soon as it is called; the promise then resolves.
+  When `canAddAccount` is `false` (the
+  [account limit](/v8/sdk/authentication/multi-account) is reached) it changes
+  nothing and rejects with a [`SublayError`](/v8/hooks/overview#sublayerror)
+  with code `sdk/invalid-state`. It never throws synchronously. It reads
+  `canAddAccount` from the same render, so a button disabled while
+  `canAddAccount` is `false`, as in the example, never sees the rejection; the
+  example catches it anyway.
 </ResponseField>
 
 <ResponseField name="canAddAccount" type="boolean">

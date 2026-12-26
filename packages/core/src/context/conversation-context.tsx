@@ -214,8 +214,14 @@ export const ConversationProvider: React.FC<ConversationProviderProps> = ({
     if (last?.conversationId === conversationId && last.messageId === newestMessageId) {
       return;
     }
-    lastMarkedRef.current = { conversationId, messageId: newestMessageId };
-    mark({ messageId: newestMessageId });
+    const marked = { conversationId, messageId: newestMessageId };
+    lastMarkedRef.current = marked;
+    // The SDK's own call: never rejects out. A failure is logged and forgotten,
+    // so the same message is marked again the next time this effect runs.
+    mark({ messageId: newestMessageId }).catch((err) => {
+      if (lastMarkedRef.current === marked) lastMarkedRef.current = null;
+      handleError(err, "Failed to mark conversation as read:");
+    });
   }, [projectId, conversationId, newestMessageId, mark]);
 
   // ── Reconnect handler ──────────────────────────────────────────────────────

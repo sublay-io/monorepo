@@ -2,6 +2,7 @@ import { useState, useCallback } from "react";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
 import { SublayError, toSublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 
 export interface OAuthIdentity {
   id: string;
@@ -18,6 +19,10 @@ export interface UseOAuthIdentitiesValues {
   identities: OAuthIdentity[];
   hasPassword: boolean;
   fetchIdentities: () => Promise<void>;
+  /**
+   * Unlinks an identity and removes it from `identities`. Rejects with a
+   * `SublayError` on failure, also set in `error`.
+   */
   unlinkIdentity: ({ identityId }: { identityId: string }) => Promise<void>;
   loading: boolean;
   error: SublayError | null;
@@ -50,15 +55,23 @@ function useOAuthIdentities(): UseOAuthIdentitiesValues {
   }, [projectId, axios]);
 
   const unlinkIdentity = useCallback(
-    async ({ identityId }: { identityId: string }) => {
-      if (!projectId) return;
+    async ({ identityId }: { identityId: string }): Promise<void> => {
+      if (!projectId) {
+        throw new SublayError("No project specified");
+      }
+      if (!identityId) {
+        throw sdkError(SDK_ERROR_CODES.invalidInput, "[Sublay] unlinkIdentity: no identityId.");
+      }
       setLoading(true);
       setError(null);
       try {
         await axios.delete(`/${projectId}/oauth/identities/${identityId}`);
         setIdentities((prev) => prev.filter((i) => i.id !== identityId));
       } catch (err) {
-        setError(toSublayError(err));
+        // Still set for apps that render `error`; the rejection is the report.
+        const sublayError = toSublayError(err);
+        setError(sublayError);
+        throw sublayError;
       } finally {
         setLoading(false);
       }

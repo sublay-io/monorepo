@@ -14,6 +14,7 @@ import {
   useDeleteSpaceMutation,
 } from "../../store/api/spacesApi";
 import { handleError as handleErrorUtil } from "../../utils/handleError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 import useProject from "../projects/useProject";
 import type {
   Space,
@@ -68,7 +69,7 @@ export interface DeleteSpaceOptions {
 
 export interface UseSpaceListActionsValues {
   fetchSpaces: (props: { listId: string } & FetchSpacesOptions) => Promise<Space[] | null>;
-  createSpace: (props: { listId: string } & CreateSpaceOptions) => Promise<SpaceWithPermissions | undefined>;
+  createSpace: (props: { listId: string } & CreateSpaceOptions) => Promise<SpaceWithPermissions>;
   deleteSpace: (props: { listId: string } & DeleteSpaceOptions) => Promise<void>;
 }
 
@@ -153,7 +154,7 @@ export function useSpaceListActionsWithGuard() {
     async ({
       listId,
       ...options
-    }: { listId: string } & CreateSpaceOptions): Promise<SpaceWithPermissions | undefined> => {
+    }: { listId: string } & CreateSpaceOptions): Promise<SpaceWithPermissions> => {
       if (!projectId) {
         throw new SublayError("No project ID available");
       }
@@ -177,11 +178,6 @@ export function useSpaceListActionsWithGuard() {
 
         return newSpace;
       } catch (err) {
-        console.error(
-          `[SpaceListActions] Failed to create space for listId: ${listId}`,
-          err
-        );
-        handleErrorUtil(err, "Failed to create space:");
         throw toSublayError(err);
       }
     },
@@ -196,7 +192,10 @@ export function useSpaceListActionsWithGuard() {
       }
 
       if (!options.spaceId) {
-        throw new SublayError("Space ID is required");
+        throw sdkError(
+          SDK_ERROR_CODES.invalidInput,
+          "Space ID is required"
+        );
       }
 
       try {
@@ -213,11 +212,6 @@ export function useSpaceListActionsWithGuard() {
           })
         );
       } catch (err) {
-        console.error(
-          `[SpaceListActions] Failed to delete space for listId: ${listId}`,
-          err
-        );
-        handleErrorUtil(err, "Failed to delete space:");
         throw toSublayError(err);
       }
     },

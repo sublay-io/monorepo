@@ -5,7 +5,6 @@ import { selectUser } from "../../../store/slices/userSlice";
 import { selectUser as selectAuthUser } from "../../../store/slices/authSlice";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
-import { handleError } from "../../../utils/handleError";
 import { SublayError, toSublayError } from "../../../errors/SublayError";
 
 export interface DeleteMessageParams {
@@ -41,7 +40,6 @@ function useDeleteMessage(): (params: DeleteMessageParams) => Promise<void> {
           })
         );
       } catch (err) {
-        handleError(err, "Failed to delete message");
         throw toSublayError(err);
       }
     },

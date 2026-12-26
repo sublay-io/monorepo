@@ -12,26 +12,28 @@ icon: "plug"
 
 ## Overview
 
-`useReactionToggle` holds the state of one reaction bar: the signed-in user's reaction to an entity or a comment, and the counts. Choosing a type adds it, choosing another replaces it, and choosing the current one removes it. The change shows at once, and is undone if the request fails.
+`useReactionToggle` holds the state of one reaction bar: the signed-in user's reaction to an entity or a comment, and the counts. Choosing a type adds it, choosing another replaces it, and choosing the current one removes it. The change shows at once, and is undone if the request fails; `toggleReaction` then rejects with the error.
 
 Use a sibling instead when you want:
 
-- to know why a reaction was refused: [`useAddReaction`](/v8/hooks/reactions/use-add-reaction) and [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction), which reject with the error;
+- to set or remove one reaction without the bar's state: [`useAddReaction`](/v8/hooks/reactions/use-add-reaction) and [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction);
 - the users who reacted: [`useFetchEntityReactionsWrapper`](/v8/hooks/reactions/use-fetch-entity-reactions-wrapper) or [`useFetchCommentReactionsWrapper`](/v8/hooks/reactions/use-fetch-comment-reactions-wrapper).
 
-It works signed out too, to show the counts. Toggling needs a signed-in user: without one the request fails and the change is undone.
+It works signed out too, to show the counts. Toggling needs a signed-in user: without one `toggleReaction` rejects with `sdk/not-signed-in` and nothing changes.
 
 A reaction also changes the author's [reputation](/v8/data-models/reaction#reactiontype) and notifies them, as with [`useAddReaction`](/v8/hooks/reactions/use-add-reaction).
 
 ## Usage Example
 
 ```tsx
-import { useReactionToggle, useUser, type Entity } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useReactionToggle, useUser, type Entity, type ReactionType } from "@sublay/react-js";
 
 const reactions = ["upvote", "like", "love", "wow", "funny"] as const;
 
 function ReactionBar({ entity }: { entity: Entity }) {
   const { user } = useUser();
+  const [message, setMessage] = useState<string | null>(null);
   const { currentReaction, reactionCounts, toggleReaction, loading } =
     useReactionToggle({
       targetType: "entity",
@@ -40,18 +42,29 @@ function ReactionBar({ entity }: { entity: Entity }) {
       initialReactionCounts: entity.reactionCounts,
     });
 
+  const toggle = async (reactionType: ReactionType) => {
+    setMessage(null);
+    try {
+      await toggleReaction({ reactionType });
+    } catch (err) {
+      // The reaction and counts are already back to what they were.
+      setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+    }
+  };
+
   return (
     <div>
       {reactions.map((type) => (
         <button
           key={type}
-          onClick={() => toggleReaction({ reactionType: type })}
+          onClick={() => toggle(type)}
           disabled={!user || loading}
           aria-pressed={currentReaction === type}
         >
           {type} ({reactionCounts[type] ?? 0})
         </button>
       ))}
+      {message && <p>{message}</p>}
     </div>
   );
 }
@@ -69,7 +82,7 @@ export function EntityReactions({ entity }: { entity: Entity }) {
 </ParamField>
 
 <ParamField body="targetId" type="string | undefined" required>
-  The ID of the entity or comment. While it is `undefined`, toggling does nothing.
+  The ID of the entity or comment. While it is `undefined`, `toggleReaction` rejects with `sdk/not-loaded`.
 </ParamField>
 
 <ParamField body="initialReaction" type="ReactionType | null">
@@ -90,17 +103,19 @@ export function EntityReactions({ entity }: { entity: Entity }) {
   The count of each type. Changes as soon as `toggleReaction` is called, then takes the server's answer. A type can be missing when the initial counts were: read it with `?? 0`.
 </ResponseField>
 
-<ResponseField name="toggleReaction" type="(props: { reactionType: ReactionType }) => Promise<Entity | Comment | null>">
-  Adds, replaces or removes the reaction. Resolves to the updated entity or comment, and never rejects. Resolves to `null` when the request failed, when there is no `targetId`, or when another toggle was still running and the call was ignored.
+<ResponseField name="toggleReaction" type="(props: { reactionType: ReactionType }) => Promise<Entity | Comment>">
+  Adds, replaces or removes the reaction. Resolves with the updated entity or comment. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails, after the reaction and counts went back (see [When a Toggle Fails](#when-a-toggle-fails)). Refused before sending, with nothing shown, in this order: no signed-in user → `sdk/not-signed-in`; no `targetId` → `sdk/not-loaded`; a toggle already running for this target and user → `sdk/in-progress`.
 </ResponseField>
 
 <ResponseField name="loading" type="boolean">
-  `true` while a toggle is running. Calls made meanwhile are ignored, so disable the buttons with it.
+  `true` while a toggle for the current target and user is running. A second call meanwhile rejects with `sdk/in-progress`, so disable the buttons with it.
 </ResponseField>
 
 ## When a Toggle Fails
 
-The reaction and the counts go back to what they were. The error goes to the console, and `toggleReaction` resolves to `null`. The hook doesn't return the error: to show why, for example to a [suspended](/v8/sdk/moderation/suspensions) user, use [`useAddReaction`](/v8/hooks/reactions/use-add-reaction) and [`useRemoveReaction`](/v8/hooks/reactions/use-remove-reaction).
+The reaction and the counts go back to what they were before the call, and `toggleReaction` rejects with the error, such as a [suspended](/v8/sdk/moderation/suspensions) user's `SuspendedError`. The hook has no `error` field: the rejection is the report, so catch it where you call `toggleReaction`. If something replaced the shown values while the request was out (new `initialReaction` or `initialReactionCounts`, for example after a refetch), those stay and nothing is reverted.
+
+If `targetId` or the signed-in user changes while a toggle is running, its result or revert isn't shown on the new target, and the new target's first toggle isn't refused. The promise still resolves or rejects as usual.
 
 ## What Stays in Step
 
@@ -108,7 +123,7 @@ The hook takes its state from `initialReaction` and `initialReactionCounts`, and
 
 A successful toggle on an entity also updates it in every list loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list). Nothing else updates: the comment in a comment section, or an entity you fetched yourself, keeps its old values. A bar that unmounts and mounts again starts from those old values until you reload the item or copy `userReaction` and `reactionCounts` from the result into it.
 
-Give the component a `key` made of the user and the item, as in the example. Then each item and each signed-in user starts from its own values, and a toggle still running for one item can't land on another.
+Give the component a `key` made of the user and the item, as in the example. Then each item and each signed-in user starts from its own component state.
 
 ## See Also
 

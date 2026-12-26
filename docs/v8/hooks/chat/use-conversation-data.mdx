@@ -216,7 +216,7 @@ Passed to the hook, as one object.
 </ResponseField>
 
 <ResponseField name="mark" type="({ messageId }: { messageId: string }) => Promise<void>">
-  Marks the conversation read up to a message, and clears its unread count locally at once. Never rejects: a failure is logged. See [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read).
+  Marks the conversation read up to a message, and clears its unread count locally at once. Rejects with a `SublayError` when the request fails; the local clear stays. `useConversationData` never calls it for you; a `ConversationProvider` calls it itself and catches its failures. See [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read).
 </ResponseField>
 
 <ResponseField name="typingUsers" type="string[]">
@@ -233,7 +233,7 @@ Passed to the hook, as one object.
 
 ## Error Codes
 
-Loading never rejects: failures land in `messagesError` and `membersError`. `send` rejects with the codes of [`useSendMessage`](/v8/hooks/chat/messages/use-send-message#error-codes), and `addMember`, `removeMember`, `leave` and `changeRole` with those of [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members#error-codes).
+Loading never rejects: failures land in `messagesError` and `membersError`. `send` rejects with the codes of [`useSendMessage`](/v8/hooks/chat/messages/use-send-message#error-codes), and `addMember`, `removeMember`, `leave` and `changeRole` with those of [`useConversationMembers`](/v8/hooks/chat/conversations/use-conversation-members#error-codes). `mark` rejects with the server's error, or before sending with `sdk/not-loaded` (no conversation) or `sdk/invalid-input` (no `messageId`); see [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read).
 
 ## useConversationContext
 

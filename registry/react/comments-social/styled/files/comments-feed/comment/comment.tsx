@@ -64,7 +64,8 @@ const Comment = React.memo(
         return;
       }
 
-      toggleReaction({ reactionType: "like" });
+      // A failed toggle puts the reaction back on its own.
+      toggleReaction({ reactionType: "like" }).catch(() => {});
     };
 
     const handleRemoveCommentUpvote = () => {
@@ -73,7 +74,8 @@ const Comment = React.memo(
         return;
       }
 
-      toggleReaction({ reactionType: "like" });
+      // A failed toggle puts the reaction back on its own.
+      toggleReaction({ reactionType: "like" }).catch(() => {});
     };
 
     const userUpvotedComment = currentReaction === "like";
@@ -158,7 +160,7 @@ const Comment = React.memo(
             {isUnavailable ? (
               currentReaction && (
                 <button
-                  onClick={() => toggleReaction({ reactionType: currentReaction })}
+                  onClick={() => toggleReaction({ reactionType: currentReaction }).catch(() => {})}
                   style={{
                     ...resetButton,
                     fontSize: 12,

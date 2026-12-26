@@ -3,6 +3,7 @@ import { setTokens, setInitialized } from "../../store/slices/authSlice";
 import { completeOAuthSignInThunk } from "../../store/slices/authThunks";
 import { getAuthorizedTokenForAccount } from "../../config/authGate";
 import { SublayError, toSublayError, sublayErrorFromResponse } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 
 /**
  * Platform-agnostic OAuth helpers shared by the web (`@sublay/react-js`) and
@@ -73,7 +74,10 @@ export async function requestOAuthAuthorizationUrl({
     // anything could wait.
     const token = await getAuthorizedTokenForAccount(accessToken ?? null);
     if (!token) {
-      throw new SublayError("Must be authenticated to link an OAuth provider.");
+      throw sdkError(
+        SDK_ERROR_CODES.notSignedIn,
+        "Must be authenticated to link an OAuth provider."
+      );
     }
     headers["Authorization"] = `Bearer ${token}`;
   }

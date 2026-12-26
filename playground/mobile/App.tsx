@@ -104,6 +104,8 @@ function SublayRoot({ projectId }: { projectId: string }) {
         userData: { id: username, username },
       });
       setToken(signed ?? undefined);
+    } catch (err) {
+      console.error("Couldn't sign the testing token:", err);
     } finally {
       setSigningIn(false);
     }

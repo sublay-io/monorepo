@@ -325,27 +325,31 @@ Only memberships count. A space the user runs only through a role in a space abo
 
 ```tsx
 import { useState } from "react";
-import { useSpaceList, useUser } from "@sublay/react-js";
+import { isSublayError, useSpaceList, useUser } from "@sublay/react-js";
 
 export function QuickCreateSpace() {
   const { user } = useUser();
   const { createSpace } = useSpaceList({ listId: "directory" });
   const [name, setName] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   if (!user) return null; // only signed-in users can create a space
 
   const handleCreate = async () => {
-    const space = await createSpace({ name, requireJoinApproval: false });
-    setFailed(!space); // resolves to undefined when it fails
-    if (space) setName("");
+    setMessage(null);
+    try {
+      await createSpace({ name, requireJoinApproval: false });
+      setName("");
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Couldn't create it. Try again.");
+    }
   };
 
   return (
     <>
       <input value={name} onChange={(e) => setName(e.target.value)} />
       <button onClick={handleCreate}>Create</button>
-      {failed && <p>Couldn't create it. Try again.</p>}
+      {message && <p>{message}</p>}
     </>
   );
 }
@@ -353,7 +357,7 @@ export function QuickCreateSpace() {
 
 - **Placement.** The new space goes first in the list, or last with `insertPosition: "last"`, whatever the list's filters and sort, and even if it is private. To create a sub-space, pass `parentSpaceId`: it isn't taken from the list's filter.
 - **Deleting.** `deleteSpace({ spaceId })` removes the space from the list. Only its owner can delete a space, with every space below it, so show the button only where `space.userId` is the user's ID.
-- **Failures.** Neither rejects. A failure is logged, `createSpace` resolves to `undefined`, and `deleteSpace` leaves the space in the list. When you need the reason, use [`useCreateSpace`](/v8/hooks/spaces/use-create-space) and [`useDeleteSpace`](/v8/hooks/spaces/use-delete-space), then call `refetch()`.
+- **Results and failures.** `createSpace` resolves with the new space and `deleteSpace` once the space is deleted. On failure each rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror) and the list stays as it was; `deleteSpace` without a `spaceId` rejects with `sdk/invalid-input` before sending.
 - **Images.** `createSpace` here sends none. The [form in the Overview](/v8/sdk/spaces/overview#creating-a-space) uploads an avatar and a banner.
 
 ## What Updates by Itself

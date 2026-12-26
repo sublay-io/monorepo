@@ -10,6 +10,7 @@ import { handleError } from "../../../utils/handleError";
 import { SpaceReputationContextParams } from "../../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../../utils/spaceReputationParams";
 import { SublayError, toSublayError } from "../../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../../errors/sdkErrorCodes";
 
 export interface UseConversationMembersProps extends SpaceReputationContextParams {
   conversationId: string;
@@ -192,7 +193,12 @@ function useConversationMembers({
   const addMember = useCallback(
     async ({ userId }: { userId: string }): Promise<ConversationMember> => {
       if (!projectId) throw new SublayError("No projectId available.");
-      if (!conversationId) throw new SublayError("No conversationId provided.");
+      if (!conversationId) {
+        throw sdkError(SDK_ERROR_CODES.notLoaded, "[Sublay] addMember: no conversationId.");
+      }
+      if (!userId) {
+        throw sdkError(SDK_ERROR_CODES.invalidInput, "[Sublay] addMember: no userId.");
+      }
       try {
         const response = await axios.post(
           `/${projectId}/chat/conversations/${conversationId}/members`,
@@ -202,7 +208,6 @@ function useConversationMembers({
         setMembers((prev) => mergeMember(prev, newMember));
         return newMember;
       } catch (err) {
-        handleError(err, "Failed to add member");
         throw toSublayError(err);
       }
     },
@@ -210,29 +215,36 @@ function useConversationMembers({
   );
 
   const removeMember = useCallback(
-    async ({ userId }: { userId: string }) => {
-      if (!projectId || !conversationId) return;
+    async ({ userId }: { userId: string }): Promise<void> => {
+      if (!projectId) throw new SublayError("No projectId available.");
+      if (!conversationId) {
+        throw sdkError(SDK_ERROR_CODES.notLoaded, "[Sublay] removeMember: no conversationId.");
+      }
+      if (!userId) {
+        throw sdkError(SDK_ERROR_CODES.invalidInput, "[Sublay] removeMember: no userId.");
+      }
       try {
         await axios.delete(
           `/${projectId}/chat/conversations/${conversationId}/members/${userId}`
         );
         setMembers((prev) => prev.filter((m) => m.userId !== userId));
       } catch (err) {
-        handleError(err, "Failed to remove member");
         throw toSublayError(err);
       }
     },
     [projectId, conversationId, axios]
   );
 
-  const leave = useCallback(async () => {
-    if (!projectId || !conversationId) return;
+  const leave = useCallback(async (): Promise<void> => {
+    if (!projectId) throw new SublayError("No projectId available.");
+    if (!conversationId) {
+      throw sdkError(SDK_ERROR_CODES.notLoaded, "[Sublay] leave: no conversationId.");
+    }
     try {
       await axios.delete(
         `/${projectId}/chat/conversations/${conversationId}/members/me`
       );
     } catch (err) {
-      handleError(err, "Failed to leave conversation");
       throw toSublayError(err);
     }
   }, [projectId, conversationId, axios]);
@@ -257,7 +269,12 @@ function useConversationMembers({
       role: ConversationMemberRole;
     }): Promise<ConversationMember> => {
       if (!projectId) throw new SublayError("No projectId available.");
-      if (!conversationId) throw new SublayError("No conversationId provided.");
+      if (!conversationId) {
+        throw sdkError(SDK_ERROR_CODES.notLoaded, "[Sublay] changeRole: no conversationId.");
+      }
+      if (!userId) {
+        throw sdkError(SDK_ERROR_CODES.invalidInput, "[Sublay] changeRole: no userId.");
+      }
       try {
         const response = await axios.patch(
           `/${projectId}/chat/conversations/${conversationId}/members/${userId}/role`,
@@ -269,7 +286,6 @@ function useConversationMembers({
         );
         return updated;
       } catch (err) {
-        handleError(err, "Failed to change member role");
         throw toSublayError(err);
       }
     },

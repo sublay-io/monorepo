@@ -3,7 +3,8 @@ import { useSublayDispatch } from "../../store/hooks";
 import { clearUnread } from "../../store/slices/chatSlice";
 import useAxiosPrivate from "../../config/useAxiosPrivate";
 import useProject from "../projects/useProject";
-import { handleError } from "../../utils/handleError";
+import { SublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 
 export interface UseMarkConversationAsReadProps {
   conversationId: string;
@@ -15,6 +16,10 @@ export interface UseMarkConversationAsReadProps {
  * yourself to mark a conversation read without them. Advances the server-side
  * lastReadAt to the given message's createdAt and resets the local unread
  * count to 0 immediately (optimistic clear).
+ *
+ * Rejects with a `SublayError` when the request fails; the local clear stays
+ * (the user has read the messages). Refused before anything changes: no
+ * `conversationId` → `sdk/not-loaded`, no `messageId` → `sdk/invalid-input`.
  */
 function useMarkConversationAsRead({
   conversationId,
@@ -25,20 +30,25 @@ function useMarkConversationAsRead({
 
   const mark = useCallback(
     async ({ messageId }: { messageId: string }): Promise<void> => {
-      if (!projectId || !conversationId || !messageId) return;
+      if (!projectId) {
+        throw new SublayError("No project specified");
+      }
+      if (!conversationId) {
+        throw sdkError(SDK_ERROR_CODES.notLoaded, "[Sublay] mark: no conversationId.");
+      }
+      if (!messageId) {
+        throw sdkError(SDK_ERROR_CODES.invalidInput, "[Sublay] mark: no messageId.");
+      }
 
-      // Clear unread count locally for immediate UI update
+      // Clear unread count locally for immediate UI update. It stays on a
+      // failure: the user has read the messages, and restoring a snapshot
+      // would wipe unread counts that live updates added meanwhile.
       dispatch(clearUnread(conversationId));
 
-      try {
-        await axios.post(
-          `/${projectId}/chat/conversations/${conversationId}/read`,
-          { messageId }
-        );
-      } catch (err) {
-        // Non-critical — don't re-throw; the local clear still stands
-        handleError(err, "Failed to mark conversation as read");
-      }
+      await axios.post(
+        `/${projectId}/chat/conversations/${conversationId}/read`,
+        { messageId }
+      );
     },
     [projectId, conversationId, axios, dispatch]
   );

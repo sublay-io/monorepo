@@ -33,7 +33,7 @@ describe("useMarkConversationAsRead", () => {
     expect(call.body).toEqual({ messageId: "message-1" });
   });
 
-  it("keeps the optimistic clear even when the server request fails", async () => {
+  it("rejects when the server request fails, and the local clear stays", async () => {
     const preview = makeConversationPreview({ id: "conversation-1", unreadCount: 5 });
 
     const { result, store, axiosPrivate } = renderHookWithAxios(() =>
@@ -45,24 +45,44 @@ describe("useMarkConversationAsRead", () => {
 
     axiosPrivate.mockError("post", 500, { message: "Internal error" });
 
-    await expect(
-      act(async () => {
-        await result.current({ messageId: "message-1" });
-      }),
-    ).resolves.not.toThrow();
+    let caught: unknown;
+    await act(async () => {
+      caught = await result.current({ messageId: "message-1" }).catch((e: unknown) => e);
+    });
+    expect(caught).toMatchObject({ name: "SublayError", status: 500 });
 
     expect(store.getState().sublay.chat.conversationList.items[0].unreadCount).toBe(0);
   });
 
-  it("does nothing when there is no conversation/message/project ID", async () => {
-    const { result, axiosPrivate } = renderHookWithAxios(() =>
+  it("refuses before clearing anything: no conversation → sdk/not-loaded, no message → sdk/invalid-input, no project → code-less", async () => {
+    const preview = makeConversationPreview({ id: "conversation-1", unreadCount: 5 });
+    const noConversation = renderHookWithAxios(() =>
       useMarkConversationAsRead({ conversationId: "" }),
     );
-
-    await act(async () => {
-      await result.current({ messageId: "message-1" });
+    await expect(noConversation.result.current({ messageId: "message-1" })).rejects.toMatchObject({
+      code: "sdk/not-loaded",
     });
+    expect(noConversation.axiosPrivate.calls("post")).toHaveLength(0);
+    resetAxiosMocks();
 
-    expect(axiosPrivate.calls("post")).toHaveLength(0);
+    const noMessage = renderHookWithAxios(() =>
+      useMarkConversationAsRead({ conversationId: "conversation-1" }),
+    );
+    act(() => {
+      noMessage.store.dispatch(setConversationList([preview]));
+    });
+    await expect(noMessage.result.current({ messageId: "" })).rejects.toMatchObject({
+      code: "sdk/invalid-input",
+    });
+    expect(noMessage.store.getState().sublay.chat.conversationList.items[0].unreadCount).toBe(5);
+    resetAxiosMocks();
+
+    const noProject = renderHookWithAxios(
+      () => useMarkConversationAsRead({ conversationId: "conversation-1" }),
+      { projectId: "" },
+    );
+    const caught = await noProject.result.current({ messageId: "message-1" }).catch((e: unknown) => e);
+    expect(caught).toMatchObject({ name: "SublayError" });
+    expect((caught as { code?: string }).code).toBeUndefined();
   });
 });

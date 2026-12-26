@@ -39,32 +39,42 @@ describe("useSignTestingJwt", () => {
     warnSpy.mockRestore();
   });
 
-  it("swallows a server error and returns undefined instead of throwing", async () => {
+  it("rejects with the server's error", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { result, axiosPublic } = renderHookWithAxios(() => useSignTestingJwt());
 
     axiosPublic.mockError("post", 500, { message: "Internal error" });
 
-    const returned = await result.current({
-      projectId: "test-project",
-      privateKey: "secret-key",
-      userData: { id: "user-1" },
-    });
-
-    expect(returned).toBeUndefined();
+    await expect(
+      result.current({
+        projectId: "test-project",
+        privateKey: "secret-key",
+        userData: { id: "user-1" },
+      }),
+    ).rejects.toMatchObject({ name: "SublayError", status: 500 });
   });
 
-  it("returns undefined without making a request when no project ID is passed", async () => {
+  it("returns the same function across renders", () => {
+    const { result, rerender } = renderHookWithAxios(() => useSignTestingJwt());
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
+  });
+
+  it("rejects (no code) without making a request when no project ID is passed", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { result, axiosPublic } = renderHookWithAxios(() => useSignTestingJwt());
 
-    const returned = await result.current({
-      projectId: "",
-      privateKey: "secret-key",
-      userData: { id: "user-1" },
-    });
+    const caught = await result
+      .current({
+        projectId: "",
+        privateKey: "secret-key",
+        userData: { id: "user-1" },
+      })
+      .catch((e: unknown) => e);
 
-    expect(returned).toBeUndefined();
+    expect(caught).toMatchObject({ name: "SublayError", message: "No project specified" });
+    expect((caught as { code?: string }).code).toBeUndefined();
     expect(axiosPublic.calls("post")).toHaveLength(0);
   });
 });

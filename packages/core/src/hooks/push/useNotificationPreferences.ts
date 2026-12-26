@@ -5,9 +5,9 @@ import {
   useGetNotificationPreferencesQuery,
   useUpdateNotificationPreferencesMutation,
 } from "../../store/api/notificationPreferencesApi";
-import { handleError } from "../../utils/handleError";
 import type { PushEventType } from "../../interfaces/PushEventType";
 import { SublayError, toSublayError, rethrowAsSublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 
 export interface UseNotificationPreferencesValues {
   /**
@@ -51,14 +51,19 @@ function useNotificationPreferences(): UseNotificationPreferencesValues {
 
   const updatePreferences = useCallback(
     async ({ disabledTypes }: { disabledTypes: PushEventType[] }): Promise<void> => {
-      if (!projectId || !user) {
-        throw new SublayError("No project ID or authenticated user available");
+      if (!projectId) {
+        throw new SublayError("No project specified");
+      }
+      if (!user) {
+        throw sdkError(
+          SDK_ERROR_CODES.notSignedIn,
+          "[Sublay] updatePreferences: no signed-in user.",
+        );
       }
 
       try {
         await updateMutation({ projectId, disabledTypes }).unwrap().catch(rethrowAsSublayError);
       } catch (err) {
-        handleError(err, "Failed to update notification preferences");
         throw toSublayError(err);
       }
     },

@@ -14,9 +14,11 @@ const dispatch = vi.fn();
 
 vi.mock("@sublay/core", async (importOriginal) => {
   // The real error class and helper: the hook builds its errors with them.
-  const { SublayError, toSublayError } = await importOriginal<typeof import("@sublay/core")>();
+  const { SublayError, SDK_ERROR_CODES, toSublayError } =
+    await importOriginal<typeof import("@sublay/core")>();
   return {
     SublayError,
+    SDK_ERROR_CODES,
     toSublayError,
     useProject: () => useProject(),
     useSublayDispatch: () => useSublayDispatch(),
@@ -60,10 +62,12 @@ describe("useOAuthSignIn (expo)", () => {
     it("requires redirectAfterAuth since there is no window.location default on mobile", async () => {
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.initiateOAuth({ provider: "google" });
+        caught = await result.current.initiateOAuth({ provider: "google" }).catch((e: unknown) => e);
       });
 
+      expect(caught).toMatchObject({ name: "SublayError", code: "sdk/invalid-input" });
       expect(requestOAuthAuthorizationUrl).not.toHaveBeenCalled();
       expect(result.current.error?.message).toBe("redirectAfterAuth is required on mobile.");
     });
@@ -72,13 +76,16 @@ describe("useOAuthSignIn (expo)", () => {
       useProject.mockReturnValue({ projectId: null });
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.initiateOAuth({
+        caught = await result.current.initiateOAuth({
           provider: "google",
           redirectAfterAuth: "myapp://auth/callback",
-        });
+        }).catch((e: unknown) => e);
       });
 
+      expect(caught).toBeInstanceOf(SublayError);
+      expect((caught as SublayError).code).toBeUndefined();
       expect(requestOAuthAuthorizationUrl).not.toHaveBeenCalled();
       expect(result.current.error?.message).toBe("No projectId available.");
     });
@@ -99,11 +106,12 @@ describe("useOAuthSignIn (expo)", () => {
 
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.initiateOAuth({
+        caught = await result.current.initiateOAuth({
           provider: "google",
           redirectAfterAuth: "myapp://auth/callback",
-        });
+        }).catch((e: unknown) => e);
       });
 
       expect(requestOAuthAuthorizationUrl).toHaveBeenCalledWith({
@@ -122,25 +130,67 @@ describe("useOAuthSignIn (expo)", () => {
         projectId: "project-1",
         params: { accessToken: "a1", refreshToken: "r1", error: null, errorDescription: null },
       });
+      expect(caught).toBeUndefined();
       expect(result.current.loading).toBe(false);
       expect(result.current.error).toBeNull();
     });
 
-    it("quietly clears loading without an error when the user cancels/dismisses the browser", async () => {
+    for (const type of ["cancel", "dismiss", "opened"]) {
+      it(`rejects sdk/canceled with error left null when the browser result is "${type}"`, async () => {
+        requestOAuthAuthorizationUrl.mockResolvedValue("https://provider/auth");
+        openAuthSessionAsync.mockResolvedValue({ type });
+
+        const { result } = renderHook(() => useOAuthSignIn());
+
+        let caught: unknown;
+        await act(async () => {
+          caught = await result.current
+            .initiateOAuth({ provider: "google", redirectAfterAuth: "myapp://auth/callback" })
+            .catch((e: unknown) => e);
+        });
+
+        expect(caught).toMatchObject({ name: "SublayError", code: "sdk/canceled" });
+        expect(handleOAuthRedirect).not.toHaveBeenCalled();
+        expect(result.current.loading).toBe(false);
+        expect(result.current.error).toBeNull();
+      });
+    }
+
+    it("rejects sdk/in-progress with error left null when another auth session is open (locked)", async () => {
       requestOAuthAuthorizationUrl.mockResolvedValue("https://provider/auth");
-      openAuthSessionAsync.mockResolvedValue({ type: "dismiss" });
+      openAuthSessionAsync.mockResolvedValue({ type: "locked" });
 
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.initiateOAuth({
-          provider: "google",
-          redirectAfterAuth: "myapp://auth/callback",
-        });
+        caught = await result.current
+          .initiateOAuth({ provider: "google", redirectAfterAuth: "myapp://auth/callback" })
+          .catch((e: unknown) => e);
       });
 
-      expect(handleOAuthRedirect).not.toHaveBeenCalled();
+      expect(caught).toMatchObject({ name: "SublayError", code: "sdk/in-progress" });
       expect(result.current.loading).toBe(false);
+      expect(result.current.error).toBeNull();
+    });
+
+    it("a cancel after a failure leaves error null (cleared when the attempt starts)", async () => {
+      requestOAuthAuthorizationUrl.mockRejectedValueOnce(new Error("network down"));
+      const { result } = renderHook(() => useOAuthSignIn());
+      await act(async () => {
+        await result.current
+          .initiateOAuth({ provider: "google", redirectAfterAuth: "myapp://auth/callback" })
+          .catch(() => undefined);
+      });
+      expect(result.current.error?.message).toBe("network down");
+
+      requestOAuthAuthorizationUrl.mockResolvedValueOnce("https://provider/auth");
+      openAuthSessionAsync.mockResolvedValueOnce({ type: "cancel" });
+      await act(async () => {
+        await result.current
+          .initiateOAuth({ provider: "google", redirectAfterAuth: "myapp://auth/callback" })
+          .catch(() => undefined);
+      });
       expect(result.current.error).toBeNull();
     });
 
@@ -157,13 +207,15 @@ describe("useOAuthSignIn (expo)", () => {
 
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.initiateOAuth({
+        caught = await result.current.initiateOAuth({
           provider: "google",
           redirectAfterAuth: "myapp://auth/callback",
-        });
+        }).catch((e: unknown) => e);
       });
 
+      expect(caught).toMatchObject({ name: "SublayError", code: "access_denied" });
       expect(result.current.error?.message).toBe("access_denied");
       expect(result.current.error?.code).toBe("access_denied");
     });
@@ -178,13 +230,15 @@ describe("useOAuthSignIn (expo)", () => {
 
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.initiateOAuth({
+        caught = await result.current.initiateOAuth({
           provider: "google",
           redirectAfterAuth: "myapp://auth/callback",
-        });
+        }).catch((e: unknown) => e);
       });
 
+      expect(caught).toBeInstanceOf(SublayError);
       expect(result.current.error?.message).toBe("OAuth sign-in failed: no tokens were returned.");
     });
 
@@ -210,11 +264,12 @@ describe("useOAuthSignIn (expo)", () => {
 
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.initiateOAuth({
+        caught = await result.current.initiateOAuth({
           provider: "google",
           redirectAfterAuth: "myapp://auth/callback",
-        });
+        }).catch((e: unknown) => e);
       });
 
       expect(handleOAuthRedirect).toHaveBeenCalledWith({
@@ -227,6 +282,7 @@ describe("useOAuthSignIn (expo)", () => {
           errorDescription: "User cancelled",
         },
       });
+      expect(caught).toMatchObject({ code: "access_denied" });
       expect(result.current.error?.message).toBe("User cancelled");
     });
 
@@ -234,13 +290,15 @@ describe("useOAuthSignIn (expo)", () => {
       requestOAuthAuthorizationUrl.mockRejectedValue(new Error("network down"));
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.initiateOAuth({
+        caught = await result.current.initiateOAuth({
           provider: "google",
           redirectAfterAuth: "myapp://auth/callback",
-        });
+        }).catch((e: unknown) => e);
       });
 
+      expect((caught as SublayError).message).toBe("network down");
       expect(result.current.error?.message).toBe("network down");
       expect(result.current.loading).toBe(false);
     });
@@ -260,16 +318,18 @@ describe("useOAuthSignIn (expo)", () => {
       );
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.linkOAuthProvider({
+        caught = await result.current.linkOAuthProvider({
           provider: "github",
           redirectAfterAuth: "myapp://settings",
-        });
+        }).catch((e: unknown) => e);
       });
 
       expect(requestOAuthAuthorizationUrl).toHaveBeenCalledWith(
         expect.objectContaining({ endpoint: "link", accessToken: null }),
       );
+      expect(caught).toBeInstanceOf(SublayError);
       expect(result.current.error?.message).toBe("Must be authenticated to link an OAuth provider.");
       expect(result.current.loading).toBe(false);
     });
@@ -281,16 +341,18 @@ describe("useOAuthSignIn (expo)", () => {
 
       const { result } = renderHook(() => useOAuthSignIn());
 
+      let caught: unknown;
       await act(async () => {
-        await result.current.linkOAuthProvider({
+        caught = await result.current.linkOAuthProvider({
           provider: "github",
           redirectAfterAuth: "myapp://settings",
-        });
+        }).catch((e: unknown) => e);
       });
 
       expect(requestOAuthAuthorizationUrl).toHaveBeenCalledWith(
         expect.objectContaining({ endpoint: "link", accessToken: "access-token-1" }),
       );
+      expect(caught).toMatchObject({ code: "sdk/canceled" });
     });
   });
 

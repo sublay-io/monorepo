@@ -73,9 +73,10 @@ describe("useUser", () => {
     it("throws without a current user", async () => {
       const { result } = renderHookWithStore(() => useUser(), { projectId: "test-project" });
 
-      await expect(result.current.updateUser({ name: "New" })).rejects.toThrow(
-        "No user available to update",
-      );
+      await expect(result.current.updateUser({ name: "New" })).rejects.toMatchObject({
+        name: "SublayError",
+        code: "sdk/not-signed-in",
+      });
     });
 
     it("throws without a projectId", async () => {

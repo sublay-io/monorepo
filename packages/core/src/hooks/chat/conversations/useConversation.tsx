@@ -13,6 +13,7 @@ import useFetchConversation from "./useFetchConversation";
 import useUpdateConversation from "./useUpdateConversation";
 import { UpdateConversationParams } from "./useUpdateConversation";
 import useDeleteConversation from "./useDeleteConversation";
+import { SDK_ERROR_CODES, sdkError } from "../../../errors/sdkErrorCodes";
 
 export interface UseConversationProps {
   conversationId: string;
@@ -21,7 +22,8 @@ export interface UseConversationProps {
 export interface UseConversationValues {
   conversation: Conversation | null;
   loading: boolean;
-  update: (params: Omit<UpdateConversationParams, "conversationId">) => Promise<Conversation | undefined>;
+  /** Resolves with the updated conversation. No `conversationId` → `sdk/not-loaded`. */
+  update: (params: Omit<UpdateConversationParams, "conversationId">) => Promise<Conversation>;
   deleteConversation: () => Promise<void>;
 }
 
@@ -73,15 +75,21 @@ function useConversation({
   const update = useCallback(
     async (
       params: Omit<UpdateConversationParams, "conversationId">
-    ): Promise<Conversation | undefined> => {
+    ): Promise<Conversation> => {
+      if (!conversationId) {
+        throw sdkError(SDK_ERROR_CODES.notLoaded, "[Sublay] update: no conversationId.");
+      }
       const updated = await _update({ conversationId, ...params });
-      if (updated) dispatch(setConversation(updated));
+      dispatch(setConversation(updated));
       return updated;
     },
     [_update, conversationId, dispatch]
   );
 
-  const deleteConversation = useCallback(async () => {
+  const deleteConversation = useCallback(async (): Promise<void> => {
+    if (!conversationId) {
+      throw sdkError(SDK_ERROR_CODES.notLoaded, "[Sublay] deleteConversation: no conversationId.");
+    }
     await _delete({ conversationId });
   }, [_delete, conversationId]);
 

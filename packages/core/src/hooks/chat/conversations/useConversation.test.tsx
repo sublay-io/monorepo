@@ -156,4 +156,34 @@ describe("useConversation", () => {
     const [call] = axiosPrivate.calls("delete");
     expect(call.url).toBe("/test-project/chat/conversations/conversation-1");
   });
+
+  it("update and deleteConversation reject sdk/not-loaded without a conversationId", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() =>
+      useConversation({ conversationId: "" }),
+    );
+    await expect(result.current.update({ name: "New" })).rejects.toMatchObject({
+      code: "sdk/not-loaded",
+    });
+    await expect(result.current.deleteConversation()).rejects.toMatchObject({
+      code: "sdk/not-loaded",
+    });
+    expect(axiosPrivate.calls("patch")).toHaveLength(0);
+    expect(axiosPrivate.calls("delete")).toHaveLength(0);
+  });
+
+  it("update rejects with the server's error", async () => {
+    const conversation = makeConversation({ id: "conversation-1", currentMember: null });
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useConversation({ conversationId: "conversation-1" }),
+      { beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", conversation) },
+    );
+    await waitFor(() => expect(result.current.conversation).toEqual(conversation));
+
+    axiosPrivate.mockError("patch", 403, { error: "No.", code: "chat/forbidden" });
+    await expect(result.current.update({ name: "New" })).rejects.toMatchObject({
+      name: "SublayError",
+      code: "chat/forbidden",
+    });
+    expect(result.current.conversation).toEqual(conversation);
+  });
 });

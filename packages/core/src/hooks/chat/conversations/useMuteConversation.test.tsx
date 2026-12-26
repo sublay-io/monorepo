@@ -160,19 +160,21 @@ describe("useMuteConversation", () => {
 
     await expect(
       result.current.muteConversation({ conversationId: "conversation-1", duration: "8h" }),
-    ).rejects.toThrow("No project ID or authenticated user available");
+    ).rejects.toMatchObject({ name: "SublayError", code: "sdk/not-signed-in" });
     expect(fetchHandle.fetchMock).not.toHaveBeenCalled();
   });
 
-  it("throws without a project id, and sends nothing", async () => {
+  it("throws (no code) without a project id, and sends nothing", async () => {
     const { result } = renderHookWithStore(() => useMuteConversation(), {
       projectId: "",
       store: storeWithUser(),
     });
 
-    await expect(
-      result.current.muteConversation({ conversationId: "conversation-1", duration: "8h" }),
-    ).rejects.toThrow("No project ID or authenticated user available");
+    const caught = await result.current
+      .muteConversation({ conversationId: "conversation-1", duration: "8h" })
+      .catch((e: unknown) => e);
+    expect(caught).toMatchObject({ name: "SublayError", message: "No project specified" });
+    expect((caught as { code?: string }).code).toBeUndefined();
     expect(fetchHandle.fetchMock).not.toHaveBeenCalled();
   });
 
@@ -183,11 +185,11 @@ describe("useMuteConversation", () => {
 
     await expect(
       result.current.muteConversation({ conversationId: "", duration: "8h" }),
-    ).rejects.toThrow("Please pass a conversationId.");
+    ).rejects.toMatchObject({ code: "sdk/invalid-input" });
     expect(fetchHandle.fetchMock).not.toHaveBeenCalled();
   });
 
-  it("logs and rethrows when the server rejects the mute", async () => {
+  it("rethrows, without logging, when the server rejects the mute", async () => {
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     fetchHandle.fetchMock.mockResolvedValueOnce(
       jsonResponse({ error: "You are not an active member of this conversation.", code: "chat/not-a-member" }, 403),
@@ -202,8 +204,7 @@ describe("useMuteConversation", () => {
       result.current.muteConversation({ conversationId: "conversation-1", duration: "8h" }),
     ).rejects.toMatchObject({ status: 403 });
 
-    expect(consoleSpy).toHaveBeenCalled();
-    expect(String(consoleSpy.mock.calls[0][0])).toContain("Failed to mute conversation");
+    expect(consoleSpy).not.toHaveBeenCalled();
     await waitFor(() => expect(result.current.muting).toBe(false));
   });
 });

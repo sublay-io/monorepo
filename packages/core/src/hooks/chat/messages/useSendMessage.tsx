@@ -29,6 +29,7 @@ import {
   type ImageListUpload,
 } from "../../../utils/uploads";
 import { SublayError, toSublayError } from "../../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../../errors/sdkErrorCodes";
 import { authUserToSummary } from "../../../utils/userSummary";
 
 export interface SendMessageParams extends SpaceReputationContextParams {
@@ -108,7 +109,9 @@ function useSendMessage({
       spaceReputation,
     }: SendMessageParams): Promise<SendMessageResult> => {
       if (!projectId) throw new SublayError("No projectId available.");
-      if (!conversationId) throw new SublayError("No conversationId provided.");
+      if (!conversationId) {
+        throw sdkError(SDK_ERROR_CODES.notLoaded, "[Sublay] send: no conversationId.");
+      }
 
       // Body fields like everything else on a POST: JSON keys, or form fields
       // on a multipart send.

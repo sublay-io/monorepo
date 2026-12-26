@@ -12,9 +12,14 @@ import {
 } from "@sublay/core";
 
 export interface UseOAuthSignInValues {
-  /** Initiate OAuth sign-in / sign-up (unauthenticated). */
+  /**
+   * Initiate OAuth sign-in / sign-up (unauthenticated). Resolving means the
+   * browser redirect started; a provider refusal arrives later through
+   * `handleOAuthCallback` and `error`. Rejects with a `SublayError` (also set
+   * in `error`) when the redirect can't start.
+   */
   initiateOAuth: ({ provider, redirectAfterAuth }: { provider: OAuthProvider; redirectAfterAuth?: string }) => Promise<void>;
-  /** Link a new OAuth provider to the current authenticated user. */
+  /** Link a new OAuth provider to the current authenticated user. Resolves and rejects like `initiateOAuth`. */
   linkOAuthProvider: ({ provider, redirectAfterAuth }: { provider: OAuthProvider; redirectAfterAuth?: string }) => Promise<void>;
   /** Call on the callback page to extract tokens from the URL fragment. */
   handleOAuthCallback: () => boolean;
@@ -48,8 +53,9 @@ function useOAuthSignIn(): UseOAuthSignInValues {
   const startOAuthFlow = useCallback(
     async (endpoint: "authorize" | "link", provider: OAuthProvider, redirectAfterAuth?: string) => {
       if (!projectId) {
-        setError(new SublayError("No projectId available."));
-        return;
+        const noProject = new SublayError("No projectId available.");
+        setError(noProject);
+        throw noProject;
       }
 
       // No `!accessToken` check here: on a cold start the token is still null
@@ -77,8 +83,11 @@ function useOAuthSignIn(): UseOAuthSignInValues {
         // loading intentionally stays true since we're navigating away.
         window.location.href = authorizationUrl;
       } catch (err) {
-        setError(toSublayError(err));
+        // Still set for apps that render `error`; the rejection is the report.
+        const sublayError = toSublayError(err);
+        setError(sublayError);
         setLoading(false);
+        throw sublayError;
       }
     },
     [projectId, accessToken]

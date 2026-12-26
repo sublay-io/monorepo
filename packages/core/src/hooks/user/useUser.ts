@@ -16,6 +16,7 @@ import type { AuthUser, UserSuspension } from "../../interfaces/models/User";
 import type { UpdateUserParams } from "../../store/api/userApi";
 import { SublayError, fromSublayErrorRecord } from "../../errors/SublayError";
 import { refuseUpdateWrapper } from "../../utils/refuseUpdateWrapper";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 
 export interface UseUserProps {}
 
@@ -125,12 +126,12 @@ function useUser(_: UseUserProps = {}): UseUserValues {
   const handleUpdateUser = useCallback(
     async (update: UpdateUserParams): Promise<AuthUser> => {
       refuseUpdateWrapper("useUser().updateUser", update, "as the argument itself");
-      if (!user) {
-        throw new SublayError("No user available to update");
-      }
-
       if (!projectId) {
         throw new SublayError("No projectId available");
+      }
+
+      if (!user) {
+        throw sdkError(SDK_ERROR_CODES.notSignedIn, "[Sublay] updateUser: no signed-in user.");
       }
 
       // Pass current user for optimistic update reversion if needed

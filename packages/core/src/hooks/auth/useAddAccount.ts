@@ -9,8 +9,15 @@ import {
 } from "../../store/slices/accountsSlice";
 import { baseApi } from "../../store/api/baseApi";
 import { resetAccountScopedState } from "../../store/actions";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 
 export interface UseAddAccountValues {
+  /**
+   * Steps out of the current session (without signing out) so the app can
+   * show its sign-in screen for another account. Synchronous. At the account
+   * limit (`canAddAccount` false) it changes nothing and throws a
+   * `SublayError` with code `sdk/invalid-state`.
+   */
   addAccount: () => void;
   /**
    * Whether there is room for another account right now — a *predicate*,
@@ -38,7 +45,12 @@ export default function useAddAccount(): UseAddAccountValues {
   const canAddAccount = Object.keys(accounts).length < MAX_ACCOUNTS;
 
   const addAccount = useCallback(() => {
-    if (!canAddAccount) return;
+    if (!canAddAccount) {
+      throw sdkError(
+        SDK_ERROR_CODES.invalidState,
+        `[Sublay] addAccount: the account limit (${MAX_ACCOUNTS}) is reached.`,
+      );
+    }
 
     // ── LOCAL ONLY. NOTHING HERE MAY REACH THE SHARED ACCOUNT MAP. ──────────
     //

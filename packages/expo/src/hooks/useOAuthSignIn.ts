@@ -8,6 +8,7 @@ import {
   selectAccessToken,
   requestOAuthAuthorizationUrl,
   SublayError,
+  SDK_ERROR_CODES,
   toSublayError,
   parseOAuthRedirectUrl,
   handleOAuthRedirect,
@@ -16,9 +17,15 @@ import {
 } from "@sublay/core";
 
 export interface UseOAuthSignInValues {
-  /** Initiate OAuth sign-in / sign-up (unauthenticated). */
+  /**
+   * Initiate OAuth sign-in / sign-up (unauthenticated). Resolves once the
+   * tokens are stored. Rejects with a `SublayError`, also set in `error`, on
+   * a failure; `redirectAfterAuth` missing → `sdk/invalid-input`. A cancel
+   * (the browser closed or dismissed) rejects `sdk/canceled` and another open
+   * auth session rejects `sdk/in-progress`; both leave `error` null.
+   */
   initiateOAuth: ({ provider, redirectAfterAuth }: { provider: OAuthProvider; redirectAfterAuth?: string }) => Promise<void>;
-  /** Link a new OAuth provider to the current authenticated user. */
+  /** Link a new OAuth provider to the current authenticated user. Resolves and rejects like `initiateOAuth`. */
   linkOAuthProvider: ({ provider, redirectAfterAuth }: { provider: OAuthProvider; redirectAfterAuth?: string }) => Promise<void>;
   /** No-op on mobile (the deep-link result is resolved inline). Always returns false. */
   handleOAuthCallback: () => boolean;
@@ -58,15 +65,19 @@ function useOAuthSignIn(): UseOAuthSignInValues {
   const startOAuthFlow = useCallback(
     async (endpoint: "authorize" | "link", provider: OAuthProvider, redirectAfterAuth?: string) => {
       if (!projectId) {
-        setError(new SublayError("No projectId available."));
-        return;
+        const noProject = new SublayError("No projectId available.");
+        setError(noProject);
+        throw noProject;
       }
 
       // Unlike web, there is no window.location to default to — the app must
       // supply the custom-scheme deep link the browser should return to.
       if (!redirectAfterAuth) {
-        setError(new SublayError("redirectAfterAuth is required on mobile."));
-        return;
+        const noRedirect = new SublayError("redirectAfterAuth is required on mobile.", {
+          code: SDK_ERROR_CODES.invalidInput,
+        });
+        setError(noRedirect);
+        throw noRedirect;
       }
 
       // No `!accessToken` check here: on a cold start the token is still null
@@ -77,6 +88,10 @@ function useOAuthSignIn(): UseOAuthSignInValues {
 
       setLoading(true);
       setError(null);
+
+      // Raised below for results that aren't failures to show in `error`
+      // (a cancel, another session open): they reject but leave `error` null.
+      let quiet: SublayError | null = null;
 
       try {
         const authorizationUrl = await requestOAuthAuthorizationUrl({
@@ -94,11 +109,18 @@ function useOAuthSignIn(): UseOAuthSignInValues {
           redirectAfterAuth
         );
 
-        // Anything other than "success" is a user cancel / dismiss — resolve
-        // quietly with no error, just clear the loading state.
         if (result.type !== "success") {
-          setLoading(false);
-          return;
+          // `locked`: another auth session is already open. Anything else
+          // (`cancel`, `dismiss`, ...) is the user closing the browser.
+          quiet =
+            result.type === "locked"
+              ? new SublayError("[Sublay] OAuth: another sign-in session is already open.", {
+                  code: SDK_ERROR_CODES.inProgress,
+                })
+              : new SublayError("[Sublay] OAuth: the user canceled.", {
+                  code: SDK_ERROR_CODES.canceled,
+                });
+          throw quiet;
         }
 
         const params = parseRedirectUrl(result.url);
@@ -109,15 +131,19 @@ function useOAuthSignIn(): UseOAuthSignInValues {
         });
 
         if (redirectError) {
-          setError(redirectError);
+          throw redirectError;
         } else if (!success) {
-          setError(new SublayError("OAuth sign-in failed: no tokens were returned."));
+          throw new SublayError("OAuth sign-in failed: no tokens were returned.");
         }
 
         setLoading(false);
       } catch (err) {
-        setError(toSublayError(err));
         setLoading(false);
+        if (err === quiet) throw err;
+        // Still set for apps that render `error`; the rejection is the report.
+        const sublayError = toSublayError(err);
+        setError(sublayError);
+        throw sublayError;
       }
     },
     [projectId, accessToken, dispatch]

@@ -54,6 +54,11 @@ export interface UseConversationDataValues {
   removeMemberLocally: UseConversationMembersValues["removeMemberLocally"];
 
   // Read state
+  /**
+   * Marks the conversation read up to `messageId` and clears the local unread
+   * count at once. Rejects with a `SublayError` on failure; the local clear
+   * stays. The provider calls it itself as the newest message changes.
+   */
   mark: ({ messageId }: { messageId: string }) => Promise<void>;
 
   // Typing

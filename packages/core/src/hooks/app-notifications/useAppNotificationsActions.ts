@@ -32,6 +32,7 @@ import { handleError } from "../../utils/handleError";
 import useProject from "../projects/useProject";
 import { useUser } from "../user";
 import { SublayError, rethrowAsSublayError, toSublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 
 export interface UseAppNotificationsActionsValues {
   /** The last load failure, shared by every hook showing the notifications. Cleared when the next load starts. */
@@ -79,9 +80,21 @@ export function useAppNotificationsActions(): UseAppNotificationsActionsValues {
 
   // Mark notification as read action
   const markNotificationAsRead = useCallback(
-    async ({ notificationId }: { notificationId: string }) => {
-      if (!projectId || !user) {
-        throw new SublayError("No project ID or authenticated user available");
+    async ({ notificationId }: { notificationId: string }): Promise<void> => {
+      if (!projectId) {
+        throw new SublayError("No project specified");
+      }
+      if (!user) {
+        throw sdkError(
+          SDK_ERROR_CODES.notSignedIn,
+          "[Sublay] markNotificationAsRead: no signed-in user.",
+        );
+      }
+      if (!notificationId) {
+        throw sdkError(
+          SDK_ERROR_CODES.invalidInput,
+          "[Sublay] markNotificationAsRead: no notificationId.",
+        );
       }
 
       const wasUnread = notifications.some(
@@ -101,7 +114,6 @@ export function useAppNotificationsActions(): UseAppNotificationsActionsValues {
         if (wasUnread) {
           dispatch(revertMarkAsReadLocally({ notificationIds: [notificationId] }));
         }
-        handleError(error, "Failed to mark notification as read:");
         throw toSublayError(error);
       }
     },
@@ -178,9 +190,15 @@ export function useAppNotificationsActions(): UseAppNotificationsActionsValues {
   }, [dispatch, projectId, user, triggerCountUnread]);
 
   // Mark all notifications as read action
-  const markAllNotificationsAsRead = useCallback(async () => {
-    if (!projectId || !user) {
-      throw new SublayError("No project ID or authenticated user available");
+  const markAllNotificationsAsRead = useCallback(async (): Promise<void> => {
+    if (!projectId) {
+      throw new SublayError("No project specified");
+    }
+    if (!user) {
+      throw sdkError(
+        SDK_ERROR_CODES.notSignedIn,
+        "[Sublay] markAllNotificationsAsRead: no signed-in user.",
+      );
     }
 
     const unreadIds = notifications.filter((n) => !n.isRead).map((n) => n.id);
@@ -193,7 +211,6 @@ export function useAppNotificationsActions(): UseAppNotificationsActionsValues {
       await markAllNotificationsAsReadMutation({ projectId }).unwrap().catch(rethrowAsSublayError);
     } catch (error) {
       dispatch(revertMarkAsReadLocally({ notificationIds: unreadIds, unreadCount }));
-      handleError(error, "Failed to mark all notifications as read:");
       throw toSublayError(error);
     }
   }, [dispatch, projectId, user, notifications, unreadCount, markAllNotificationsAsReadMutation]);

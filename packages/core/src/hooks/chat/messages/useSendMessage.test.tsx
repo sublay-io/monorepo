@@ -345,4 +345,15 @@ describe("useSendMessage sends fields as given", () => {
     expect(form.has("gif")).toBe(false);
     expect([...form.values()]).not.toContain("null");
   });
+
+  it("rejects sdk/not-loaded without a conversationId, before adding anything", async () => {
+    const { result, store, axiosPrivate } = renderHookWithAxios(() =>
+      useSendMessage({ conversationId: "" }),
+    );
+    await expect(result.current({ content: "Hi" })).rejects.toMatchObject({
+      name: "SublayError",
+      code: "sdk/not-loaded",
+    });
+    expect(axiosPrivate.calls("post")).toHaveLength(0);
+  });
 });

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import useRequestConnection from "./useRequestConnection";
 import useAcceptConnection from "./useAcceptConnection";
 import useDeclineConnection from "./useDeclineConnection";
@@ -7,7 +7,9 @@ import useRemoveConnectionByUserId from "./useRemoveConnectionByUserId";
 import useFetchConnectionStatus from "./useFetchConnectionStatus";
 import useUser from "../../user/useUser";
 import type { ConnectionRow } from "../../../interfaces/models/Connection";
-import { toSublayError } from "../../../errors/SublayError";
+import { SublayError, toSublayError } from "../../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../../errors/sdkErrorCodes";
+import { handleError } from "../../../utils/handleError";
 
 export interface UseConnectionManagerProps {
   userId: string;
@@ -34,13 +36,32 @@ export interface UseConnectionManagerValues {
   /** The connection row (`user` = `userId`), or null when there is none. */
   connection: ConnectionRow | null;
   loading: boolean;
-  /** `message`: `null` (or an empty string) for none. */
-  sendConnectionRequest: (props?: { message?: string | null }) => Promise<void>;
-  acceptConnectionRequest: () => Promise<void>;
-  declineConnectionRequest: () => Promise<void>;
+  /**
+   * The last status load's failure, or null. A failed load keeps the last
+   * known status. Cleared by the next successful load.
+   */
+  error: SublayError | null;
+  /**
+   * Resolves with the request row. `message`: `null` (or an empty string) for
+   * none. Rejects with a `SublayError` on failure, and before sending:
+   * `sdk/not-signed-in`, `sdk/invalid-state` (your own user id, or a
+   * connection already exists), `sdk/not-loaded` (the status is still loading).
+   */
+  sendConnectionRequest: (props?: { message?: string | null }) => Promise<ConnectionRow>;
+  /** Resolves with the accepted row. Rejects like `sendConnectionRequest`. */
+  acceptConnectionRequest: () => Promise<ConnectionRow>;
+  /** Resolves with the declined row. Rejects like `sendConnectionRequest`. */
+  declineConnectionRequest: () => Promise<ConnectionRow>;
+  /** Rejects like `sendConnectionRequest`. */
   withdrawConnectionRequest: () => Promise<void>;
+  /** Rejects like `sendConnectionRequest`. */
   disconnectUser: () => Promise<void>;
+  /**
+   * Removes an accepted connection or withdraws a sent request. A received
+   * request isn't the signed-in user's to remove: `sdk/invalid-state`.
+   */
   removeConnectionSmart: () => Promise<void>;
+  /** A load: never rejects; a failure keeps the last status and sets `error`. */
   refreshConnectionStatus: () => Promise<void>;
 }
 
@@ -53,9 +74,11 @@ function stateOf(connection: ConnectionRow | null): ConnectionState {
 
 function useConnectionManager({ userId }: UseConnectionManagerProps): UseConnectionManagerValues {
   const { user } = useUser();
+  const signedInId = user?.id ?? null;
 
   const [connection, setConnection] = useState<ConnectionRow | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<SublayError | null>(null);
 
   const connectionStatus = stateOf(connection);
   const connectionId = connection?.id ?? null;
@@ -67,137 +90,169 @@ function useConnectionManager({ userId }: UseConnectionManagerProps): UseConnect
   const removeConnectionByUserId = useRemoveConnectionByUserId();
   const getConnectionStatus = useFetchConnectionStatus();
 
+  // The pair the state is about. A result that lands after either changed is
+  // not written.
+  const pairKey = `${signedInId ?? ""}:${userId ?? ""}`;
+  const pairKeyRef = useRef(pairKey);
+  pairKeyRef.current = pairKey;
+  // The pair the stored connection belongs to, and the latest load, so an
+  // older load landing late doesn't overwrite a newer one.
+  const loadedForRef = useRef<string | null>(null);
+  const loadSeqRef = useRef(0);
+
   const loadConnectionStatus = useCallback(async () => {
-    if (!userId || user?.id === userId) {
+    const seq = ++loadSeqRef.current;
+    if (!userId || !signedInId || signedInId === userId) {
+      loadedForRef.current = null;
       setConnection(null);
+      setError(null);
       setLoading(false);
       return;
+    }
+
+    const key = `${signedInId}:${userId}`;
+    // Another pair's connection is never "the last known status" of this one.
+    if (loadedForRef.current !== key) {
+      loadedForRef.current = key;
+      setConnection(null);
     }
 
     try {
       setLoading(true);
       const status = await getConnectionStatus({ userId });
+      if (seq !== loadSeqRef.current) return;
       setConnection("connection" in status ? status.connection : null);
-    } catch (error) {
-      console.error("Failed to fetch connection status:", error);
-      setConnection(null);
+      setError(null);
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return;
+      // A load: keep the last known status, report the failure in `error`.
+      handleError(err, "Failed to fetch connection status:");
+      setError(toSublayError(err));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [userId, user?.id, getConnectionStatus]);
+  }, [userId, signedInId, getConnectionStatus]);
 
   useEffect(() => {
     loadConnectionStatus();
   }, [loadConnectionStatus]);
 
-  const sendConnectionRequest = useCallback(
-    async ({ message }: { message?: string | null } = {}) => {
-      if (connectionStatus !== "none" || loading || user?.id === userId)
-        return;
+  // Refused before sending, in a fixed order: not signed in, your own user
+  // id, the status still loading, a status the action doesn't apply to.
+  const guard = useCallback(
+    (fn: string, statusApplies: boolean) => {
+      if (!signedInId) {
+        throw sdkError(SDK_ERROR_CODES.notSignedIn, `[Sublay] ${fn}: no signed-in user.`);
+      }
+      if (!userId) {
+        throw sdkError(SDK_ERROR_CODES.invalidInput, `[Sublay] ${fn}: no userId.`);
+      }
+      if (signedInId === userId) {
+        throw sdkError(
+          SDK_ERROR_CODES.invalidState,
+          `[Sublay] ${fn}: userId is the signed-in user.`,
+        );
+      }
+      if (loading) {
+        throw sdkError(
+          SDK_ERROR_CODES.notLoaded,
+          `[Sublay] ${fn}: the connection status is still loading.`,
+        );
+      }
+      if (!statusApplies) {
+        throw sdkError(
+          SDK_ERROR_CODES.invalidState,
+          `[Sublay] ${fn}: doesn't apply to the connection status "${connectionStatus}".`,
+        );
+      }
+    },
+    [signedInId, userId, loading, connectionStatus],
+  );
 
+  // Writes a result only while the hook is still about the same pair.
+  const writeIfSamePair = useCallback((key: string, next: ConnectionRow | null) => {
+    if (pairKeyRef.current === key) setConnection(next);
+  }, []);
+
+  const sendConnectionRequest = useCallback(
+    async ({ message }: { message?: string | null } = {}): Promise<ConnectionRow> => {
+      guard("sendConnectionRequest", connectionStatus === "none");
+      const key = pairKey;
       try {
         // A repeat of a request still pending, or a request to a user already
         // connected, answers 200 with that row, so the state catches up.
         const result = await requestConnection({ userId, message });
-        setConnection(result);
-      } catch (error) {
+        writeIfSamePair(key, result);
+        return result;
+      } catch (err) {
         // `userId` sent the signed-in user a request meanwhile: the 409 body
         // carries that row, so the state shows it (ready to accept) while the
         // call still fails.
-        const { code, body } = toSublayError(error);
-        if (code === "connection/request-received" && body?.connection) {
-          setConnection(body.connection as ConnectionRow);
+        const sublayError = toSublayError(err);
+        if (sublayError.code === "connection/request-received" && sublayError.body?.connection) {
+          writeIfSamePair(key, sublayError.body.connection as ConnectionRow);
         }
-        console.error("Failed to send connection request:", error);
-        throw toSublayError(error);
+        throw sublayError;
       }
     },
-    [connectionStatus, loading, userId, user?.id, requestConnection]
+    [guard, connectionStatus, pairKey, userId, requestConnection, writeIfSamePair]
   );
 
   // A request the signed-in user declined can still be accepted.
-  const acceptConnectionRequest = useCallback(async () => {
-    if (
-      (connectionStatus !== "pending-received" &&
-        connectionStatus !== "declined-received") ||
-      !connectionId ||
-      loading
-    )
-      return;
+  const acceptConnectionRequest = useCallback(async (): Promise<ConnectionRow> => {
+    guard(
+      "acceptConnectionRequest",
+      (connectionStatus === "pending-received" || connectionStatus === "declined-received") &&
+        !!connectionId,
+    );
+    const key = pairKey;
+    const result = await acceptConnection({ connectionId: connectionId! });
+    writeIfSamePair(key, result);
+    return result;
+  }, [guard, connectionStatus, connectionId, pairKey, acceptConnection, writeIfSamePair]);
 
-    try {
-      const result = await acceptConnection({ connectionId });
-      setConnection(result);
-    } catch (error) {
-      console.error("Failed to accept connection request:", error);
-      throw toSublayError(error);
-    }
-  }, [connectionStatus, connectionId, loading, acceptConnection]);
+  const declineConnectionRequest = useCallback(async (): Promise<ConnectionRow> => {
+    guard("declineConnectionRequest", connectionStatus === "pending-received" && !!connectionId);
+    const key = pairKey;
+    const result = await declineConnection({ connectionId: connectionId! });
+    writeIfSamePair(key, result);
+    return result;
+  }, [guard, connectionStatus, connectionId, pairKey, declineConnection, writeIfSamePair]);
 
-  const declineConnectionRequest = useCallback(async () => {
-    if (connectionStatus !== "pending-received" || !connectionId || loading)
-      return;
+  const withdrawConnectionRequest = useCallback(async (): Promise<void> => {
+    guard("withdrawConnectionRequest", connectionStatus === "pending-sent" && !!connectionId);
+    const key = pairKey;
+    await removeConnection({ connectionId: connectionId! });
+    writeIfSamePair(key, null);
+  }, [guard, connectionStatus, connectionId, pairKey, removeConnection, writeIfSamePair]);
 
-    try {
-      const result = await declineConnection({ connectionId });
-      setConnection(result);
-    } catch (error) {
-      console.error("Failed to decline connection request:", error);
-      throw toSublayError(error);
-    }
-  }, [connectionStatus, connectionId, loading, declineConnection]);
-
-  const withdrawConnectionRequest = useCallback(async () => {
-    if (connectionStatus !== "pending-sent" || !connectionId || loading)
-      return;
-
-    try {
-      await removeConnection({ connectionId });
-      setConnection(null);
-    } catch (error) {
-      console.error("Failed to withdraw connection request:", error);
-      throw toSublayError(error);
-    }
-  }, [connectionStatus, connectionId, loading, removeConnection]);
-
-  const disconnectUser = useCallback(async () => {
-    if (connectionStatus !== "accepted" || !connectionId || loading) return;
-
-    try {
-      await removeConnection({ connectionId });
-      setConnection(null);
-    } catch (error) {
-      console.error("Failed to disconnect user:", error);
-      throw toSublayError(error);
-    }
-  }, [connectionStatus, connectionId, loading, removeConnection]);
+  const disconnectUser = useCallback(async (): Promise<void> => {
+    guard("disconnectUser", connectionStatus === "accepted" && !!connectionId);
+    const key = pairKey;
+    await removeConnection({ connectionId: connectionId! });
+    writeIfSamePair(key, null);
+  }, [guard, connectionStatus, connectionId, pairKey, removeConnection, writeIfSamePair]);
 
   // Removes what the signed-in user can remove: an accepted connection, or a
   // request they sent (withdrawn). A request they received is only the
-  // requester's to withdraw, so this does nothing then; decline it with
-  // `declineConnectionRequest`.
-  const removeConnectionSmart = useCallback(async () => {
-    if (
-      (connectionStatus !== "accepted" && connectionStatus !== "pending-sent") ||
-      loading ||
-      user?.id === userId
-    )
-      return;
-
-    try {
-      await removeConnectionByUserId({ userId });
-      setConnection(null);
-    } catch (error) {
-      console.error("Failed to remove connection:", error);
-      throw toSublayError(error);
-    }
-  }, [connectionStatus, loading, userId, user?.id, removeConnectionByUserId]);
+  // requester's to withdraw, so this refuses then (`sdk/invalid-state`);
+  // decline it with `declineConnectionRequest`.
+  const removeConnectionSmart = useCallback(async (): Promise<void> => {
+    guard(
+      "removeConnectionSmart",
+      connectionStatus === "accepted" || connectionStatus === "pending-sent",
+    );
+    const key = pairKey;
+    await removeConnectionByUserId({ userId });
+    writeIfSamePair(key, null);
+  }, [guard, connectionStatus, pairKey, userId, removeConnectionByUserId, writeIfSamePair]);
 
   return {
     connectionStatus,
     connectionId,
     connection,
     loading,
+    error,
     sendConnectionRequest,
     acceptConnectionRequest,
     declineConnectionRequest,

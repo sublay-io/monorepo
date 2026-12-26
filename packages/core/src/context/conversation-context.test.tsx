@@ -312,6 +312,57 @@ describe("ConversationProvider", () => {
       expect(readCalls(axiosPrivate)[0].body).toEqual({ messageId: "message-1" });
     });
 
+    it("a failed auto-mark is caught (no unhandled rejection), logged once, and retried on the effect's next run", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", onUnhandled);
+
+      const { Wrapper, store, axiosPrivate } = makeProvidersWrapper({
+        beforeRender: ({ axiosPrivate }) => {
+          axiosPrivate.mockResponse("get", messagesPage([]));
+          axiosPrivate.mockResponse("get", emptyMembersPage());
+          axiosPrivate.mockError("post", 500, { error: "Boom" });
+          axiosPrivate.mockResponse("post", "", 204);
+        },
+      });
+      store.dispatch(upsertMessage(msg("message-1", "2024-01-01T00:00:01.000Z")));
+
+      let projectId: string | null = "test-project";
+      const { rerender } = renderHook(() => useConversationContext(), {
+        wrapper: ({ children }) => (
+          <Wrapper>
+            <SublayContext.Provider value={{ projectId, project: null } as SublayContextValues}>
+              <ConversationProvider conversationId="conversation-1">{children}</ConversationProvider>
+            </SublayContext.Provider>
+          </Wrapper>
+        ),
+      });
+
+      await waitFor(() => expect(readCalls(axiosPrivate)).toHaveLength(1));
+      await waitFor(() =>
+        expect(
+          consoleError.mock.calls.filter((c) =>
+            String(c[0]).includes("Failed to mark conversation as read"),
+          ),
+        ).toHaveLength(1),
+      );
+
+      // The effect runs again (the project drops and comes back): the same
+      // message is marked again, because the failed mark wasn't recorded.
+      projectId = null;
+      rerender();
+      projectId = "test-project";
+      rerender();
+
+      await waitFor(() => expect(readCalls(axiosPrivate)).toHaveLength(2));
+      expect(readCalls(axiosPrivate)[1].body).toEqual({ messageId: "message-1" });
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      process.off("unhandledRejection", onUnhandled);
+      expect(unhandled).toEqual([]);
+    });
+
     it("marks each new newest message, skips optimistic sends and older pages", async () => {
       const { Wrapper, store, axiosPrivate } = makeProvidersWrapper({
         beforeRender: ({ axiosPrivate }) => {

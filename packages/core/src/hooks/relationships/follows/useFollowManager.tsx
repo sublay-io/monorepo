@@ -3,6 +3,7 @@ import useFollowUser from "./useFollowUser";
 import useUnfollowUserByUserId from "./useUnfollowUserByUserId";
 import useFetchFollowStatus from "./useFetchFollowStatus";
 import useUser from "../../user/useUser";
+import { SDK_ERROR_CODES, sdkError } from "../../../errors/sdkErrorCodes";
 
 export interface UseFollowManagerProps {
   userId: string;
@@ -11,7 +12,13 @@ export interface UseFollowManagerProps {
 export interface UseFollowManagerValues {
   isFollowing: boolean | null;
   loading: boolean;
-  toggleFollow: () => Promise<void>;
+  /**
+   * Resolves with the new state (`true` = now following). Rejects with a
+   * `SublayError` on failure, and before sending: `sdk/not-signed-in`,
+   * `sdk/invalid-state` (your own user id), `sdk/not-loaded` (the status
+   * hasn't loaded), `sdk/in-progress` (a toggle is already running).
+   */
+  toggleFollow: () => Promise<boolean>;
 }
 
 function useFollowManager({ userId }: UseFollowManagerProps): UseFollowManagerValues {
@@ -47,21 +54,54 @@ function useFollowManager({ userId }: UseFollowManagerProps): UseFollowManagerVa
     }
   }, [userId, user?.id]);
 
-  const toggleFollow = useCallback(async () => {
-    if (isFollowing === null || loading || user?.id === userId) return;
+  // The target a toggle is about; a result landing after it changed isn't
+  // written.
+  const pairKey = `${user?.id ?? ""}:${userId}`;
+  const pairKeyRef = useRef(pairKey);
+  pairKeyRef.current = pairKey;
+  // A ref, so two calls in one tick are caught.
+  const inFlightRef = useRef<string | null>(null);
 
+  const toggleFollow = useCallback(async (): Promise<boolean> => {
+    // Refused before sending, in a fixed order: not signed in, your own user
+    // id, the status not loaded yet, a toggle already running.
+    if (!user?.id) {
+      throw sdkError(SDK_ERROR_CODES.notSignedIn, "[Sublay] toggleFollow: no signed-in user.");
+    }
+    if (user.id === userId) {
+      throw sdkError(
+        SDK_ERROR_CODES.invalidState,
+        "[Sublay] toggleFollow: userId is the signed-in user.",
+      );
+    }
+    if (isFollowing === null || loading) {
+      throw sdkError(
+        SDK_ERROR_CODES.notLoaded,
+        "[Sublay] toggleFollow: the follow status hasn't loaded yet.",
+      );
+    }
+    if (inFlightRef.current === pairKey) {
+      throw sdkError(
+        SDK_ERROR_CODES.inProgress,
+        "[Sublay] toggleFollow: a toggle is already running.",
+      );
+    }
+
+    const key = pairKey;
+    inFlightRef.current = key;
     try {
+      const next = !isFollowing;
       if (isFollowing) {
         await unfollowUserByUserId({ userId });
-        setIsFollowing(false);
       } else {
         await followUser({ userId });
-        setIsFollowing(true);
       }
-    } catch (error) {
-      console.error("Failed to toggle follow status:", error);
+      if (pairKeyRef.current === key) setIsFollowing(next);
+      return next;
+    } finally {
+      if (inFlightRef.current === key) inFlightRef.current = null;
     }
-  }, [isFollowing, loading, userId, followUser, unfollowUserByUserId]);
+  }, [isFollowing, loading, user?.id, userId, pairKey, followUser, unfollowUserByUserId]);
 
   return {
     isFollowing,

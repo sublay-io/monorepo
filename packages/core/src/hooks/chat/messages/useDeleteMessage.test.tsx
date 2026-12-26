@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { act } from "@testing-library/react";
 
 import { renderHookWithAxios, resetAxiosMocks, makeChatMessage, makeAuthUser } from "../../../test-utils";
@@ -78,10 +78,14 @@ describe("useDeleteMessage", () => {
     });
 
     axiosPrivate.mockError("delete", 500, { message: "Internal error" });
+    // The rejection is the report: nothing is logged as well.
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
       result.current({ conversationId: "conversation-1", messageId: "message-1" }),
     ).rejects.toMatchObject({ status: 500 });
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
 
     const messages = selectMessages("conversation-1")(store.getState());
     expect(messages[0].content).toBe("hi");

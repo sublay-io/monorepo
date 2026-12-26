@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { act } from "@testing-library/react";
 
 import {
@@ -84,10 +84,14 @@ describe("useCreateDirectConversation", () => {
     );
 
     axiosPrivate.mockError("post", 500, { message: "Internal error" });
+    // The rejection is the report: nothing is logged as well.
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
       result.current({ userId: "user-2" }),
     ).rejects.toMatchObject({ status: 500 });
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it("throws before making a request when no user ID is passed", async () => {

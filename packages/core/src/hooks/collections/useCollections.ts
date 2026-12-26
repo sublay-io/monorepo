@@ -197,8 +197,8 @@ function useCollections(_: UseCollectionsProps = {}): UseCollectionsValues {
 
   const handleUpdateCollection = useCallback(
     async (props: UpdateCollectionProps): Promise<Collection> => {
-      refuseUpdateWrapper("useCollections().updateCollection", props, "next to collectionId");
       if (!projectId) throw noProject();
+      refuseUpdateWrapper("useCollections().updateCollection", props, "next to collectionId");
 
       return updateCollectionAction(props);
     },

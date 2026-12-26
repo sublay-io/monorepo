@@ -16,7 +16,6 @@ import { GifData } from "../../../interfaces/models/Comment";
 import { Mention } from "../../../interfaces/models/Mention";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
-import { handleError } from "../../../utils/handleError";
 import { SpaceReputationContextParams } from "../../../interfaces/SpaceReputation";
 import { buildSpaceReputationParams } from "../../../utils/spaceReputationParams";
 import {
@@ -198,7 +197,6 @@ function useSendMessage({
         return confirmedMsg;
       } catch (err) {
         dispatch(failOptimisticMessage({ conversationId, localId }));
-        handleError(err, "Failed to send message");
         throw toSublayError(err);
       }
     },

@@ -141,6 +141,8 @@ describe("useCollections", () => {
       for (const run of [
         () => result.current.createCollection({ name: "My List" }),
         () => result.current.updateCollection({ collectionId: "root", name: "x" }),
+        // The no-project refusal comes before the `update`-wrapper check.
+        () => result.current.updateCollection({ collectionId: "root", update: { name: "x" } } as never),
         () => result.current.deleteCollection({ collection: ROOT }),
         () => result.current.addToCollection({ entity: { id: "entity-1" } as never }),
         () => result.current.removeFromCollection({ entityId: "entity-1" }),

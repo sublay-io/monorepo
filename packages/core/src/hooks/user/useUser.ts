@@ -125,7 +125,8 @@ function useUser(_: UseUserProps = {}): UseUserValues {
   // Current user operations with projectId included automatically
   const handleUpdateUser = useCallback(
     async (update: UpdateUserParams): Promise<AuthUser> => {
-      refuseUpdateWrapper("useUser().updateUser", update, "as the argument itself");
+      // Refused before sending, in a fixed order: no project (code-less),
+      // not signed in, then changes wrapped in an `update` object.
       if (!projectId) {
         throw new SublayError("No projectId available");
       }
@@ -133,6 +134,8 @@ function useUser(_: UseUserProps = {}): UseUserValues {
       if (!user) {
         throw sdkError(SDK_ERROR_CODES.notSignedIn, "[Sublay] updateUser: no signed-in user.");
       }
+
+      refuseUpdateWrapper("useUser().updateUser", update, "as the argument itself");
 
       // Pass current user for optimistic update reversion if needed
       return await updateUserAction({

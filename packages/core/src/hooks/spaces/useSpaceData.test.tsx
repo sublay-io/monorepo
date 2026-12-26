@@ -2,13 +2,19 @@ import { describe, it, expect, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 
 import {
-  renderHookWithAxios,
+  renderHookWithAxios as renderHookWithAxiosBase,
+  makeAuthUser,
   resetAxiosMocks,
   makeSpaceDetailed,
   makeMemberPermissions,
   makeSpaceSummary,
 } from "../../test-utils";
 import useSpaceData from "./useSpaceData";
+
+// The space actions need a signed-in user: every hook here renders with one
+// unless a test passes its own `user`.
+const renderHookWithAxios: typeof renderHookWithAxiosBase = (callback, options = {}) =>
+  renderHookWithAxiosBase(callback, { user: makeAuthUser(), ...options });
 
 afterEach(() => {
   resetAxiosMocks();

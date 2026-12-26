@@ -5,7 +5,6 @@ import { selectUser } from "../../../store/slices/userSlice";
 import { selectUser as selectAuthUser } from "../../../store/slices/authSlice";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
-import { handleError } from "../../../utils/handleError";
 import { SublayError, toSublayError } from "../../../errors/SublayError";
 
 export interface ToggleReactionParams {
@@ -65,7 +64,6 @@ function useToggleReaction(): (
 
         return { reactionCounts, userReactions, delta };
       } catch (err) {
-        handleError(err, "Failed to toggle reaction");
         throw toSublayError(err);
       }
     },

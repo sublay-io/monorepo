@@ -23,6 +23,8 @@ import { SpaceMember, SpaceMemberStatus } from "../../interfaces/models/SpaceMem
 import { handleError } from "../../utils/handleError";
 import { SublayError, toSublayError } from "../../errors/SublayError";
 import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
+import { useSublaySelector } from "../../store/hooks";
+import { selectUser } from "../../store/slices/authSlice";
 
 export interface UseSpaceDataProps {
   /**
@@ -65,8 +67,9 @@ export interface UseSpaceDataValues {
 
   // Operations
   //
-  // Each one rejects with a `SublayError` when it fails: `"sdk/not-loaded"`
-  // (before sending) when no space is held yet, otherwise the server's
+  // Each one rejects with a `SublayError` when it fails. Before sending:
+  // `"sdk/not-signed-in"` with no signed-in user, then `"sdk/not-loaded"`
+  // when no space is held yet (neither sets `error`). Otherwise the server's
   // error, which is also set as `error`. A later success of any of them
   // clears `error`. When the provider moved to another space while the
   // request was out, the action still resolves (it happened) and nothing is
@@ -137,6 +140,20 @@ function useSpaceData({
   const fetchSpaceBySlug = useFetchSpaceBySlug();
   const fetchSpaceBreadcrumb = useFetchSpaceBreadcrumb();
 
+  // The actions need a signed-in user: refused before sending without one.
+  const signedInId = useSublaySelector(selectUser)?.id ?? null;
+  const requireSignedIn = useCallback(
+    (action: string) => {
+      if (!signedInId) {
+        throw sdkError(
+          SDK_ERROR_CODES.notSignedIn,
+          `[Sublay] ${action}: no signed-in user.`
+        );
+      }
+    },
+    [signedInId]
+  );
+
   // Operation hooks
   const updateSpaceHook = useUpdateSpace();
   const deleteSpaceHook = useDeleteSpace();
@@ -197,6 +214,7 @@ function useSpaceData({
     async (
       changes: Omit<UpdateSpaceProps, "spaceId">
     ): Promise<SpaceWithPermissions> => {
+      requireSignedIn("updateSpace");
       if (!space) {
         throw sdkError(
           SDK_ERROR_CODES.notLoaded,
@@ -221,11 +239,12 @@ function useSpaceData({
       applySpace(id, (current) => mergeSpaceUpdate(current, newSpace));
       return newSpace;
     },
-    [space, updateSpaceHook, applySpace, isHeld]
+    [space, requireSignedIn, updateSpaceHook, applySpace, isHeld]
   );
 
   // Handle space delete
   const handleDeleteSpace = useCallback(async (): Promise<void> => {
+    requireSignedIn("deleteSpace");
     if (!space) {
       throw sdkError(
         SDK_ERROR_CODES.notLoaded,
@@ -251,7 +270,7 @@ function useSpaceData({
       goneKey.current = `${spaceId ?? ""}-${shortId ?? ""}-${slug ?? ""}`;
     }
     setSpace((current) => (current && current.id === id ? undefined : current));
-  }, [space, deleteSpaceHook, isHeld, spaceId, shortId, slug]);
+  }, [space, requireSignedIn, deleteSpaceHook, isHeld, spaceId, shortId, slug]);
 
   // Load the space again after a membership change, the way the hook loads it
   // by id: the viewer's standing and powers from the server (never guessed
@@ -285,6 +304,7 @@ function useSpaceData({
 
   // Handle join space
   const handleJoinSpace = useCallback(async (): Promise<SpaceMember> => {
+    requireSignedIn("joinSpace");
     if (!space) {
       throw sdkError(
         SDK_ERROR_CODES.notLoaded,
@@ -306,10 +326,11 @@ function useSpaceData({
     if (isHeld(id)) setError(null);
     await refreshSpace(id);
     return membership;
-  }, [space, joinSpaceHook, refreshSpace, isHeld]);
+  }, [space, requireSignedIn, joinSpaceHook, refreshSpace, isHeld]);
 
   // Handle leave space
   const handleLeaveSpace = useCallback(async (): Promise<void> => {
+    requireSignedIn("leaveSpace");
     if (!space) {
       throw sdkError(
         SDK_ERROR_CODES.notLoaded,
@@ -341,7 +362,7 @@ function useSpaceData({
     }
     if (isHeld(id)) setError(null);
     await refreshSpace(id);
-  }, [space, leaveSpaceHook, refreshSpace, isHeld]);
+  }, [space, requireSignedIn, leaveSpaceHook, refreshSpace, isHeld]);
 
   // Fetch space effect
   useEffect(() => {

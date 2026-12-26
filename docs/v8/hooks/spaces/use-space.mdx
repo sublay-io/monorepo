@@ -171,7 +171,7 @@ The spaces here carry their `avatarFile`, and `space` its `avatarFile` and `bann
 Each needs a signed-in user. An action resolves only when it happened:
 
 - **Failure:** it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), which also lands in `error`, and the space stays as it was.
-- **Refused before sending:** with no space loaded yet, it rejects with `sdk/not-loaded` (see [SDK Error Codes](/v8/hooks/overview#sdk-error-codes)) and nothing is sent.
+- **Refused before sending:** with nobody signed in, it rejects with `sdk/not-signed-in`; with no space loaded yet, with `sdk/not-loaded` (in that order; see [SDK Error Codes](/v8/hooks/overview#sdk-error-codes)) and nothing is sent.
 - **The provider moved on:** if it switched to another space while the request was out, the action still resolves with its result (the change happened), and nothing is written to the space it shows now, `error` included.
 
 <ResponseField name="joinSpace" type="() => Promise<SpaceMember>">
@@ -217,7 +217,7 @@ The `code` of `error`, and of the error an action rejects with, by what failed:
 | `space/deletion-disabled` | Deleting: the project turned space deletion off |
 | `user/suspended` | Joining: the user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 
-An action called with nobody signed in rejects with `status` `401` and no `code`. An action called before the space loaded rejects with `sdk/not-loaded`. The page of each single hook lists the rest.
+An action called with nobody signed in rejects with `sdk/not-signed-in`, and one called before the space loaded with `sdk/not-loaded`, in that order; neither sends anything or sets `error`. The page of each single hook lists the rest.
 
 ## See Also
 

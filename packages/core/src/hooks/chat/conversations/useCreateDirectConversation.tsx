@@ -4,7 +4,6 @@ import { setConversation } from "../../../store/slices/chatSlice";
 import { Conversation } from "../../../interfaces/models/Conversation";
 import useAxiosPrivate from "../../../config/useAxiosPrivate";
 import useProject from "../../projects/useProject";
-import { handleError } from "../../../utils/handleError";
 import { SublayError, toSublayError } from "../../../errors/SublayError";
 
 export interface CreateDirectConversationProps {
@@ -45,7 +44,6 @@ function useCreateDirectConversation(): (
         dispatch(setConversation(conversation));
         return { conversation, created: response.status === 201 };
       } catch (err) {
-        handleError(err, "Failed to create direct conversation");
         throw toSublayError(err);
       }
     },

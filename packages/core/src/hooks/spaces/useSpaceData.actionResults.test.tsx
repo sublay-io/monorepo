@@ -2,7 +2,8 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 
 import {
-  renderHookWithAxios,
+  renderHookWithAxios as renderHookWithAxiosBase,
+  makeAuthUser,
   resetAxiosMocks,
   makeSpaceDetailed,
   makeMemberPermissions,
@@ -11,6 +12,11 @@ import {
 } from "../../test-utils";
 import { toSublayError } from "../../errors/SublayError";
 import useSpaceData, { type UseSpaceDataProps } from "./useSpaceData";
+
+// The space actions need a signed-in user: every hook here renders with one
+// unless a test passes its own `user`.
+const renderHookWithAxios: typeof renderHookWithAxiosBase = (callback, options = {}) =>
+  renderHookWithAxiosBase(callback, { user: makeAuthUser(), ...options });
 
 afterEach(() => {
   resetAxiosMocks();
@@ -85,6 +91,34 @@ describe("useSpaceData actions: results and failures", () => {
     expect(axiosPrivate.calls("post")).toHaveLength(0);
     // A refusal before sending isn't the hook's error.
     expect(result.current.error).toBeNull();
+  });
+
+  it("every action rejects with sdk/not-signed-in first, before sending, when nobody is signed in", async () => {
+    const space = makeSpaceDetailed({ id: "space-1" });
+    for (const props of [{ space }, {} as UseSpaceDataProps]) {
+      const { result, axiosPrivate } = renderHookWithAxios(() => useSpaceData(props), {
+        user: null,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", { data: [] }),
+      });
+
+      for (const run of [
+        () => result.current.updateSpace({ name: "New" }),
+        // Not signed in wins over a wrapped `update` object and over no space.
+        () => result.current.updateSpace({ update: { name: "New" } } as any),
+        () => result.current.deleteSpace(),
+        () => result.current.joinSpace(),
+        () => result.current.leaveSpace(),
+      ]) {
+        await expect(run()).rejects.toMatchObject({
+          name: "SublayError",
+          code: "sdk/not-signed-in",
+        });
+      }
+      expect(axiosPrivate.calls("patch")).toHaveLength(0);
+      expect(axiosPrivate.calls("delete")).toHaveLength(0);
+      expect(axiosPrivate.calls("post")).toHaveLength(0);
+      expect(result.current.error).toBeNull();
+    }
   });
 
   it("the wrapped-update refusal carries sdk/invalid-input", async () => {

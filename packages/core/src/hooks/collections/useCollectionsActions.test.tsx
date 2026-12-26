@@ -118,6 +118,18 @@ describe("useCollectionsActions", () => {
     expect(selectCurrentCollection(store.getState())?.id).toBe("child");
   });
 
+  it("updateCollection checks for a project before the `update` wrapper (no code)", async () => {
+    const { result } = renderHookWithStore(() => useCollectionsActions(), { projectId: "" });
+
+    const caught = await result.current
+      .updateCollection({ collectionId: "root", update: { name: "x" } } as never)
+      .catch((e: unknown) => e);
+
+    expect(caught).toMatchObject({ name: "SublayError", message: "No projectId available." });
+    expect((caught as { code?: string }).code).toBeUndefined();
+    expect(fetchHandle.calls()).toHaveLength(0);
+  });
+
   it("createCollection rejects without a code, before sending, when there is no project", async () => {
     const { result } = renderHookWithStore(() => useCollectionsActions(), { projectId: "" });
 

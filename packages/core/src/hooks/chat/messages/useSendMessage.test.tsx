@@ -248,10 +248,14 @@ describe("useSendMessage", () => {
     );
 
     axiosPrivate.mockError("post", 500, { message: "Internal error" });
+    // The rejection is the report: nothing is logged as well.
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(result.current({ content: "hi" })).rejects.toMatchObject({
       status: 500,
     });
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
 
     const messages = selectMessages("conversation-1")(store.getState());
     expect(messages).toHaveLength(1);

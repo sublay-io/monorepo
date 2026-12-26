@@ -222,10 +222,10 @@ export function useCollectionsActions(): UseCollectionsActionsValues {
     collectionId: string;
     name: string;
   }): Promise<Collection> => {
+    if (!projectId) throw noProject();
     refuseUpdateWrapper("useCollectionsActions().updateCollection", props, "next to collectionId");
     // The id goes in the path; the body is the changes alone.
     const { collectionId, name } = props;
-    if (!projectId) throw noProject();
     if (!collectionId) throw missing("updateCollection", "collectionId");
 
     let result: Collection;

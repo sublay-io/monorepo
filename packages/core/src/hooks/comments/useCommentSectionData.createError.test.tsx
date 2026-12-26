@@ -61,9 +61,13 @@ describe("useCommentSectionData — a failed create is reported", () => {
       error: "This comment was deleted and can't be replied to.",
       code: "comment/parent-deleted",
     });
-    const returned = await result.current.createComment({ parentCommentId: P, content: "a reply" });
+    const returned = await result.current.createComment({ parentCommentId: P, content: "a reply" }).catch((e: unknown) => e);
 
-    expect(returned).toBeUndefined();
+    expect(returned).toMatchObject({
+      name: "SublayError",
+      code: "comment/parent-deleted",
+      status: 403,
+    });
     expect(commentCreateFailedCallback).toHaveBeenCalledTimes(1);
     expect(commentCreateFailedCallback).toHaveBeenCalledWith({
       code: "comment/parent-deleted",
@@ -82,7 +86,7 @@ describe("useCommentSectionData — a failed create is reported", () => {
       error: "Internal server error",
       code: "comment/server-error",
     });
-    await result.current.createComment({ content: "hello there" });
+    await result.current.createComment({ content: "hello there" }).catch((e: unknown) => e);
 
     expect(commentCreateFailedCallback).toHaveBeenCalledWith({
       code: "comment/server-error",
@@ -100,7 +104,7 @@ describe("useCommentSectionData — a failed create is reported", () => {
     await waitFor(() => expect(result.current.comments).toHaveLength(1));
 
     axiosPrivate.mockNetworkError("post");
-    await result.current.createComment({ parentCommentId: P, content: "a reply" });
+    await result.current.createComment({ parentCommentId: P, content: "a reply" }).catch((e: unknown) => e);
 
     expect(commentCreateFailedCallback).toHaveBeenCalledWith({
       code: undefined,
@@ -135,7 +139,7 @@ describe("useCommentSectionData — a failed create is reported", () => {
         endDate: null,
       }),
     );
-    await result.current.createComment({ parentCommentId: P, content: "a reply" });
+    await result.current.createComment({ parentCommentId: P, content: "a reply" }).catch((e: unknown) => e);
 
     const expected = {
       code: "user/suspended",
@@ -158,7 +162,7 @@ describe("useCommentSectionData — a failed create is reported", () => {
       error: "Webhook validation rejected",
       code: "comment/webhook-validation-failed",
     });
-    await result.current.createComment({ content: "hello there" });
+    await result.current.createComment({ content: "hello there" }).catch((e: unknown) => e);
     await waitFor(() =>
       expect(result.current.createError).toEqual({
         code: "comment/webhook-validation-failed",
@@ -173,7 +177,7 @@ describe("useCommentSectionData — a failed create is reported", () => {
     vi.spyOn(axiosPrivateInstance, "post").mockImplementationOnce(
       () => new Promise((resolve) => (resolvePost = resolve)) as any,
     );
-    let pending!: Promise<Comment | undefined>;
+    let pending!: Promise<Comment>;
     act(() => {
       pending = result.current.createComment({ content: "hello again" });
     });
@@ -200,12 +204,14 @@ describe("useCommentSectionData — a failed create is reported", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     axiosPrivate.mockError("post", 500, { error: "Internal server error" });
-    await result.current.createComment({ content: "hello there" });
+    await result.current.createComment({ content: "hello there" }).catch((e: unknown) => e);
     await waitFor(() => expect(result.current.createError).not.toBeNull());
 
+    let caught: unknown;
     await act(async () => {
-      await result.current.createComment({ content: "x" });
+      caught = await result.current.createComment({ content: "x" }).catch((e: unknown) => e);
     });
+    expect(caught).toMatchObject({ code: "sdk/invalid-input" });
     expect(commentTooShortCallback).toHaveBeenCalledTimes(1);
     expect(result.current.createError).toMatchObject({ status: 500, parentCommentId: null });
   });
@@ -218,7 +224,7 @@ describe("useCommentSectionData — a failed create is reported", () => {
       error: "This comment was deleted and can't be replied to.",
       code: "comment/parent-deleted",
     });
-    await result.current.createComment({ parentCommentId: P, content: "a reply" });
+    await result.current.createComment({ parentCommentId: P, content: "a reply" }).catch((e: unknown) => e);
 
     await waitFor(() => expect(result.current.getComment(P)?.userDeletedAt).toBeTruthy());
     const parent = result.current.getComment(P)!;
@@ -248,7 +254,7 @@ describe("useCommentSectionData — a failed create is reported", () => {
       error: "This comment was removed and can't be replied to.",
       code: "comment/parent-removed",
     });
-    await result.current.createComment({ parentCommentId: P, content: "a reply" });
+    await result.current.createComment({ parentCommentId: P, content: "a reply" }).catch((e: unknown) => e);
 
     await waitFor(() => expect(result.current.getComment(P)?.moderationStatus).toBe("removed"));
     const parent = result.current.getComment(P)!;
@@ -275,7 +281,7 @@ describe("useCommentSectionData — a failed create is reported", () => {
       error: "This comment was removed and can't be replied to.",
       code: "comment/parent-removed",
     });
-    await result.current.createComment({ parentCommentId: P, content: "a reply" });
+    await result.current.createComment({ parentCommentId: P, content: "a reply" }).catch((e: unknown) => e);
 
     await waitFor(() => expect(result.current.getComment(P)?.moderationStatus).toBe("removed"));
     const parent = result.current.getComment(P)!;
@@ -292,7 +298,7 @@ describe("useCommentSectionData — a failed create is reported", () => {
 
     act(() => result.current.handleDeepReply(top));
     axiosPrivate.mockError("post", 403, { code: "comment/parent-deleted" });
-    await result.current.createComment({ content: "a reply" });
+    await result.current.createComment({ content: "a reply" }).catch((e: unknown) => e);
 
     await waitFor(() => expect(result.current.getComment(P)?.userDeletedAt).toBeTruthy());
     expect(result.current.createError).toMatchObject({
@@ -309,16 +315,16 @@ describe("useCommentSectionData — a failed create is reported", () => {
     await waitFor(() => expect(result.current.comments).toHaveLength(1));
 
     axiosPrivate.mockError("post", 500, { error: "Internal server error" });
-    const returned = await result.current.createComment({ parentCommentId: P, content: "a reply" });
+    const returned = await result.current.createComment({ parentCommentId: P, content: "a reply" }).catch((e: unknown) => e);
 
-    expect(returned).toBeUndefined();
+    expect(returned).toMatchObject({ name: "SublayError", status: 500 });
     await waitFor(() => expect(result.current.submittingComment).toBe(false));
     await waitFor(() => expect(result.current.getComment(P)?.repliesCount).toBe(2));
     expect(result.current.newComments).toHaveLength(0);
     expect(result.current.getComment(P)?.content).toBe("the parent");
   });
 
-  it("a callback that throws doesn't make createComment reject", async () => {
+  it("a callback that throws doesn't change the error createComment rejects with", async () => {
     const { result, axiosPrivate } = renderSection(null, {
       commentCreateFailedCallback: () => {
         throw new Error("boom");
@@ -327,7 +333,11 @@ describe("useCommentSectionData — a failed create is reported", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     axiosPrivate.mockError("post", 500, { error: "Internal server error" });
-    await expect(result.current.createComment({ content: "hello there" })).resolves.toBeUndefined();
+    await expect(result.current.createComment({ content: "hello there" })).rejects.toMatchObject({
+      name: "SublayError",
+      status: 500,
+      message: "Internal server error",
+    });
     await waitFor(() => expect(result.current.submittingComment).toBe(false));
   });
 });

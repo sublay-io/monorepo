@@ -31,8 +31,12 @@ import {
   markCommentDeleted,
   markCommentRemoved,
   patchComment,
+  pickDeletedCommentFields,
   removeComment,
+  restoreDeletedComment,
+  type DeletedCommentFields,
 } from "../../helpers/commentStore";
+
 import useFetchComment from "./useFetchComment";
 import { useUser } from "../user";
 import { useSublayDispatch, useSublaySelector } from "../../store/hooks";
@@ -50,6 +54,13 @@ import {
 import { isUUID } from "../../utils/isUUID";
 import { useStableObject } from "../useStableObject";
 import { SublayError, toSublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
+
+/** A delete waiting on the server: its stamp and what it blanked. */
+interface PendingDelete {
+  deletedAt: string;
+  fields: DeletedCommentFields;
+}
 
 /** The section's default `include`: each author with their avatar, and each comment's files. */
 const DEFAULT_SECTION_INCLUDE: CommentThreadIncludeParam = ["user", "files"];
@@ -260,13 +271,50 @@ export interface UseCommentSectionDataValues {
   handleShallowReply: (comment: Comment) => void;
 
   /**
-   * Post a comment on the section's entity. Never throws: it resolves to the
-   * created comment, or `undefined` when nothing was posted (not signed in,
-   * too short, no entity yet, a create already in flight, or the request
-   * failed — see `createError`).
+   * Post a comment on the section's entity. The comment shows at once and is
+   * counted; resolves with the created comment.
+   *
+   * Rejects with a `SublayError` when nothing was posted. Refused before
+   * sending, in this order: no signed-in user (`"sdk/not-signed-in"`, after
+   * `callbacks.loginRequiredCallback`), no username when
+   * `callbacks.usernameRequiredCallback` is set (`"sdk/invalid-state"`, after
+   * that callback), the entity not loaded yet (`"sdk/not-loaded"`), no GIF
+   * and text of one character or less (`"sdk/invalid-input"`, after
+   * `callbacks.commentTooShortCallback`), a create already in flight
+   * (`"sdk/in-progress"`). When the request fails, the comment and its counts
+   * are taken back, `createError` is set and
+   * `callbacks.commentCreateFailedCallback` fires before it rejects with the
+   * server's error.
+   *
+   * If the section moved to another entity meanwhile, it still resolves with
+   * the comment, which isn't added to the section.
    */
-  createComment: (props: CommentSectionCreateCommentProps) => Promise<Comment | undefined>;
-  updateComment: (props: CommentSectionUpdateCommentProps) => Promise<void>;
+  createComment: (props: CommentSectionCreateCommentProps) => Promise<Comment>;
+  /**
+   * Edit a comment's text. Resolves with the comment as the section held it
+   * when the call started, with the new `content`, `metadata` and
+   * `updatedAt` from the server; the section's copy gets the same fields.
+   * Use this value to confirm the edit: `getComment` shows it only after the
+   * next render. A comment the section hasn't loaded resolves as the
+   * server's bare row, without `user` or reactions.
+   *
+   * Rejects with a `SublayError`: `"sdk/invalid-input"` (before sending) when
+   * `commentId` isn't a UUID or `content` is left out, otherwise the server's
+   * error, with the section's copy unchanged. If the section moved to
+   * another entity meanwhile, it still resolves and writes nothing.
+   */
+  updateComment: (props: CommentSectionUpdateCommentProps) => Promise<Comment>;
+  /**
+   * Delete a comment. It becomes a placeholder at once (its replies stay)
+   * and resolves when the server confirms. A comment the server reports as
+   * already deleted or not found (`comment/already-deleted`,
+   * `comment/not-found`) counts as deleted: it resolves and the placeholder
+   * stays.
+   *
+   * Rejects with a `SublayError`: `"sdk/invalid-input"` (before sending) when
+   * `commentId` isn't a UUID, otherwise the server's error, after the
+   * comment's text, author and files are put back.
+   */
   deleteComment: (props: CommentSectionDeleteCommentProps) => Promise<void>;
 }
 
@@ -612,26 +660,45 @@ export function useCommentSectionDataInternal(
     async (props: CommentSectionCreateCommentProps) => {
       const { parentCommentId, content, gif, mentions, autoReaction } = props;
 
-      if (submittingComment.current) return;
-
-      if (!entity) {
-        console.error("Invalid entity in useCommentSection");
-        return;
-      }
-
+      // Refused before anything is sent, in a fixed order: not signed in,
+      // no username (when the app requires one), no entity yet, too short,
+      // a create already in flight.
       if (!user) {
         callbacks?.loginRequiredCallback?.();
-        return;
+        throw sdkError(
+          SDK_ERROR_CODES.notSignedIn,
+          "[Sublay] createComment: no signed-in user.",
+        );
       }
 
       if (callbacks?.usernameRequiredCallback && !user.username) {
         callbacks?.usernameRequiredCallback();
-        return;
+        throw sdkError(
+          SDK_ERROR_CODES.invalidState,
+          "[Sublay] createComment: the signed-in user has no username.",
+        );
+      }
+
+      if (!entity) {
+        throw sdkError(
+          SDK_ERROR_CODES.notLoaded,
+          "[Sublay] createComment: the section's entity isn't loaded yet.",
+        );
       }
 
       if (!gif && (!content || content.length <= 1)) {
         callbacks?.commentTooShortCallback?.();
-        return;
+        throw sdkError(
+          SDK_ERROR_CODES.invalidInput,
+          "[Sublay] createComment: the comment is too short.",
+        );
+      }
+
+      if (submittingComment.current) {
+        throw sdkError(
+          SDK_ERROR_CODES.inProgress,
+          "[Sublay] createComment: a comment is already being posted.",
+        );
       }
 
       submittingComment.current = true;
@@ -858,7 +925,7 @@ export function useCommentSectionDataInternal(
         });
 
         settleCounts(true);
-        if (newCommentData) {
+        {
           // The section moved to another entity while this was in flight:
           // the comment exists (and is returned), but it isn't one of the
           // comments the section shows now.
@@ -973,13 +1040,12 @@ export function useCommentSectionDataInternal(
           );
           setShowReplyBanner(replyBannerBefore && !!bannerUser);
         }
-        handleError(err, "Failed to submit a new comment: ");
         try {
           callbacks?.commentCreateFailedCallback?.(failure);
         } catch (callbackErr) {
           handleError(callbackErr, "commentCreateFailedCallback threw: ");
         }
-        return undefined;
+        throw failed;
       } finally {
         submittingComment.current = false;
         setSubmittingCommentState(false);
@@ -1004,60 +1070,154 @@ export function useCommentSectionDataInternal(
     ],
   );
 
+  // Deletes still waiting on the server, by comment id: the stamp the delete
+  // wrote and the fields it blanked (with any edit that landed meanwhile),
+  // so a failed delete can put the comment back. A delete that goes through
+  // drops the entry, so an older delete of the same comment that fails later
+  // finds none and leaves the placeholder. Written and read inside store
+  // updaters (only ever with the same values), so they follow the store's
+  // own order.
+  const pendingDeletesRef = useRef(new Map<string, PendingDelete>());
+
   const handleDeleteComment = useCallback(
-    async ({ commentId }: CommentSectionDeleteCommentProps) => {
-      if (!isUUID(commentId)) return;
+    async ({ commentId }: CommentSectionDeleteCommentProps): Promise<void> => {
+      if (!isUUID(commentId)) {
+        throw sdkError(
+          SDK_ERROR_CODES.invalidInput,
+          "[Sublay] deleteComment: commentId must be a UUID.",
+        );
+      }
       const sentEntityId = currentEntityIdRef.current;
-      try {
-        // Reddit-style: the comment stays as a placeholder (its replies stay
-        // intact). Counts don't change: the placeholder is still counted (D24).
-        setStore((prev) => markCommentDeleted(prev, commentId));
-        await deleteComment({ commentId });
-        // A page (or a reset) may have re-delivered the comment as the
-        // server still had it while the delete was in flight: it is deleted
-        // now, so it is the placeholder again.
-        if (currentEntityIdRef.current !== sentEntityId) return;
+      const stillOnSentEntity = () => currentEntityIdRef.current === sentEntityId;
+      const pending = pendingDeletesRef.current;
+      // The stamp this call writes, so a failure can tell whether the
+      // placeholder is still the one it made.
+      const deletedAt = new Date().toISOString();
+      // Keeps the placeholder: a page (or a reset) may have re-delivered the
+      // comment as the server still had it while the delete was in flight.
+      // The comment is gone on the server, so no pending delete of it may
+      // bring it back.
+      const settleDeleted = () => {
+        setStore((prev) => {
+          pending.delete(commentId);
+          return prev;
+        });
+        if (!stillOnSentEntity()) return;
         setStore((prev) => {
           const current = prev.nodes[commentId]?.comment;
           if (!current || current.userDeletedAt) return prev;
           return markCommentDeleted(prev, commentId);
         });
+      };
+      // Reddit-style: the comment stays as a placeholder (its replies stay
+      // intact). Counts don't change: the placeholder is still counted (D24).
+      // One that is a placeholder already keeps its stamp, and this call
+      // records nothing to put back.
+      setStore((prev) => {
+        const current = prev.nodes[commentId]?.comment;
+        if (!current || current.userDeletedAt) return prev;
+        pending.set(commentId, { deletedAt, fields: pickDeletedCommentFields(current) });
+        return markCommentDeleted(prev, commentId, deletedAt);
+      });
+      try {
+        await deleteComment({ commentId });
       } catch (err) {
-        handleError(err, "Failed to delete comment");
+        const failed = toSublayError(err);
+        // Already gone on the server: the delete is done.
+        if (
+          failed.code === "comment/already-deleted" ||
+          failed.code === "comment/not-found"
+        ) {
+          settleDeleted();
+          return;
+        }
+        const isOwn = (entry: PendingDelete | undefined): entry is PendingDelete =>
+          entry?.deletedAt === deletedAt;
+        if (stillOnSentEntity()) {
+          setStore((prev) => {
+            const entry = pending.get(commentId);
+            return isOwn(entry)
+              ? restoreDeletedComment(prev, commentId, entry.fields, deletedAt)
+              : prev;
+          });
+        }
+        setStore((prev) => {
+          if (isOwn(pending.get(commentId))) pending.delete(commentId);
+          return prev;
+        });
+        throw failed;
       }
+      settleDeleted();
     },
     [deleteComment, setStore],
   );
 
+  // The section's comments as last rendered, for the comment `updateComment`
+  // returns (read when the call starts, never after the request).
+  const sectionStoreRef = useRef(store);
+  sectionStoreRef.current = store;
+
   const handleUpdateComment = useCallback(
-    async ({ commentId, content }: CommentSectionUpdateCommentProps) => {
-      const sentEntityId = currentEntityIdRef.current;
-      try {
-        const updatedComment = await updateComment({ commentId, content });
-
-        // The section moved to another entity while this was in flight.
-        if (currentEntityIdRef.current !== sentEntityId) return;
-
-        if (updatedComment) {
-          // The update response is the bare comment row (no `user`, no
-          // reactions), so only the edited fields are taken from it.
-          setStore((prev) =>
-            patchComment(prev, commentId, (current) => ({
-              ...current,
-              // A cleared text comes back as `null` and shows as cleared.
-              content:
-                "content" in updatedComment ? updatedComment.content : content,
-              metadata:
-                updatedComment.metadata !== undefined
-                  ? updatedComment.metadata
-                  : current.metadata,
-              updatedAt: updatedComment.updatedAt ?? current.updatedAt,
-            })),
-          );
-        }
-      } catch (err) {
-        handleError(err, "Failed to update comment");
+    async ({ commentId, content }: CommentSectionUpdateCommentProps): Promise<Comment> => {
+      if (!isUUID(commentId)) {
+        throw sdkError(
+          SDK_ERROR_CODES.invalidInput,
+          "[Sublay] updateComment: commentId must be a UUID.",
+        );
       }
+      if (content === undefined) {
+        throw sdkError(
+          SDK_ERROR_CODES.invalidInput,
+          "[Sublay] updateComment: content is required (null clears the text).",
+        );
+      }
+      const sentEntityId = currentEntityIdRef.current;
+      const storedAtStart = sectionStoreRef.current.nodes[commentId]?.comment;
+
+      let updatedComment: Comment;
+      try {
+        updatedComment = await updateComment({ commentId, content });
+      } catch (err) {
+        throw toSublayError(err);
+      }
+
+      // The update response is the bare comment row (no `user`, no
+      // reactions), so only the edited fields are taken from it.
+      const editedFields = (current: Comment) => ({
+        // A cleared text comes back as `null` and shows as cleared.
+        content: "content" in updatedComment ? updatedComment.content : content,
+        metadata:
+          updatedComment.metadata !== undefined ? updatedComment.metadata : current.metadata,
+        updatedAt: updatedComment.updatedAt ?? current.updatedAt,
+      });
+      const result: Comment = storedAtStart
+        ? { ...storedAtStart, ...editedFields(storedAtStart) }
+        : updatedComment;
+
+      // The section moved to another entity while this was in flight: the
+      // edit happened, but it isn't one of the comments the section shows.
+      if (currentEntityIdRef.current !== sentEntityId) return result;
+
+      // A comment deleted or removed while the edit was out stays the
+      // placeholder: the edit isn't written onto it. A delete still waiting
+      // on the server keeps the edit instead, so the comment comes back
+      // edited if that delete fails.
+      setStore((prev) => {
+        const current = prev.nodes[commentId]?.comment;
+        if (!current) return prev;
+        if (current.userDeletedAt || current.moderationStatus === "removed") {
+          const entry = pendingDeletesRef.current.get(commentId);
+          if (entry && current.userDeletedAt === entry.deletedAt) {
+            entry.fields = {
+              ...entry.fields,
+              ...editedFields({ ...current, ...entry.fields } as Comment),
+            };
+          }
+          return prev;
+        }
+        return patchComment(prev, commentId, (c) => ({ ...c, ...editedFields(c) }));
+      });
+      return result;
     },
     [updateComment, setStore],
   );

@@ -25,7 +25,8 @@ Reading works signed in or signed out. A signed-in user can update and delete on
 ## Usage Example
 
 ```tsx
-import { EntityProvider, useEntity } from "@sublay/react-js";
+import { useState } from "react";
+import { EntityProvider, isSublayError, useEntity } from "@sublay/react-js";
 
 export function EntityPage({ entityId }: { entityId: string }) {
   return (
@@ -37,6 +38,16 @@ export function EntityPage({ entityId }: { entityId: string }) {
 
 function EntityDetail() {
   const { entity, updateEntity, deleteEntity } = useEntity();
+  const [message, setMessage] = useState<string | null>(null);
+
+  const run = async (action: () => Promise<unknown> | undefined) => {
+    setMessage(null);
+    try {
+      await action();
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+    }
+  };
 
   if (entity === null) return <p>This entity was deleted.</p>;
   if (!entity) return <p>Loading...</p>;
@@ -45,8 +56,9 @@ function EntityDetail() {
     <div>
       <h1>{entity.title}</h1>
       <p>By {entity.user?.username ?? "someone"}</p>
-      <button onClick={() => updateEntity?.({ title: "New title" })}>Rename</button>
-      <button onClick={() => deleteEntity?.()}>Delete</button>
+      <button onClick={() => run(() => updateEntity?.({ title: "New title" }))}>Rename</button>
+      <button onClick={() => run(() => deleteEntity?.())}>Delete</button>
+      {message && <p>{message}</p>}
     </div>
   );
 }
@@ -64,16 +76,16 @@ Outside an `EntityProvider` the hook returns an empty object, so in TypeScript e
   Sets the provider's entity on this device only; nothing is sent to the server.
 </ResponseField>
 
-<ResponseField name="updateEntity" type='(changes: Omit<UpdateEntityProps, "entityId">) => Promise<Entity | undefined>'>
+<ResponseField name="updateEntity" type='(changes: Omit<UpdateEntityProps, "entityId">) => Promise<Entity>'>
   Updates the entity on the server, then shows the result here and in every loaded [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) list that holds it. Takes the changes alone, such as `updateEntity({ title: "New title" })`: the fields of [`useUpdateEntity`](/v8/hooks/entities/use-update-entity) without `entityId`.
 
-  Resolves to the updated entity. A refused or failed update doesn't reject: it is logged, the promise resolves to `undefined` and the entity stays as it was. To show the reason, call `useUpdateEntity` yourself.
+  Resolves with the updated entity. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and the entity stays as it was: before sending, `sdk/not-loaded` when no entity is loaded yet and `sdk/invalid-input` when the changes are wrapped in an `update` object; otherwise the server's error ([Update Entity](/v8/api-reference/entities/update-entity#error-responses) lists the codes). If the provider moved to another entity meanwhile, it still resolves and the entity it shows now is left alone.
 </ResponseField>
 
 <ResponseField name="deleteEntity" type="() => Promise<void>">
   Deletes the entity, then reads it again: `entity` is `undefined` meanwhile. It is then `null`, or, when the project deletes in ghost mode, the [deleted entity](/v8/data-models/entity#deleted-entities) that stays in place (`userDeletedAt` set, no author or content). See [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes).
 
-  A refused or failed delete doesn't reject: it is logged and the entity stays. To show the reason, call [`useDeleteEntity`](/v8/hooks/entities/use-delete-entity) yourself.
+  Resolves once the server has deleted it. The read that follows is a load: if it fails, the delete still resolves and `entity` is `null`. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and the entity stays: `sdk/not-loaded` before sending when no entity is loaded yet, otherwise the server's error ([Delete Entity](/v8/api-reference/entities/delete-entity#error-responses) lists the codes).
 </ResponseField>
 
 ## See Also

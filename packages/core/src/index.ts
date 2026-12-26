@@ -6,6 +6,7 @@ export {
   type SublayLogLevel,
 } from "./utils/handleError";
 export { SublayError, toSublayError, isSublayError } from "./errors/SublayError";
+export { SDK_ERROR_CODES, type SdkErrorCode } from "./errors/sdkErrorCodes";
 export {
   SuspendedError,
   isSuspendedError,

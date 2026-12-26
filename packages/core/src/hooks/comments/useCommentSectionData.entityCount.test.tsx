@@ -72,7 +72,7 @@ describe("useCommentSectionData — entity commentsCount (D24)", () => {
 
     axiosPrivate.mockError("post", 500, {});
     await act(async () => {
-      await result.current.section.createComment({ content: "again" });
+      await result.current.section.createComment({ content: "again" }).catch(() => {});
     });
     expect(result.current.entity?.commentsCount).toBe(6);
 
@@ -107,7 +107,9 @@ describe("useCommentSectionData — entity commentsCount (D24)", () => {
         } else {
           settle.reject(Object.assign(new Error("boom"), { response: { status: 500 } }));
         }
-        await pending;
+        await pending.catch((e: unknown) => {
+          if (outcome === "success") throw e;
+        });
       });
       expect(result.current.entity?.commentsCount).toBe(outcome === "success" ? 6 : 5);
     }

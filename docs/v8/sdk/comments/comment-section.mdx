@@ -42,8 +42,12 @@ function CommentForm() {
   const [text, setText] = useState("");
 
   const handlePost = async () => {
-    const comment = await createComment?.({ content: text });
-    if (comment) setText(""); // undefined: nothing was posted
+    try {
+      await createComment?.({ content: text });
+      setText("");
+    } catch {
+      // Not posted: the text stays. A failed request also sets createError.
+    }
   };
 
   return (
@@ -366,7 +370,7 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
 </ResponseField>
 
 <ResponseField name="createError" type="CommentCreateError | null">
-  The last failure creating a comment through `createComment`: `{ code?: string; message?: string; status?: number; parentCommentId: string | null }`. `code` and `message` come from the server's error response (see [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses)) and `status` is its HTTP status; all three are `undefined` when no response arrived, as with a network error. A comment refused because the user is suspended has `code: "user/suspended"` and `status: 403`. `parentCommentId` is the comment that was being replied to, or `null` for a top-level comment. Set when a create fails; cleared when the next create starts and when the section moves to another entity. A create stopped before it is sent — no signed-in user, no username, a comment that is too short — doesn't change it.
+  The last failure creating a comment through `createComment`: `{ code?: string; message?: string; status?: number; parentCommentId: string | null }`. `code` and `message` come from the server's error response (see [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses)) and `status` is its HTTP status; all three are `undefined` when no response arrived, as with a network error. A comment refused because the user is suspended has `code: "user/suspended"` and `status: 403`. `parentCommentId` is the comment that was being replied to, or `null` for a top-level comment. Set when a create fails; cleared when the next create starts and when the section moves to another entity. A create refused before sending (any `sdk/` code) doesn't change it, and neither does a create that fails after the section moved to another entity.
 
   ```tsx
   import { useCommentSection } from "@sublay/react-js";
@@ -395,7 +399,7 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
 </ResponseField>
 
 <ResponseField name="getComment" type="(commentId: string) => Comment | undefined">
-  A loaded comment by ID — top-level or a reply — without its nested `replies`.
+  A loaded comment by ID — top-level or a reply — without its nested `replies`. It reads what the section held at the last render, so right after `await updateComment(...)` it still has the old text: use the comment `updateComment` resolves with to confirm an edit.
 </ResponseField>
 
 <ResponseField name="sortBy" type="CommentsSortByOptions">
@@ -422,7 +426,7 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
   Changes the ranking reaction. While `sortBy` is `"top"` this reloads the section; under any other sort the value is kept for later and nothing reloads.
 </ResponseField>
 
-<ResponseField name="createComment" type="(props: CommentSectionCreateCommentProps) => Promise<Comment | undefined>">
+<ResponseField name="createComment" type="(props: CommentSectionCreateCommentProps) => Promise<Comment>">
   Submits a new comment. Shows it immediately (optimistically) and adds 1 to the parent comment's `repliesCount` and the entity's `commentsCount`, rolling back if the request fails. Accepts:
   - `parentCommentId` — ID of the comment to reply to. Defaults to `repliedToComment`, else the comment is top-level
   - `content` — the text, at least two characters unless there is a GIF
@@ -432,24 +436,30 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
 
   All are optional, but a comment needs text or a GIF. To post images or files, use [`useCreateComment`](/v8/hooks/comments/use-create-comment), then call `refetch()` to show the comment (for a reply, the `refetch()` of the parent's [`useReplies`](/v8/hooks/comments/use-replies)).
 
-  Never throws. It resolves to the created comment, or to `undefined` when nothing was posted: no signed-in user, no username (when `usernameRequiredCallback` is set), a comment that is too short, no entity yet, another create still in flight, or a request that failed. When the request fails it also sets `createError` and calls `callbacks.commentCreateFailedCallback`.
+  Resolves with the created comment. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when nothing was posted. Refused before anything is sent, with an [SDK code](/v8/hooks/overview#sdk-error-codes), in this order: no signed-in user (`sdk/not-signed-in`, after `loginRequiredCallback`), no username when `usernameRequiredCallback` is set (`sdk/invalid-state`, after that callback), no entity yet (`sdk/not-loaded`), no GIF and text of one character or less (`sdk/invalid-input`, after `commentTooShortCallback`), another create still in flight (`sdk/in-progress`). When the request fails, the comment and counts are rolled back, `createError` is set and `callbacks.commentCreateFailedCallback` is called, then it rejects with the server's error.
 
   Where the `commentsCount` + 1 goes depends on where the section's entity comes from:
   - **An `EntityProvider` entity** — when it is the section's entity, the provider's entity is updated, so the rest of the page sees the count too.
   - **An entity the section fetched** (`entityId`, `foreignId` or `shortId`) — the section's own copy is updated.
   - **An `entity` prop** — the object you pass is not modified. The count shows on the `entity` that `useCommentSection` returns. Once the comment is posted, it stays until the entity you pass changes its `commentsCount` — up or down — or you pass a different entity; from then on the section shows the count you pass.
 
-  If the section moves to another entity before the request finishes, the created comment is still returned, but nothing is added to the new entity's comments or count.
+  If the section moves to another entity before the request finishes, it still resolves with the created comment, but nothing is added to the new entity's comments or count. If it fails after the section moved to another entity, it still calls `callbacks.commentCreateFailedCallback` and rejects, but `createError` isn't set.
 
   The server refuses a direct reply to a comment that was deleted (`comment/parent-deleted`) or removed by a moderator (`comment/parent-removed`). When a reply fails with one of these codes, the section also updates its copy of that parent to the [placeholder](/v8/data-models/comment#placeholders) the server returns for it: a deleted comment gets `userDeletedAt` and its blanked fields; a removed comment gets `moderationStatus: "removed"` and the same blanked fields, or keeps its content when the user is its author.
 </ResponseField>
 
-<ResponseField name="updateComment" type="(props: { commentId: string; content: string | null }) => Promise<void>">
-  Updates a comment's text. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the server refuses the edit when nothing would remain. The new text shows once the server has accepted it. Never throws, and a failure isn't reported in any field: to handle one, use [`useUpdateComment`](/v8/hooks/comments/use-update-comment).
+<ResponseField name="updateComment" type="(props: { commentId: string; content: string | null }) => Promise<Comment>">
+  Updates a comment's text. `null` or a blank string clears the text when the comment keeps a GIF, attachments or files; the server refuses the edit when nothing would remain. The new text shows once the server has accepted it.
+
+  Resolves with the edited comment: the comment as the section held it when the call started, with the new `content`, `metadata` and `updatedAt` from the server, so it keeps its `user` and reactions. The section's copy gets the same fields, unless the comment was deleted or removed while the edit was out: then it stays the placeholder. A comment the section hasn't loaded comes back as the server's bare row, without `user` or reactions. Use this value to confirm the edit: `getComment` shows it only after the next render.
+
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror): `sdk/invalid-input` before sending when `commentId` isn't a UUID or `content` is left out, otherwise the server's error, with the section's copy unchanged. If the section moves to another entity before the request finishes, it still resolves with the edited comment and nothing in the section changes.
 </ResponseField>
 
 <ResponseField name="deleteComment" type="(props: { commentId: string }) => Promise<void>">
-  Deletes a comment. It stays in place as a [placeholder](/v8/data-models/comment#placeholders), so the replies under it remain; `repliesCount` and `commentsCount` don't change, since the server keeps counting it. Never throws, and a failure isn't reported in any field: to handle one, use [`useDeleteComment`](/v8/hooks/comments/use-delete-comment).
+  Deletes a comment. It stays in place as a [placeholder](/v8/data-models/comment#placeholders) at once, so the replies under it remain; `repliesCount` and `commentsCount` don't change, since the server keeps counting it. Resolves once the server has deleted it; `comment/already-deleted` and `comment/not-found` count as deleted, so it resolves and the placeholder stays.
+
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror): `sdk/invalid-input` before sending when `commentId` isn't a UUID, otherwise the server's error. On a failure the comment's text, author, GIF, metadata, mentions and attachments are put back first; counts and other changes made while the request was out stay.
 </ResponseField>
 
 <ResponseField name="selectedComment" type="Comment | null">

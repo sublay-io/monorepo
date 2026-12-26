@@ -393,10 +393,14 @@ export function patchComment(
  * Optimistic user-delete: the comment stays as a placeholder (its replies stay
  * intact) with the same fields blanked as the server's placeholder (§3.7).
  */
-export function markCommentDeleted(store: CommentStore, commentId: string): CommentStore {
+export function markCommentDeleted(
+  store: CommentStore,
+  commentId: string,
+  deletedAt: string = new Date().toISOString(),
+): CommentStore {
   return patchComment(store, commentId, (comment) => ({
     ...comment,
-    userDeletedAt: new Date().toISOString(),
+    userDeletedAt: deletedAt,
     // A deleted comment's grants are hidden from everyone (the server's zero).
     ...(comment.grants ? { grants: { total: 0, count: 0, viewerTotal: 0 } } : {}),
     userId: null,
@@ -406,6 +410,52 @@ export function markCommentDeleted(store: CommentStore, commentId: string): Comm
     metadata: null,
     mentions: [],
     attachments: [],
+  }));
+}
+
+/** The fields `markCommentDeleted` blanks, as they were before. */
+export type DeletedCommentFields = Pick<
+  Comment,
+  "userDeletedAt" | "grants" | "userId" | "user" | "content" | "gif" | "metadata" | "mentions" | "attachments"
+> &
+  // An edit that landed while the delete was out, put back with the rest.
+  Partial<Pick<Comment, "updatedAt">>;
+
+/** A comment's fields that `markCommentDeleted` blanks. */
+export function pickDeletedCommentFields(comment: Comment): DeletedCommentFields {
+  return {
+    userDeletedAt: comment.userDeletedAt,
+    grants: comment.grants,
+    userId: comment.userId,
+    user: comment.user,
+    content: comment.content,
+    gif: comment.gif,
+    metadata: comment.metadata,
+    mentions: comment.mentions,
+    attachments: comment.attachments,
+  };
+}
+
+/**
+ * Undoes an optimistic `markCommentDeleted` whose delete failed: only while
+ * the comment still carries the `userDeletedAt` stamp that call wrote (a
+ * refetch that re-delivered it, or a newer delete, wins), and only the
+ * blanked fields, so counts and other changes made meanwhile stay.
+ */
+export function restoreDeletedComment(
+  store: CommentStore,
+  commentId: string,
+  fields: DeletedCommentFields,
+  deletedAt: string,
+): CommentStore {
+  const node = store.nodes[commentId];
+  if (!node || node.comment.userDeletedAt !== deletedAt) return store;
+  const { grants, ...rest } = fields;
+  return patchComment(store, commentId, (comment) => ({
+    ...comment,
+    ...rest,
+    // `markCommentDeleted` zeroes grants only when the comment had them.
+    ...(grants !== undefined ? { grants } : {}),
   }));
 }
 

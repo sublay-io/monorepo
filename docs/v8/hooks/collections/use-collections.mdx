@@ -30,11 +30,14 @@ import { useCollections, useUser } from "@sublay/react-js";
 
 export function CollectionsPanel() {
   const { user } = useUser();
-  const { currentCollection, subCollections, loading, openCollection, goBack } =
+  const { currentCollection, subCollections, loading, error, openCollection, goBack } =
     useCollections();
 
   if (!user) return <p>Sign in to see your collections.</p>;
-  if (!currentCollection) return loading ? <p>Loading...</p> : null;
+  if (!currentCollection) {
+    if (loading) return <p>Loading...</p>;
+    return error ? <p>Couldn't load your collections.</p> : null;
+  }
 
   return (
     <div>
@@ -61,7 +64,7 @@ For a form that creates collections and a save button, see [Managing Collections
 ### The Open Collection
 
 <ResponseField name="currentCollection" type="Collection | null">
-  The open [collection](/v8/data-models/collection), the root at first. `null` until the root has loaded, when nobody is signed in, and when the root couldn't be loaded, for example without the `collections` bundle. The hook has no `error`: the failure is logged. To try again, call `fetchRootCollection` of [`useCollectionsActions`](/v8/hooks/collections/use-collections-actions).
+  The open [collection](/v8/data-models/collection), the root at first. `null` until the root has loaded, when nobody is signed in, and when the root couldn't be loaded, for example without the `collections` bundle: the reason is then in `error`. To try again, call `fetchRootCollection` of [`useCollectionsActions`](/v8/hooks/collections/use-collections-actions).
 </ResponseField>
 
 <ResponseField name="subCollections" type="Collection[]">
@@ -70,6 +73,10 @@ For a form that creates collections and a save button, see [Managing Collections
 
 <ResponseField name="loading" type="boolean">
   `true` while the root collection or a set of sub-collections is loading. `false` on the first render, before loading has started. Creating, renaming, deleting, saving and removing don't set it.
+</ResponseField>
+
+<ResponseField name="error" type="SublayError | null">
+  The last failed load of the root collection or of a collection's sub-collections, as a [`SublayError`](/v8/hooks/overview#sublayerror), or `null`. A failed load keeps what was loaded; the next successful load clears it. The functions below don't set it: they reject. Shared by every component that calls the hook.
 </ResponseField>
 
 ### Moving Around
@@ -88,27 +95,27 @@ For a form that creates collections and a save button, see [Managing Collections
 
 ### Changing Collections
 
-These three don't reject when the server refuses the change: the failure is logged and nothing changes.
+These three resolve only when the change was made. When the server refuses it, they reject with its error as a [`SublayError`](/v8/hooks/overview#sublayerror) and nothing changes. Before sending they reject with an [SDK code](/v8/hooks/overview#sdk-error-codes): `sdk/not-loaded` when they need the open collection and it hasn't loaded, and `sdk/invalid-input` for a missing argument.
 
-<ResponseField name="createCollection" type="(props: { name: string }) => Promise<void>">
+<ResponseField name="createCollection" type="(props: { name: string }) => Promise<Collection>">
   Creates a collection inside the open one, **and opens it**. To create several side by side, call `goBack` in between.
 
-  `name` is 1 to 255 characters after trimming, and no other collection in the same parent may have it. The promise resolves to nothing, also after a failure: the new collection is then not opened.
+  `name` is 1 to 255 characters after trimming, and no other collection in the same parent may have it. Resolves with the new [collection](/v8/data-models/collection). Before the root has loaded it rejects with `sdk/not-loaded`, and without a `name` with `sdk/invalid-input`.
 </ResponseField>
 
-<ResponseField name="updateCollection" type="(props: { collectionId: string; name: string }) => Promise<void>">
-  Renames a collection, under the same rules for `name`. Pass the new name next to `collectionId`. The root can't be renamed. The new name shows here, and in `saved.collections` of entities in `useEntityList` lists.
+<ResponseField name="updateCollection" type="(props: { collectionId: string; name: string }) => Promise<Collection>">
+  Renames a collection, under the same rules for `name`. Pass the new name next to `collectionId`: changes wrapped in an `update` object, or a missing `collectionId`, reject with `sdk/invalid-input`. The root can't be renamed. Resolves with the renamed collection. The new name shows here, and in `saved.collections` of entities in `useEntityList` lists.
 </ResponseField>
 
-<ResponseField name="deleteCollection" type="(props: { collection: Collection }) => Promise<{ deletedCollectionIds: string[] } | undefined>">
+<ResponseField name="deleteCollection" type="(props: { collection: Collection }) => Promise<{ deletedCollectionIds: string[] }>">
   Deletes a collection and every collection inside it, at any depth. The entities saved in them aren't deleted. The root can't be deleted.
 
-  Resolves to the IDs of all the deleted collections, or to `undefined` when the delete failed. If the open collection was deleted, the last one opened before it that still exists is opened. Entities in `useEntityList` lists drop the deleted collections from `saved.collections`; `isSaved` stays `true` only while another collection is listed.
+  Resolves with the IDs of all the deleted collections. Without a `collection` it rejects with `sdk/invalid-input`. If the open collection was deleted, the last one opened before it that still exists is opened. Entities in `useEntityList` lists drop the deleted collections from `saved.collections`; `isSaved` stays `true` only while another collection is listed.
 </ResponseField>
 
 ### Saving Entities
 
-Both show at once in a list of the collection's entities, and are undone there if the request fails. They then reject with a [`SublayError`](/v8/hooks/overview#sublayerror). Before the root collection has loaded they do nothing: the call is logged and resolves without saving, so keep your button disabled while `currentCollection` is `null`.
+Both show at once in a list of the collection's entities, and are undone there if the request fails. They then reject with a [`SublayError`](/v8/hooks/overview#sublayerror). Before the root collection has loaded they reject with `sdk/not-loaded` and save nothing, so keep your button disabled while `currentCollection` is `null`; without an entity they reject with `sdk/invalid-input`.
 
 <ResponseField name="addToCollection" type="(props: { entity: Entity }) => Promise<void>">
   Saves an entity into the open collection. Takes the whole [entity](/v8/data-models/entity), not its ID. Saving one that is already there changes nothing. In lists loaded with [`useEntityList`](/v8/hooks/entity-lists/use-entity-list) and `include: "saved"`, the entity's `saved` then shows the collection.
@@ -120,12 +127,13 @@ Both show at once in a list of the collection's entities, and are undone there i
 
 ## Error Codes
 
-What `addToCollection` and `removeFromCollection` reject with, in `code`:
+What the functions reject with from the server, in `code`. The `sdk/` codes are under [SDK Error Codes](/v8/hooks/overview#sdk-error-codes); a call made with no project rejects without a `code`.
 
 | Code | Meaning |
 |---|---|
 | `entity/not-found` | `addToCollection` only: the entity doesn't exist, or this user [can't save it](/v8/api-reference/collections/add-entity#unavailable-entities), such as a draft or an entity in a space they can't read. |
-| `collection/not-found` | The open collection no longer exists, for example because it was deleted on another device. |
+| `collection/name-taken` | `createCollection` and `updateCollection`: another collection in the same parent has the name. |
+| `collection/not-found` | The collection no longer exists, for example because it was deleted on another device, or it is the root (which can't be renamed or deleted). |
 | `user/suspended` | The user is [suspended](/v8/sdk/moderation/suspensions). |
 | `project/quota-reached` | `addToCollection` only: the project is at its plan's stored-records limit. |
 

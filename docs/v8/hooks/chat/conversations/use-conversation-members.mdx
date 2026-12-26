@@ -212,7 +212,12 @@ A space chat is left the same way with `leave`; that leaves the chat, not the sp
 
 ## Error Codes
 
-`addMember`, `removeMember`, `changeRole` and `leave` reject with a [`SublayError`](/v8/hooks/overview#sublayerror), and log the failure to the console. A suspended admin gets a `SuspendedError` (`code` `user/suspended`) from `addMember`, `removeMember` and `changeRole`.
+`addMember`, `removeMember`, `changeRole` and `leave` resolve only when the change was made, and reject with a [`SublayError`](/v8/hooks/overview#sublayerror) when it wasn't: the server's error, or one of these [SDK codes](/v8/hooks/overview#sdk-error-codes) before anything is sent:
+
+- `sdk/not-loaded`: `conversationId` is empty.
+- `sdk/invalid-input`: `addMember`, `removeMember` or `changeRole` got no `userId`.
+
+A call made with no project rejects with no `code`. A suspended admin gets a `SuspendedError` (`code` `user/suspended`) from `addMember`, `removeMember` and `changeRole`.
 
 | Code | Meaning |
 |---|---|
@@ -232,7 +237,6 @@ See each endpoint for the full list: [Add Member](/v8/api-reference/chat/members
 ## Notes
 
 - Members load 50 at a time, oldest first. A member removed while you page can shift the next page by one, so a later page may skip a member; the list is merged by `userId`, so none appears twice.
-- `removeMember` and `leave` do nothing, and resolve, when `conversationId` is empty.
 
 ## See Also
 

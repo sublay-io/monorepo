@@ -24,7 +24,7 @@ A "Block" menu item that asks for confirmation first. "Unblock" needs none.
 
 ```tsx
 import { useState } from "react";
-import { useBlockManager, useUser } from "@sublay/react-js";
+import { isSublayError, useBlockManager, useUser } from "@sublay/react-js";
 
 export function BlockMenuItem({ userId, userName }: { userId: string; userName: string }) {
   const { user } = useUser();
@@ -38,26 +38,42 @@ function BlockItem({ userId, userName }: { userId: string; userName: string }) {
   const { isBlocking, loading, toggleBlock } = useBlockManager({ userId });
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   const run = async () => {
     setBusy(true);
-    await toggleBlock(); // never rejects: on failure isBlocking stays as it was
-    setBusy(false);
-    setConfirming(false);
+    setMessage(null);
+    try {
+      await toggleBlock(); // resolves with the new state
+    } catch (err) {
+      // isBlocking stays as it was.
+      setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
   };
 
   if (loading || isBlocking === null) return <button disabled>Block</button>;
 
   if (isBlocking) {
     return (
-      <button onClick={run} disabled={busy}>
-        Unblock {userName}
-      </button>
+      <>
+        <button onClick={run} disabled={busy}>
+          Unblock {userName}
+        </button>
+        {message && <p>{message}</p>}
+      </>
     );
   }
 
   if (!confirming) {
-    return <button onClick={() => setConfirming(true)}>Block {userName}</button>;
+    return (
+      <>
+        <button onClick={() => setConfirming(true)}>Block {userName}</button>
+        {message && <p>{message}</p>}
+      </>
+    );
   }
 
   return (
@@ -93,15 +109,16 @@ function BlockItem({ userId, userName }: { userId: string; userName: string }) {
   `true` while the status loads. It starts `true` and stays `true` when the hook mounts signed out or with `userId` set to the signed-in user; after a sign-out it keeps its last value. Blocking or unblocking doesn't set it.
 </ResponseField>
 
-<ResponseField name="toggleBlock" type="() => Promise<void>">
-  Blocks `userId` when `isBlocking` is `false`; unblocks when it is `true`. Does nothing while `isBlocking` is `null`, while `loading`, or for your own ID. `isBlocking` changes only after the request succeeds: there is no optimistic update. A failed request (for example a user who no longer exists, `block/user-not-found`) doesn't reject: it is logged and `isBlocking` stays as it was. It has no in-progress flag, so guard against double clicks yourself, as the example does.
+<ResponseField name="toggleBlock" type="() => Promise<boolean>">
+  Blocks `userId` when `isBlocking` is `false`; unblocks when it is `true`. Resolves with the new state: `true` when the signed-in user now blocks `userId`, `false` when not. `isBlocking` changes only after the request succeeds: there is no optimistic update.
+
+  Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and `isBlocking` stays as it was: the server's error on a failed request (for example a user who no longer exists, `block/user-not-found`). Refused before sending, in this order: no signed-in user → `sdk/not-signed-in`; `userId` is the signed-in user → `sdk/invalid-state`; the status hasn't loaded (`isBlocking` is `null` or `loading`) → `sdk/not-loaded`; a toggle already running → `sdk/in-progress`. If the signed-in user or `userId` changed while the request was out, it still resolves and `isBlocking` is left alone.
 </ResponseField>
 
 ## Notes
 
 - **Changing account or `userId`.** The status reloads for a new signed-in user or a new `userId`, but the previous value stays until the new one arrives, and after signing out the last value stays. A late answer for a previous `userId` can also land last. Give the component a `key` built from the user ID and `userId`, as the example does.
 - **Nothing else updates.** Blocking deletes follows and the connection between the two users, and hides content, but the hook changes no other state: reload follow and connection buttons, counts and lists yourself, or leave the blocked user's profile.
-- **Catching errors.** To show why a block failed, call [`useBlockUser`](/v8/hooks/blocks/use-block-user) and [`useUnblockUser`](/v8/hooks/blocks/use-unblock-user), which reject.
 
 ## See Also
 

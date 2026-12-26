@@ -148,18 +148,18 @@ function SpaceDirectory() {
   Reloads from the first page with the list's current filters, sort and page size. A `fetchSpaces` call that is waiting runs now instead. The loaded spaces stay until the new first page replaces them. Does nothing before the first `fetchSpaces`. Never rejects: failures land in `error`.
 </ResponseField>
 
-<ResponseField name="createSpace" type="(props: SpaceListCreateSpaceProps) => Promise<SpaceWithPermissions | undefined>">
+<ResponseField name="createSpace" type="(props: SpaceListCreateSpaceProps) => Promise<SpaceWithPermissions>">
   Creates a space and adds it to the list, whatever the list's filters and sort. Call it after the first `fetchSpaces`: before that there is no list to add to, and the space is only created.
 
   Takes `name` (required), `slug`, `description`, `visibility`, `readingPermission`, `postingPermission`, `requireJoinApproval`, `nsfw`, `metadata` and `parentSpaceId`, as [`useCreateSpace`](/v8/hooks/spaces/use-create-space#parameters) does, and `insertPosition`: `"first"` (the default) or `"last"`. In a list of one space's sub-spaces, pass `parentSpaceId` here too: without it the new space is top-level. To upload an avatar or a banner, use `useCreateSpace`.
 
-  Resolves to the new space with the user's [`memberPermissions`](/v8/data-models/space#spacememberpermissions). A refused or failed create doesn't reject: it is logged and the promise resolves to `undefined`. To show the reason, such as a slug that is taken, call `useCreateSpace` yourself.
+  Resolves with the new space and the user's [`memberPermissions`](/v8/data-models/space#spacememberpermissions). On failure it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), such as `space/slug-taken` ([Create Space](/v8/api-reference/spaces/create-space#error-responses) lists the codes), and nothing is added to the list.
 </ResponseField>
 
 <ResponseField name="deleteSpace" type="(props: { spaceId: string }) => Promise<void>">
   Permanently deletes a space and every space below it, and takes it out of this list. Only the space's [owner](/v8/data-models/space#owner) can. Its sub-spaces, in a list that shows them, and other lists that hold it keep their rows until they are fetched again.
 
-  A refused or failed delete doesn't reject: it is logged and the space stays in the list. To show the reason, call [`useDeleteSpace`](/v8/hooks/spaces/use-delete-space) yourself.
+  Resolves once the space is deleted. On failure it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror) ([Delete Space](/v8/api-reference/spaces/delete-space#error-responses) lists the codes), and the space stays in the list. Without a `spaceId` it rejects with `sdk/invalid-input` before sending.
 </ResponseField>
 
 ### Current Sort and Filters

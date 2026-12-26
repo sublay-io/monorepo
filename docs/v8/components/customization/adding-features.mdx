@@ -55,11 +55,13 @@ Track a vote where the vote buttons send it:
 
 const handleVote = (voteType: "up" | "down") => {
   analytics.track("Comment Vote Clicked", { commentId: comment.id, voteType });
-  toggleReaction({ reactionType: voteType === "up" ? "upvote" : "downvote" });
+  toggleReaction({ reactionType: voteType === "up" ? "upvote" : "downvote" }).catch(() => {
+    // The vote is already back to what it was; nothing else to do.
+  });
 };
 ```
 
-Clicking the button you already picked removes the vote, so this fires for removals too: compare with `currentReaction` to tell them apart.
+Clicking the button you already picked removes the vote, so this fires for removals too: compare with `currentReaction` to tell them apart. `toggleReaction` rejects when the vote fails (after putting it back), so keep the `catch`.
 
 Track a new comment after `createComment` resolves. It resolves to the new comment and rejects when nothing was posted, which the form's `catch` already handles:
 

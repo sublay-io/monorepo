@@ -94,16 +94,17 @@ The provider takes one of these props:
 
 ## Joining and Leaving
 
-`joinSpace` and `leaveSpace` change the user's membership, then load the space again, so every value from `useSpace` follows:
+`joinSpace` and `leaveSpace` change the user's membership, then load the space again, so every value from `useSpace` follows. Each rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when it fails, and the same error lands in `error`:
 
 ```tsx
 import { useState } from "react";
-import { useSpace, useUser } from "@sublay/react-js";
+import { isSublayError, useSpace, useUser } from "@sublay/react-js";
 
 export function MembershipButton() {
   const { user } = useUser();
-  const { space, isMember, isPending, isBanned, error, joinSpace, leaveSpace } = useSpace();
+  const { space, isMember, isPending, isBanned, joinSpace, leaveSpace } = useSpace();
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   if (!space) return null;
   if (!user) return <p>Sign in to join.</p>;
@@ -111,10 +112,20 @@ export function MembershipButton() {
   if (isPending) return <p>Waiting for approval.</p>;
   if (isMember && space.userId === user.id) return <p>You own this space.</p>; // the owner can't leave
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: (() => Promise<unknown>) | undefined) => {
     setBusy(true);
-    await action(); // never rejects: a failure is in `error`
-    setBusy(false);
+    setMessage(null);
+    try {
+      await action?.();
+    } catch (err) {
+      setMessage(
+        isSublayError(err) && err.code === "space/last-admin"
+          ? "Ask the space's owner to make someone else an admin first."
+          : "That didn't work. Try again."
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -126,13 +137,7 @@ export function MembershipButton() {
           {space.requireJoinApproval ? "Ask to join" : "Join"}
         </button>
       )}
-      {error && (
-        <p>
-          {error.code === "space/last-admin"
-            ? "Ask the space's owner to make someone else an admin first."
-            : "That didn't work. Try again."}
-        </p>
-      )}
+      {message && <p>{message}</p>}
     </>
   );
 }
@@ -189,14 +194,14 @@ List the space's entities with [`useEntityList`](/v8/sdk/entity-lists/fetch-enti
 
 ```tsx
 import { useEffect, useState } from "react";
-import { useEntityList, useUser } from "@sublay/react-js";
+import { isSublayError, useEntityList, useUser } from "@sublay/react-js";
 
 export function SpaceFeed({ spaceId, canPost }: { spaceId: string; canPost: boolean }) {
   const { user } = useUser();
   const { entities, loading, error, hasMore, fetchEntities, loadMore, createEntity } =
     useEntityList({ listId: `space-${spaceId}` });
   const [title, setTitle] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     fetchEntities({
@@ -207,9 +212,13 @@ export function SpaceFeed({ spaceId, canPost }: { spaceId: string; canPost: bool
   }, [fetchEntities, spaceId, user?.id]);
 
   const handlePost = async () => {
-    const entity = await createEntity({ title });
-    setFailed(!entity); // resolves to undefined when it fails
-    if (entity) setTitle("");
+    setMessage(null);
+    try {
+      await createEntity({ title });
+      setTitle("");
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Couldn't post. Try again.");
+    }
   };
 
   return (
@@ -218,7 +227,7 @@ export function SpaceFeed({ spaceId, canPost }: { spaceId: string; canPost: bool
         <>
           <input value={title} onChange={(e) => setTitle(e.target.value)} />
           <button onClick={handlePost} disabled={!title.trim()}>Post</button>
-          {failed && <p>Couldn't post. Try again.</p>}
+          {message && <p>{message}</p>}
         </>
       )}
       {entities.map((entity) => (
@@ -242,7 +251,7 @@ The list holds only what was posted in this space itself, not in the spaces belo
 
 ## Editing a Space
 
-An admin changes the space's settings and images with [`useUpdateSpace`](/v8/hooks/spaces/use-update-space). Inside the provider it also updates the space on the page, and unlike `updateSpace` from `useSpace` it rejects, so the form can say what went wrong:
+An admin changes the space's settings and images with [`useUpdateSpace`](/v8/hooks/spaces/use-update-space). Inside the provider it also updates the space on the page. It rejects on failure, as `updateSpace` from `useSpace` does, so the form can say what went wrong:
 
 ```tsx
 import { useState, type FormEvent } from "react";
@@ -476,7 +485,7 @@ Call `useSpace` inside a `SpaceProvider`. Outside one it returns an empty object
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last failure, of loading the space or of one of the four actions below. A [`SublayError`](/v8/hooks/overview#sublayerror), with the server's `code`. The next load, join or leave clears it; a successful `updateSpace` or `deleteSpace` doesn't.
+  The last failure, of loading the space or of one of the four actions below. A [`SublayError`](/v8/hooks/overview#sublayerror), with the server's `code`. A failed action also rejects with it. Cleared when a load starts and when one of the four actions succeeds.
 </ResponseField>
 
 <ResponseField name="isMember" type="boolean">
@@ -527,23 +536,23 @@ Call `useSpace` inside a `SpaceProvider`. Outside one it returns an empty object
   Up to 10 direct sub-spaces the user can list.
 </ResponseField>
 
-<ResponseField name="joinSpace" type="() => Promise<void>">
-  Joins the space, or asks to, then fetches the space again. Joining again is safe.
+<ResponseField name="joinSpace" type="() => Promise<SpaceMember>">
+  Joins the space, or asks to, then fetches the space again. Joining again is safe. Resolves with the [membership](/v8/data-models/space-member) (`status: "pending"` for a request). If the fetch afterwards fails, the join still resolves and the failure is in `error`.
 </ResponseField>
 
 <ResponseField name="leaveSpace" type="() => Promise<void>">
-  Leaves this space, but not the spaces below it, then fetches the space again.
+  Leaves this space, but not the spaces below it, then fetches the space again. Resolves once the user is no longer a member, also when the server answers `space/not-found` (a private space they can no longer see, or a deleted one) or `space/membership-required` while the space still shows them as active (an earlier leave landed). A failed fetch afterwards sets `error` and doesn't reject.
 </ResponseField>
 
-<ResponseField name="updateSpace" type='(changes: Omit<UpdateSpaceProps, "spaceId">) => Promise<SpaceWithPermissions | undefined>'>
-  Updates the space; admins only. Takes the changes alone, for example `updateSpace({ name: "New name" })`: the fields of [`useUpdateSpace`](/v8/hooks/spaces/use-update-space) without `spaceId`. Resolves to the updated space, or to `undefined` when it failed.
+<ResponseField name="updateSpace" type='(changes: Omit<UpdateSpaceProps, "spaceId">) => Promise<SpaceWithPermissions>'>
+  Updates the space; admins only. Takes the changes alone, for example `updateSpace({ name: "New name" })`: the fields of [`useUpdateSpace`](/v8/hooks/spaces/use-update-space) without `spaceId`. Resolves with the updated space. Rejects with `sdk/invalid-input` before sending when the changes are wrapped in an `update` object.
 </ResponseField>
 
 <ResponseField name="deleteSpace" type="() => Promise<void>">
-  Deletes the space and every space below it; the owner only. Its promise doesn't tell you whether it worked, so for a delete button use [`useDeleteSpace`](/v8/hooks/spaces/use-delete-space).
+  Deletes the space and every space below it; the owner only. Resolves once it's deleted; `space` then becomes `undefined` and isn't fetched again.
 </ResponseField>
 
-The permissions and standing are all `false` (`membershipStatus` is `null`) until the space has loaded. The four actions don't reject: a failure is logged and lands in `error`. To catch it, call the hook for that one action, such as [`useJoinSpace`](/v8/hooks/spaces/use-join-space). Of those, only `useUpdateSpace` updates the provider's space.
+The permissions and standing are all `false` (`membershipStatus` is `null`) until the space has loaded. Each of the four actions resolves only when it happened. On failure it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), which also lands in `error`. Called before a space is loaded, it rejects with `sdk/not-loaded` and sends nothing. If the provider moved to another space while the request was out, the action still resolves with its result and the space shown now is left alone.
 
 ## Provider Props
 

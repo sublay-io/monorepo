@@ -24,19 +24,23 @@ The browser has 10 minutes to open the URL and 10 more to return, and the return
 ### Sign-In Buttons
 
 ```tsx
-import { useOAuthSignIn } from "@sublay/react-js";
+import { useOAuthSignIn, type OAuthProvider } from "@sublay/react-js";
 
 const redirectAfterAuth = "https://yourapp.com/auth/callback";
 
 export function SignInButtons() {
   const { initiateOAuth, loading, error } = useOAuthSignIn();
 
+  // A failure is also set in `error`, shown below.
+  const signIn = (provider: OAuthProvider) =>
+    initiateOAuth({ provider, redirectAfterAuth }).catch(() => {});
+
   return (
     <div>
-      <button disabled={loading} onClick={() => initiateOAuth({ provider: "google", redirectAfterAuth })}>
+      <button disabled={loading} onClick={() => signIn("google")}>
         Sign in with Google
       </button>
-      <button disabled={loading} onClick={() => initiateOAuth({ provider: "github", redirectAfterAuth })}>
+      <button disabled={loading} onClick={() => signIn("github")}>
         Sign in with GitHub
       </button>
       {error && <p>{error.message}</p>}
@@ -45,7 +49,7 @@ export function SignInButtons() {
 }
 ```
 
-`initiateOAuth` navigates the page away; `loading` stays `true` until it does. If the request fails (for example `oauth/invalid-redirect-uri`), `error` is set and the page stays. Leaving out `redirectAfterAuth` returns to the current page's full URL, which then has to be on the Allowed Redirect URIs list.
+`initiateOAuth` navigates the page away; `loading` stays `true` until it does. Its promise resolves once that redirect has started, which is not yet a sign-in: a refusal by the provider or by Sublay comes back on the callback page below. If the request for the sign-in URL fails (for example `oauth/invalid-redirect-uri`), the promise rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), `error` is set to it, and the page stays. Leaving out `redirectAfterAuth` returns to the current page's full URL, which then has to be on the Allowed Redirect URIs list.
 
 ### The Callback Page
 
@@ -123,7 +127,13 @@ export function OAuthCallbackPage() {
 
 ```tsx
 import { Button, Text, View } from "react-native";
-import { useAccounts, useOAuthSignIn } from "@sublay/expo";
+import {
+  SDK_ERROR_CODES,
+  isSublayError,
+  useAccounts,
+  useOAuthSignIn,
+  type OAuthProvider,
+} from "@sublay/expo";
 
 const redirectAfterAuth = "myapp://auth/callback";
 
@@ -131,18 +141,19 @@ export function SignInButtons() {
   const { initiateOAuth, loading, error } = useOAuthSignIn();
   const { accountLimitReached } = useAccounts();
 
+  const signIn = async (provider: OAuthProvider) => {
+    try {
+      await initiateOAuth({ provider, redirectAfterAuth });
+    } catch (err) {
+      // The user closed the browser: nothing to show. Other failures are in `error`.
+      if (isSublayError(err) && err.code === SDK_ERROR_CODES.canceled) return;
+    }
+  };
+
   return (
     <View>
-      <Button
-        title="Sign in with Google"
-        disabled={loading}
-        onPress={() => initiateOAuth({ provider: "google", redirectAfterAuth })}
-      />
-      <Button
-        title="Sign in with GitHub"
-        disabled={loading}
-        onPress={() => initiateOAuth({ provider: "github", redirectAfterAuth })}
-      />
+      <Button title="Sign in with Google" disabled={loading} onPress={() => signIn("google")} />
+      <Button title="Sign in with GitHub" disabled={loading} onPress={() => signIn("github")} />
       {error && <Text>{error.message}</Text>}
       {accountLimitReached && (
         <Text>This device already remembers 5 accounts. Remove one to add another.</Text>
@@ -152,7 +163,14 @@ export function SignInButtons() {
 }
 ```
 
-`initiateOAuth` resolves when the browser closes. By then the session is stored and the user is loading, and your signed-in screens take over once [`useAuth`](/v8/hooks/auth/use-auth) has an `accessToken`. If the user closed the browser, it resolves with no `error` and nothing changed; if the provider or Sublay refused, `error` is set as on the web. The session is saved to the device's secure storage with the other stored accounts, so it survives a relaunch.
+`initiateOAuth` resolves once the browser has returned and the session is stored; the user is loading, and your signed-in screens take over once [`useAuth`](/v8/hooks/auth/use-auth) has an `accessToken`. It rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) otherwise:
+
+- **The user closed or dismissed the browser:** `sdk/canceled`. `error` stays `null` and nothing changed.
+- **Another sign-in browser session is already open:** `sdk/in-progress`. `error` stays `null`.
+- **The provider or Sublay refused, or the request failed:** the error, with the same `code` as on the web, also set in `error`.
+- **`redirectAfterAuth` is missing:** `sdk/invalid-input`, also set in `error`, and nothing is sent.
+
+ The session is saved to the device's secure storage with the other stored accounts, so it survives a relaunch.
 
 ## Which Account Signs In
 
@@ -195,7 +213,12 @@ function ConnectedAccounts() {
   }, [fetchIdentities]);
 
   const connect = async (provider: OAuthProvider) => {
-    await linkOAuthProvider({ provider, redirectAfterAuth });
+    try {
+      await linkOAuthProvider({ provider, redirectAfterAuth });
+    } catch {
+      // A cancel needs nothing; other failures are in `linkError`, shown below.
+      return;
+    }
     await fetchIdentities();
   };
 
@@ -213,10 +236,11 @@ function ConnectedAccounts() {
           <Button
             title="Unlink"
             disabled={loading || isLast}
-            onPress={() => unlinkIdentity({ identityId: identity.id })}
+            onPress={() => unlinkIdentity({ identityId: identity.id }).catch(() => {})}
           />
         </View>
       ))}
+      {/* A failed unlink is also set in `error`, shown below. */}
       {isLast && <Text>Add a password or connect another provider before removing your only sign-in.</Text>}
       {PROVIDERS.filter((provider) => !connected.has(provider)).map((provider) => (
         <Button
@@ -244,7 +268,7 @@ A user without a password adds one with [`useAuth().setPassword`](/v8/hooks/auth
 
 ## The Account Limit
 
-A device stores at most **5 accounts** ([Multi-Account](/v8/sdk/authentication/multi-account)). A provider sign-in that would add a sixth is refused, and on both platforms the refusal shows only as `accountLimitReached` on [`useAccounts`](/v8/hooks/auth/use-accounts) or [`useAddAccount`](/v8/hooks/auth/use-add-account), never as `error` or a rejected promise. The samples above render it. Email sign-up, email sign-in and external sign-in reject their call instead.
+A device stores at most **5 accounts** ([Multi-Account](/v8/sdk/authentication/multi-account)). A provider sign-in that would add a sixth is refused, and on both platforms the refusal shows only as `accountLimitReached` on [`useAccounts`](/v8/hooks/auth/use-accounts) or [`useAddAccount`](/v8/hooks/auth/use-add-account), never as `error` or a rejected promise: the call resolves. The samples above render it. Email sign-up, email sign-in and external sign-in reject their call instead.
 
 The limit is found out only after the provider returns, when the account's ID is known, and by then the redirect has replaced the active session. So the SDK signs the new session out on the server and ends it locally, but doesn't bring the previous session back: the account that was selected stays selected, with no session, and the app renders signed out. The user picks that account again from your switcher ([`useSwitchAccount`](/v8/hooks/auth/use-switch-account) re-activates it). If no account was selected, none is. A provider sign-in into an account the device already stores is never refused.
 

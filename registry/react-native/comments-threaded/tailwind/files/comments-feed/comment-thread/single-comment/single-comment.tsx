@@ -56,7 +56,7 @@ function RemoveOwnReactionButton({ comment }: { comment: CommentType }) {
 
   return (
     <Pressable
-      onPress={() => toggleReaction({ reactionType: currentReaction })}
+      onPress={() => toggleReaction({ reactionType: currentReaction }).catch(() => {})}
       className="px-2 py-1"
     >
       <Text

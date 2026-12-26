@@ -24,7 +24,7 @@ A workspace switcher: the user's own workspaces, oldest first, with a form to cr
 
 ```tsx
 import { useEffect, useState, type FormEvent } from "react";
-import { useUser, useWorkspaceList } from "@sublay/react-js";
+import { isSublayError, useUser, useWorkspaceList } from "@sublay/react-js";
 
 function WorkspaceSwitcher({ onSelect }: { onSelect: (workspaceId: string) => void }) {
   const { user } = useUser();
@@ -32,6 +32,7 @@ function WorkspaceSwitcher({ onSelect }: { onSelect: (workspaceId: string) => vo
     useWorkspaceList({ listId: "workspace-switcher" });
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   // Runs again when the user signs in or switches accounts.
   useEffect(() => {
@@ -47,11 +48,15 @@ function WorkspaceSwitcher({ onSelect }: { onSelect: (workspaceId: string) => vo
     event.preventDefault();
     if (creating || !name.trim()) return;
     setCreating(true);
-    const workspace = await createWorkspace({ name: name.trim() });
-    setCreating(false);
-    if (workspace) {
+    setMessage(null);
+    try {
+      const workspace = await createWorkspace({ name: name.trim() });
       setName("");
       onSelect(workspace.id);
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Couldn't create the workspace.");
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -76,6 +81,7 @@ function WorkspaceSwitcher({ onSelect }: { onSelect: (workspaceId: string) => vo
           <button type="submit" disabled={creating || !name.trim()}>
             New workspace
           </button>
+          {message && <p>{message}</p>}
         </form>
       )}
     </div>
@@ -83,7 +89,7 @@ function WorkspaceSwitcher({ onSelect }: { onSelect: (workspaceId: string) => vo
 }
 ```
 
-Only a user with a verified email can create a root workspace, so the form shows only for them. `createWorkspace` resolves to `undefined` when the create fails; to show why, create through [`useWorkspaceListActions`](/v8/hooks/workspace-lists/use-workspace-list-actions) with the same `listId`: it adds the workspace to this list the same way and throws on failure.
+Only a user with a verified email can create a root workspace, so the form shows only for them. `createWorkspace` rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the create fails, so the form shows the reason.
 
 ## Parameters
 
@@ -148,16 +154,16 @@ Only a user with a verified email can create a root workspace, so the form shows
     name: string;
     metadata?: Record<string, any>;
     parentWorkspaceId?: string | null; // a sub-workspace of this workspace; left out or null: a root workspace; "" is refused
-  }) => Promise<Workspace | undefined>
+  }) => Promise<Workspace>
   ```
 
   The hook reads the new workspace back after creating it, so its row carries `reasons` (and `memberCount` when the list includes it) like every other row; that is a second request. The new workspace is the newest one, so it goes first when the list is newest first (`sortDir: "desc"`), and last when it is oldest first (`"asc"`) — under `"asc"` only once every page is loaded, since until then its place is on a page not fetched yet. A workspace outside the list's `parentWorkspaceId` filter is created but not added. The creator owns it, so it belongs under both `relation` values.
 
-  Resolves to the new workspace, or `undefined` if the create failed: the error is logged, not thrown, so the caller can't tell why. The same rules as [`POST /workspaces`](/v8/api-reference/workspaces/create-workspace) apply: a root workspace needs a verified email, and a sub-workspace needs `create-sub-workspace` on the parent.
+  Resolves with the new workspace. If the read-back fails, the create still resolves, with the workspace as the create returned it. On failure it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), and nothing is added; a missing `name` rejects with `sdk/invalid-input` before sending. The same rules as [`POST /workspaces`](/v8/api-reference/workspaces/create-workspace) apply: a root workspace needs a verified email, and a sub-workspace needs `create-sub-workspace` on the parent.
 </ResponseField>
 
 <ResponseField name="deleteWorkspace" type="function">
-  Delete a workspace and remove it from the list. Only the owner of the workspace, or of a workspace above it, can delete it. Deleting a workspace deletes its whole subtree, but only the deleted row leaves the list: sub-workspaces already loaded stay until the next fetch, so call `refetch()` after deleting one that has children. A failed delete doesn't reject: it is logged and the row stays.
+  Delete a workspace and remove it from the list. Only the owner of the workspace, or of a workspace above it, can delete it. Deleting a workspace deletes its whole subtree, but only the deleted row leaves the list: sub-workspaces already loaded stay until the next fetch, so call `refetch()` after deleting one that has children. Resolves once it's deleted. On failure it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror) and the row stays; without a `workspaceId` it rejects with `sdk/invalid-input` before sending.
 
   ```ts
   deleteWorkspace(props: { workspaceId: string }) => Promise<void>

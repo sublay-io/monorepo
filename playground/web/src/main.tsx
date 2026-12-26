@@ -34,7 +34,12 @@ function SublayWrapper({ children }: { children: React.ReactNode }) {
         id: user.username,
         username: user.username,
       },
-    }).then(setToken);
+    })
+      .then(setToken)
+      .catch((err) => {
+        console.error("Couldn't sign the testing token:", err);
+        setToken(undefined);
+      });
   }, [user, signTestingJwt]);
 
   return (

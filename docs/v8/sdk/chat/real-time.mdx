@@ -146,7 +146,7 @@ export function ChatBadge() {
 
 Each member has a read position in each conversation, `lastReadAt` on their [membership](/v8/data-models/conversation-member). Messages after it are unread. [Mark as Read](/v8/api-reference/chat/messages/mark-as-read) moves it forward to a message's time; it never moves back. A new member's position is empty, so all earlier messages are unread; being added back to a group, or reopening a space chat after leaving it, sets it to that moment.
 
-**`ConversationProvider` marks read for you.** When it mounts, the conversation's unread count is cleared locally right away, and whenever the newest loaded message changes (the first load, a live message, your own confirmed send, or messages caught up after a reconnect) the read position on the server moves to it. Loading older pages doesn't mark anything, and copies still sending are skipped until the server confirms them. While it is mounted, new messages in its conversation don't count as unread locally. Mounting a `ConversationProvider` therefore means "the user is viewing this conversation": don't mount one for a conversation that isn't on screen.
+**`ConversationProvider` marks read for you.** When it mounts, the conversation's unread count is cleared locally right away, and whenever the newest loaded message changes (the first load, a live message, your own confirmed send, or messages caught up after a reconnect) the read position on the server moves to it. Loading older pages doesn't mark anything, and copies still sending are skipped until the server confirms them. While it is mounted, new messages in its conversation don't count as unread locally. A failed mark is logged and never reaches your app as a rejection; the provider doesn't count it as done, so it marks again the next time it checks (when the newest loaded message changes, for example). Mounting a `ConversationProvider` therefore means "the user is viewing this conversation": don't mount one for a conversation that isn't on screen.
 
 **Outside a `ConversationProvider`**, call [`useMarkConversationAsRead`](/v8/hooks/chat/use-mark-conversation-as-read) when the user sees the conversation. Mount the component with `key={user.id}` so it loads again for each account:
 
@@ -170,7 +170,10 @@ function OpenConversation({ conversationId }: { conversationId: string }) {
   useEffect(() => {
     if (!newestId || lastMarked.current === newestId) return;
     lastMarked.current = newestId;
-    void mark({ messageId: newestId });
+    mark({ messageId: newestId }).catch(() => {
+      // Not marked: try this message again the next time the effect runs.
+      if (lastMarked.current === newestId) lastMarked.current = null;
+    });
   }, [newestId, mark]);
 
   return (

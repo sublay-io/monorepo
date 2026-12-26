@@ -21,7 +21,7 @@ Returns a function that asks Sublay to sign a user token with your project's RSA
 
 ```tsx
 import { useState, type ReactNode } from "react";
-import { SublayProvider, useSignTestingJwt } from "@sublay/react-js";
+import { SublayProvider, isSublayError, useSignTestingJwt } from "@sublay/react-js";
 
 const PROJECT_ID = "5b8f0c1e-3a2d-4f6b-9c7e-1d2a3b4c5d6e";
 // Development only: a private key in an app is readable by anyone who has it.
@@ -30,23 +30,30 @@ const TEST_PRIVATE_KEY = import.meta.env.VITE_SUBLAY_TEST_PRIVATE_KEY;
 export function DevApp({ children }: { children: ReactNode }) {
   const signTestingJwt = useSignTestingJwt();
   const [signedToken, setSignedToken] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   const signInAsTestUser = async () => {
-    const token = await signTestingJwt({
-      projectId: PROJECT_ID,
-      privateKey: TEST_PRIVATE_KEY,
-      userData: {
-        id: "test-user-1",
-        name: "Test User",
-        email: "test@example.com",
-      },
-    });
-    if (token) setSignedToken(token);
+    setMessage(null);
+    try {
+      const token = await signTestingJwt({
+        projectId: PROJECT_ID,
+        privateKey: TEST_PRIVATE_KEY,
+        userData: {
+          id: "test-user-1",
+          name: "Test User",
+          email: "test@example.com",
+        },
+      });
+      setSignedToken(token);
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Couldn't sign a test token.");
+    }
   };
 
   return (
     <SublayProvider projectId={PROJECT_ID} signedToken={signedToken}>
       <button onClick={signInAsTestUser}>Sign in as a test user</button>
+      {message && <p>{message}</p>}
       {children}
     </SublayProvider>
   );
@@ -78,7 +85,9 @@ Passed to the returned function, as one object.
 
 ## Returns
 
-`Promise<string | undefined>`. It resolves to the signed token: `RS256`, valid for 5 minutes, with `sub` (`userData.id`), `iss` (the project id), `aud` (`"sublay.io"`) and `userData` (the other fields). The promise never rejects: on any failure (no `projectId`, a missing `privateKey` or `userData.id`, a key that can't be read) the error is logged and it resolves to `undefined`.
+A function, the same one on every render: `(props) => Promise<string>`. It resolves with the signed token: `RS256`, valid for 5 minutes, with `sub` (`userData.id`), `iss` (the project id), `aud` (`"sublay.io"`) and `userData` (the other fields).
+
+It rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) on any failure: the server's error for a missing `privateKey` or `userData.id` or a key that can't be read ([Sign Testing JWT](/v8/api-reference/crypto/sign-testing-jwt) lists the codes), no `code` when no answer arrived, and, before sending, no `code` when `projectId` is missing.
 
 ## Notes
 

@@ -174,7 +174,7 @@ The failure is also in `error`, so the button can stay this short.
 </ResponseField>
 
 <ResponseField name="updateUser" type="(update: UpdateUserParams) => Promise<AuthUser>">
-  Updates the signed-in user's profile and resolves to their updated `AuthUser`, which also replaces `user`. Takes the changes alone, e.g. `updateUser({ name })`; an `update` key throws before anything is sent. Throws a `SublayError` when nobody is signed in. On failure it restores `user`, stores the error in `error` and rejects with it. The server's rules and refusals are on [Update User](/v8/api-reference/users/update-user).
+  Updates the signed-in user's profile and resolves to their updated `AuthUser`, which also replaces `user`. Takes the changes alone, e.g. `updateUser({ name })`. Refused before anything is sent, with a [`SublayError`](/v8/hooks/overview#sublayerror), in this order: changes wrapped in an `update` object → `sdk/invalid-input`; no project → no `code`; nobody signed in → `sdk/not-signed-in`. On a server failure it restores `user`, stores the error in `error` and rejects with it. The server's rules and refusals are on [Update User](/v8/api-reference/users/update-user).
 
   Pass `null` to clear an optional field, with or without a file. With `avatarFile` or `bannerFile`, the SDK sends a cleared field as an empty value; the result is the same. Leave a field out to keep it unchanged. See [Saying "no value"](/v8/authentication#no-value-in-fields-you-set).
 

@@ -267,39 +267,55 @@ export function InfiniteEnd() {
 
 ```tsx
 import { useState } from "react";
-import { useEntityList } from "@sublay/react-js";
+import { isSublayError, useEntityList } from "@sublay/react-js";
 
 export function Composer() {
   const { createEntity } = useEntityList({ listId: "main-feed" });
   const [title, setTitle] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   const handleCreate = async () => {
-    const entity = await createEntity({ title, insertPosition: "first" });
-    setFailed(!entity);
-    if (entity) setTitle("");
+    setMessage(null);
+    try {
+      await createEntity({ title, insertPosition: "first" });
+      setTitle("");
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Couldn't create it. Try again.");
+    }
   };
 
   return (
     <>
       <input value={title} onChange={(e) => setTitle(e.target.value)} />
       <button onClick={handleCreate}>Create</button>
-      {failed && <p>Couldn't create it. Try again.</p>}
+      {message && <p>{message}</p>}
     </>
   );
 }
 
 export function DeleteButton({ entityId }: { entityId: string }) {
   const { deleteEntity } = useEntityList({ listId: "main-feed" });
+  const [failed, setFailed] = useState(false);
 
-  return <button onClick={() => deleteEntity({ entityId })}>Delete</button>;
+  const handleDelete = () => {
+    setFailed(false);
+    // On failure the entity stays in the list.
+    deleteEntity({ entityId }).catch(() => setFailed(true));
+  };
+
+  return (
+    <>
+      <button onClick={handleDelete}>Delete</button>
+      {failed && <p>Couldn't delete it.</p>}
+    </>
+  );
 }
 ```
 
 Show the form only to signed-in users. By default a signed-out visitor can create an entity too, but it has no author, so nobody can edit or delete it from the app. See [Without a Signed-in User](/v8/hooks/entities/use-create-entity#without-a-signed-in-user).
 
 - **Placement.** The new entity goes first in the list, or last with `insertPosition: "last"`, whatever the sort and filters. It gets the source and the space the list is limited to.
-- **Failures.** Neither rejects: a failure is logged, `createEntity` resolves to `undefined`, and `deleteEntity` leaves the entity in the list. When you need the reason, use [`useEntityListActions`](/v8/hooks/entity-lists/use-entity-list-actions), which rejects.
+- **Results and failures.** `createEntity` resolves with the new entity and `deleteEntity` once the entity is deleted. On failure each rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), and the list stays as it was.
 - **Files.** `createEntity` sends no images, files, mentions, NSFW flag or draft flag. For those, use [`useCreateEntity`](/v8/hooks/entities/use-create-entity) and then `refetch()` the list.
 
 ## See Also

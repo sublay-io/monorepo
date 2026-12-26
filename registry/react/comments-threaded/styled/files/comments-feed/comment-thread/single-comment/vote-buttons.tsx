@@ -39,7 +39,8 @@ function VoteButtons({
     : null;
 
   const handleVote = (voteType: "up" | "down") => {
-    toggleReaction({ reactionType: voteType === "up" ? "upvote" : "downvote" });
+    // A failed toggle puts the reaction back on its own.
+    toggleReaction({ reactionType: voteType === "up" ? "upvote" : "downvote" }).catch(() => {});
   };
 
   // 🎨 CUSTOMIZATION: Vote button styling (Default: 12px for small, 16px for normal)

@@ -29,7 +29,8 @@ The space is fetched when its identifier changes; the previous space stays until
 ## Usage Example
 
 ```tsx
-import { useSpaceData, useUser } from "@sublay/react-js";
+import { useState } from "react";
+import { isSublayError, useSpaceData, useUser } from "@sublay/react-js";
 
 function SpaceCard({ spaceId }: { spaceId: string }) {
   const { user } = useUser();
@@ -40,7 +41,18 @@ function SpaceCard({ spaceId }: { spaceId: string }) {
 
 function SpaceCardContent({ spaceId }: { spaceId: string }) {
   const { user } = useUser();
-  const { space, error, isMember, isPending, isBanned, joinSpace } = useSpaceData({ spaceId });
+  const { space, isMember, isPending, isBanned, joinSpace } = useSpaceData({ spaceId });
+  const [message, setMessage] = useState<string | null>(null);
+
+  const handleJoin = async () => {
+    setMessage(null);
+    try {
+      const member = await joinSpace();
+      if (member.status === "pending") setMessage("Your request to join was sent.");
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+    }
+  };
 
   if (space === undefined) return <p>Loading...</p>;
   if (space === null) return <p>This space isn't available.</p>;
@@ -50,10 +62,10 @@ function SpaceCardContent({ spaceId }: { spaceId: string }) {
       <h2>{space.name}</h2>
       <p>{space.membersCount} members</p>
       {user && !isMember && !isPending && !isBanned && (
-        <button onClick={() => joinSpace()}>Join</button>
+        <button onClick={handleJoin}>Join</button>
       )}
       {isPending && <p>Your request is waiting for approval.</p>}
-      {error && <p>{error.message}</p>}
+      {message && <p>{message}</p>}
     </div>
   );
 }
@@ -99,7 +111,7 @@ Pass exactly one of `spaceId`, `shortId`, `slug` and `space`. With none of them,
 </ResponseField>
 
 <ResponseField name="error" type="SublayError | null">
-  The last failure, loading the space or running an action, as a [`SublayError`](/v8/hooks/overview#sublayerror). See [Error Codes](#error-codes). Cleared when a load, `joinSpace` or `leaveSpace` starts; a later `updateSpace` or `deleteSpace` that succeeds doesn't clear it. A breadcrumb that fails to load isn't reported here.
+  The last failure, loading the space or running an action, as a [`SublayError`](/v8/hooks/overview#sublayerror). See [Error Codes](#error-codes). An action that fails also rejects with the same error. Cleared when a load starts and when an action succeeds. A breadcrumb that fails to load isn't reported here.
 </ResponseField>
 
 <ResponseField name="setSpace" type="React.Dispatch<React.SetStateAction<SpaceDetailed | null | undefined>>">
@@ -164,33 +176,41 @@ The spaces here carry their `avatarFile` when `include` has `"files"`.
 
 ### Actions
 
-Each needs a signed-in user, and does nothing while no space is loaded. A refused or failed action doesn't reject: it is logged and lands in `error`. To catch the error yourself, call the single hook named with each.
+Each needs a signed-in user. An action resolves only when it happened:
 
-<ResponseField name="joinSpace" type="() => Promise<void>">
+- **Failure:** it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), which also lands in `error`, and the space stays as it was.
+- **Refused before sending:** with no space loaded yet, it rejects with `sdk/not-loaded` (see [SDK Error Codes](/v8/hooks/overview#sdk-error-codes)) and nothing is sent.
+- **The hook moved on:** if the hook switched to another space while the request was out, the action still resolves with its result (the change happened), and nothing is written to the space it shows now, `error` included.
+
+<ResponseField name="joinSpace" type="() => Promise<SpaceMember>">
   Joins the space, or sends a join request when `requireJoinApproval` is on, then loads the space again: `isMember` or `isPending` turns `true`. Joining twice isn't an error. See [`useJoinSpace`](/v8/hooks/spaces/use-join-space).
+
+  Resolves with the [membership](/v8/data-models/space-member) the server sent: its `status` is `"pending"` for a request. The load that follows is a load: if it fails, the join still resolves, the space stays as it was and the failure is in `error`.
 </ResponseField>
 
 <ResponseField name="leaveSpace" type="() => Promise<void>">
   Ends the user's membership, then loads the space again. `space` becomes `null` when they can no longer see it, as with a private space.
 
   It leaves this space only. To leave the spaces below too, call [`useLeaveSpace`](/v8/hooks/spaces/use-leave-space) with `includeChildSpaces: true`. The owner, the last admin, and a user whose request is still pending can't leave.
+
+  Resolves once the user is no longer a member. Two answers count as done and resolve too: `space/membership-required` while the space still shows the user as an active member (an earlier leave landed), and `space/not-found` (a private space the user can no longer see, or a deleted space). As with `joinSpace`, a failed load afterwards doesn't reject; it sets `error`.
 </ResponseField>
 
-<ResponseField name="updateSpace" type='(changes: Omit<UpdateSpaceProps, "spaceId">) => Promise<SpaceWithPermissions | undefined>'>
+<ResponseField name="updateSpace" type='(changes: Omit<UpdateSpaceProps, "spaceId">) => Promise<SpaceWithPermissions>'>
   Changes the space and shows the result. Admins only. Takes the changes alone, such as `updateSpace({ name: "New name" })`: the fields of [`useUpdateSpace`](/v8/hooks/spaces/use-update-space) without `spaceId`, images included. `parentSpace` and `childSpaces` stay as they were.
 
-  Resolves to the updated space, or to `undefined` when it failed. The one case that rejects is changes wrapped in an `update` object.
+  Resolves with the updated space as the server sent it, which is merged onto the space shown (a change that landed meanwhile stays). Also rejects with `sdk/invalid-input` before sending when the changes are wrapped in an `update` object.
 </ResponseField>
 
 <ResponseField name="deleteSpace" type="() => Promise<void>">
   Permanently deletes the space and every space below it. Only its [owner](/v8/data-models/space#owner) can.
 
-  It resolves whether or not the delete worked, and `space` may still hold the deleted space. To know that it worked and then leave the page, call [`useDeleteSpace`](/v8/hooks/spaces/use-delete-space) yourself.
+  Resolves once the server deleted it; `space` then becomes `undefined` and isn't loaded again until the hook is given another space.
 </ResponseField>
 
 ## Error Codes
 
-The `code` of `error`, by what failed:
+The `code` of `error`, and of the error an action rejects with, by what failed:
 
 | Code | When |
 |---|---|
@@ -205,7 +225,7 @@ The `code` of `error`, by what failed:
 | `space/deletion-disabled` | Deleting: the project turned space deletion off |
 | `user/suspended` | Joining: the user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 
-An action called with nobody signed in fails with `status` `401` and no `code`. The page of each single hook lists the rest.
+An action called with nobody signed in rejects with `status` `401` and no `code`. An action called before the space loaded rejects with `sdk/not-loaded`. The page of each single hook lists the rest.
 
 ## See Also
 

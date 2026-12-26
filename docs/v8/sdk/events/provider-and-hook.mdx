@@ -62,11 +62,11 @@ An event passed in carries what its request fetched: `userRsvp` is `null` unless
 
 The page below shows the event, RSVP buttons, and cancel and delete buttons only to the users who may use them: the owner, a host of an event whose owner's account was deleted, and the admins and moderators of its space. Their space role isn't on the event; pass `canModerateSpace` from the space's `memberPermissions.canModerate` ([`useFetchSpace`](/v8/hooks/spaces/use-fetch-space)) for an event in a space.
 
-The provider's actions never reject: they resolve to `undefined` when they fail, and a failed load leaves `event` `undefined`, as while loading. So for an event that doesn't exist or that the user can't see, the page shows "Loading…" for good; to tell those apart, fetch with [`useFetchEvent`](/v8/hooks/events/use-fetch-event). Delete uses [`useDeleteEvent`](/v8/hooks/events/use-delete-event) for its error and leaves the page when it succeeds.
+The provider's actions resolve only when they happened and reject with a [`SublayError`](/v8/hooks/overview#sublayerror) when they fail, so the page catches each one. A failed load, though, leaves `event` `undefined`, as while loading. So for an event that doesn't exist or that the user can't see, the page shows "Loading…" for good; to tell those apart, fetch with [`useFetchEvent`](/v8/hooks/events/use-fetch-event). Delete leaves the page when it succeeds.
 
 ```tsx
 import { useState } from "react";
-import { EventProvider, isSublayError, useDeleteEvent, useEvent, useUser, type Event } from "@sublay/react-js";
+import { EventProvider, isSublayError, useEvent, useUser, type Event } from "@sublay/react-js";
 
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
@@ -79,8 +79,7 @@ function when(e: Event): string {
 
 function EventDetails({ canModerateSpace, onDeleted }: { canModerateSpace: boolean; onDeleted: () => void }) {
   const { user } = useUser();
-  const { event, setRsvp, withdrawRsvp, cancelEvent } = useEvent();
-  const deleteEvent = useDeleteEvent();
+  const { event, setRsvp, withdrawRsvp, cancelEvent, deleteEvent } = useEvent();
   const [message, setMessage] = useState<string>("");
 
   if (event === undefined) return <p>Loading…</p>;
@@ -93,22 +92,33 @@ function EventDetails({ canModerateSpace, onDeleted }: { canModerateSpace: boole
 
   const rsvp = async (status: "going" | "maybe" | "not-going") => {
     setMessage("");
-    const updated = await setRsvp?.(status, timezone);
-    if (!updated) setMessage("Your RSVP wasn't saved: the event may be full, or RSVPs have closed.");
+    try {
+      await setRsvp?.(status, timezone);
+    } catch {
+      setMessage("Your RSVP wasn't saved: the event may be full, or RSVPs have closed.");
+    }
+  };
+
+  const withdraw = () => {
+    setMessage("");
+    withdrawRsvp?.().catch(() => setMessage("Your RSVP wasn't withdrawn. Try again."));
   };
 
   const cancel = async () => {
     if (!window.confirm("Cancel this event? People who RSVP'd will be told. This can't be undone.")) return;
     setMessage("");
-    const result = await cancelEvent?.();
-    if (!result) setMessage("The event wasn't cancelled. Reload the page and try again.");
+    try {
+      await cancelEvent?.();
+    } catch {
+      setMessage("The event wasn't cancelled. Reload the page and try again.");
+    }
   };
 
   const remove = async () => {
     if (!window.confirm("Delete this event for good? Nobody is told.")) return;
     setMessage("");
     try {
-      await deleteEvent({ eventId: event.id });
+      await deleteEvent?.();
       onDeleted();
     } catch (err) {
       const code = isSublayError(err) ? err.code : undefined;
@@ -137,7 +147,7 @@ function EventDetails({ canModerateSpace, onDeleted }: { canModerateSpace: boole
           <button onClick={() => rsvp("going")}>Going</button>
           {event.allowMaybe && <button onClick={() => rsvp("maybe")}>Maybe</button>}
           <button onClick={() => rsvp("not-going")}>Can't go</button>
-          {event.userRsvp && <button onClick={() => withdrawRsvp?.()}>Withdraw ({event.userRsvp})</button>}
+          {event.userRsvp && <button onClick={withdraw}>Withdraw ({event.userRsvp})</button>}
         </div>
       )}
 
@@ -181,10 +191,10 @@ The full list, with types, is on [Use event](/v8/hooks/events/use-event#returns)
 - **`setRsvp(status, timezone?)`** and **`withdrawRsvp()`** update `rsvpCounts` and `userRsvp`. Pass the user's `timezone` to `setRsvp` so RSVPs to a floating all-day event stay open until their own day begins.
 - **`updateEvent(changes)`**: hosts only, with standing in the event's space. The response is merged into the held event.
 - **`cancelEvent()`**: sets `status: "cancelled"` on the held event. When the user can't see the event after cancelling, it resolves with `{ id, status: "cancelled" }` and `event` becomes `null`.
-- **`deleteEvent()`**: sets `event` to `null` on success and leaves it unchanged on failure. It resolves to `undefined` either way, so the example uses `useDeleteEvent` to know which.
+- **`deleteEvent()`**: resolves once the event is deleted and sets `event` to `null`; on failure it rejects and leaves `event` unchanged.
 - **`setEvent(value)`**: replaces the held event, for applying the result of a single hook.
 
-Every full-event response is merged into the held event: the `space` and `files` it was loaded with stay. Each action resolves to `undefined` on failure, logged to the console. For hosts, invites and the guest list, use the single hooks ([`useAddHost`](/v8/hooks/events/use-add-host), [`useAddInvite`](/v8/hooks/events/use-add-invite), [`useFetchEventRsvps`](/v8/hooks/events/use-fetch-event-rsvps)) next to the provider; they don't update it, so remount it (a new `key`) or merge their result in with `setEvent((prev) => (prev ? { ...prev, ...result } : prev))`. A plain `setEvent(result)` replaces the held event, dropping the `space` and files those responses leave out. If the provider loads files, call those hooks with `include: "files"` too: the merge replaces `user` whole, so without it the owner's `avatarFile` is dropped.
+Every full-event response is merged into the held event: the `space` and `files` it was loaded with stay. Each action resolves with the server's answer (`deleteEvent` with nothing) and rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) on failure, leaving the event as it was. Called before the event loaded, it rejects with `sdk/not-loaded` and sends nothing. If the provider moved to another event while the request was out, the action still resolves, and the event shown now is left alone. There is no `error` field: the rejection is the report. For hosts, invites and the guest list, use the single hooks ([`useAddHost`](/v8/hooks/events/use-add-host), [`useAddInvite`](/v8/hooks/events/use-add-invite), [`useFetchEventRsvps`](/v8/hooks/events/use-fetch-event-rsvps)) next to the provider; they don't update it, so remount it (a new `key`) or merge their result in with `setEvent((prev) => (prev ? { ...prev, ...result } : prev))`. A plain `setEvent(result)` replaces the held event, dropping the `space` and files those responses leave out. If the provider loads files, call those hooks with `include: "files"` too: the merge replaces `user` whole, so without it the owner's `avatarFile` is dropped.
 
 ## See Also
 

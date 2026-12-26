@@ -11,7 +11,7 @@ The hook needs a signed-in user who isn't the profile's owner: signed out or on 
 
 ```tsx
 import { useState } from "react";
-import { useFollowManager, useUser } from "@sublay/react-js";
+import { isSublayError, useFollowManager, useUser } from "@sublay/react-js";
 
 export function ProfileFollowButton({ userId }: { userId: string }) {
   const { user } = useUser();
@@ -23,25 +23,35 @@ export function ProfileFollowButton({ userId }: { userId: string }) {
 function FollowButton({ userId }: { userId: string }) {
   const { isFollowing, loading, toggleFollow } = useFollowManager({ userId });
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
   const onClick = async () => {
     setBusy(true);
-    await toggleFollow();
-    setBusy(false);
+    setMessage(null);
+    try {
+      await toggleFollow();
+    } catch (err) {
+      setMessage(isSublayError(err) ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <button onClick={onClick} disabled={loading || busy || isFollowing === null}>
-      {isFollowing ? "Unfollow" : "Follow"}
-    </button>
+    <div>
+      <button onClick={onClick} disabled={loading || busy || isFollowing === null}>
+        {isFollowing ? "Unfollow" : "Follow"}
+      </button>
+      {message && <p>{message}</p>}
+    </div>
   );
 }
 ```
 
 ## What the Hook Does and Doesn't Do
 
-- **No optimistic update.** `isFollowing` changes after the request succeeds. A failed toggle (the user is suspended, or there is a block between the two users) is only logged; `isFollowing` stays as it was and the promise resolves. To show the reason, call [`useFollowUser`](/v8/hooks/follows/use-follow-user) and [`useUnfollowUserByUserId`](/v8/hooks/follows/use-unfollow-user-by-user-id) instead: they reject with a [`SublayError`](/v8/hooks/overview#sublayerror).
-- **No double-click guard.** `toggleFollow` sets no flag while it runs, so keep your own, as above.
+- **No optimistic update.** `isFollowing` changes after the request succeeds, and `toggleFollow` resolves with the new state (`true` = now following). A failed toggle (the user is suspended, or there is a block between the two users) rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) and `isFollowing` stays as it was.
+- **Refused before sending.** In this order: signed out → `sdk/not-signed-in`; your own user id → `sdk/invalid-state`; the status not loaded yet → `sdk/not-loaded`; a toggle already running → `sdk/in-progress`. `loading` covers only the status load, so the example keeps its own `busy` flag to disable the button while a toggle runs.
 - **A failed status load reads as not following** (`isFollowing: false`).
 - **No counts.** Pair it with [`useFetchFollowersCountByUserId`](/v8/hooks/follows/use-fetch-followers-count-by-user-id) and reload the count when `isFollowing` changes; the [hook page](/v8/hooks/follows/use-follow-manager#usage-example) has that example.
 - **What a follow does.** The followed user gets a `new-follow` notification (with the `notifications` bundle). Following again after unfollowing sends another. See [Follow User](/v8/api-reference/users/follows/follow-user).

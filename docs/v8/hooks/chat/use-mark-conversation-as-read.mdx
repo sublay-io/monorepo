@@ -18,9 +18,11 @@ Returns a function that marks a conversation as read up to a message: the server
 
 **What it updates locally.** Before the request goes out, the conversation's `unreadCount` in the loaded conversation list becomes `0`, and its messages are taken off the totals [`useTotalUnreadCount`](/v8/hooks/chat/use-total-unread-count) and [`useUnreadConversationCount`](/v8/hooks/chat/use-unread-conversation-count) read. That happens even when the message you pass is older than the newest one, and only for a conversation in the loaded list: otherwise the totals catch up the next time `ChatProvider` fetches them.
 
-**When it fails**, nothing is undone and nothing is thrown: the failure is logged to the console and the function resolves. The local count stays `0` until the conversation list or the totals are fetched again.
+**When it fails**, the function rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), and the local clear stays: the user has read the messages. The local count stays `0` until the conversation list or the totals are fetched again. Call it again (for the same message, or a newer one) to retry.
 
-It works without `ChatProvider`. It needs a signed-in user: signed out, the request fails with `401` and is logged.
+**Refused before sending**, with nothing cleared: no `conversationId` rejects with `sdk/not-loaded`, no `messageId` with `sdk/invalid-input` ([SDK Error Codes](/v8/hooks/overview#sdk-error-codes)). Without a project it rejects with no `code`.
+
+It works without `ChatProvider`. It needs a signed-in user: signed out, the request fails with `401` and the function rejects.
 
 ## Usage Example
 
@@ -46,7 +48,10 @@ function ConversationScreen({ conversationId }: { conversationId: string }) {
   useEffect(() => {
     if (!newestId || lastMarked.current === newestId) return;
     lastMarked.current = newestId;
-    void mark({ messageId: newestId });
+    mark({ messageId: newestId }).catch(() => {
+      // Not marked: try this message again the next time the effect runs.
+      if (lastMarked.current === newestId) lastMarked.current = null;
+    });
   }, [newestId, mark]);
 
   return (
@@ -68,19 +73,19 @@ export function ConversationPage({ conversationId }: { conversationId: string })
 ## Parameters
 
 <ParamField body="conversationId" type="string" required>
-  The conversation to mark. Passed to the hook. An empty string makes the function do nothing.
+  The conversation to mark. Passed to the hook. With an empty string the function rejects with `sdk/not-loaded`.
 </ParamField>
 
 The returned function takes one object:
 
 <ParamField body="messageId" type="string" required>
-  The message to mark as read up to: the newest one the user has seen in the conversation's main stream. The read position becomes its `createdAt`, and only moves forward. Pass a message the server has saved, not a copy still sending (its `id` starts with `temp-`), which answers `400 chat/invalid-body`. An empty string makes the function do nothing. The server doesn't check that the message belongs to this conversation ([Which Message to Send](/v8/api-reference/chat/messages/mark-as-read#which-message-to-send)).
+  The message to mark as read up to: the newest one the user has seen in the conversation's main stream. The read position becomes its `createdAt`, and only moves forward. Pass a message the server has saved, not a copy still sending (its `id` starts with `temp-`), which answers `400 chat/invalid-body`. An empty string is refused with `sdk/invalid-input`. The server doesn't check that the message belongs to this conversation ([Which Message to Send](/v8/api-reference/chat/messages/mark-as-read#which-message-to-send)).
 </ParamField>
 
 ## Returns
 
 <ResponseField name="mark" type="({ messageId }: { messageId: string }) => Promise<void>">
-  Resolves when the request has finished, whether it succeeded or not. Never rejects.
+  Resolves once the server moved the read position. Rejects with a `SublayError` when the request fails (the local clear stays), and before sending with `sdk/not-loaded` (no `conversationId`) or `sdk/invalid-input` (no `messageId`).
 </ResponseField>
 
 ## Notes

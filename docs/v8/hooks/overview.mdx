@@ -24,7 +24,7 @@ Every hook follows the same rules for its flags, errors and functions.
 `createComment`, `updateComment` and `deleteComment` in the [comment section](/v8/sdk/comments/comment-section), and `updateEntity` and `deleteEntity` in [`useEntity`](/v8/hooks/entities/use-entity) and [`useEntityData`](/v8/hooks/entities/use-entity-data), resolve only when the change was made:
 
 - **Success:** they resolve with the result (the created or edited comment, the updated entity; a delete resolves with nothing).
-- **Failure:** they first undo what they showed early (a comment shown at once is taken back, a deleted comment is put back), then reject with a [`SublayError`](#sublayerror) carrying the server's `code`.
+- **Failure:** they first undo what they showed early (a comment shown at once is taken back, a deleted comment is put back), then reject with the server's error as a [`SublayError`](#sublayerror). It carries the server's `code`, and has none when no answer arrived (a network error, for example).
 - **Refused before sending:** they reject with one of the [SDK codes](#sdk-error-codes) and nothing is sent: not signed in, the entity not loaded yet, invalid input, the same create already running.
 - **The section or provider moved on:** if it switched to another entity while the request was out, the call still resolves with its result (the change happened), and nothing is written into the entity it shows now.
 
@@ -71,7 +71,7 @@ To catch the error of an action, call the hook for that one action where there i
 
 ### SublayError
 
-`SublayError` extends `Error` and is exported from `@sublay/core` (and so from `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`). It is what a hook's `error` field holds and what a hook's functions reject with: a request the server refused, a request that never got an answer, and a check the SDK makes before sending. A check before sending carries one of the [SDK codes](#sdk-error-codes), except a call made with no project, which has no `code`.
+`SublayError` extends `Error` and is exported from `@sublay/core` (and so from `@sublay/react-js`, `@sublay/react-native` and `@sublay/expo`). It is what a hook's `error` field holds and what a hook's functions reject with: a request the server refused, a request that never got an answer, and a check the SDK makes before sending. The checks of the comment section's `createComment`, `updateComment` and `deleteComment`, `updateEntity` and `deleteEntity` in `useEntity` and `useEntityData`, and the `update`-object check of every update hook carry one of the [SDK codes](#sdk-error-codes); other checks before sending, such as a call made with no project, have a `message` and no `code`.
 
 <ResponseField name="message" type="string">
   When the server answered, the `error` text of its response. Otherwise what went wrong on the way: no network, a timeout, or a failure inside the SDK.
@@ -82,7 +82,7 @@ To catch the error of an action, call the hook for that one action where there i
 </ResponseField>
 
 <ResponseField name="code" type="string | undefined">
-  The machine-readable error code. When the server answered, its code, such as `"space/not-found"` or `"user/suspended"`. When the SDK refused the call before sending, one of the [SDK codes](#sdk-error-codes), such as `"sdk/not-signed-in"`. There is no `code` for a network error, a call made with no project, or another failure inside the SDK.
+  The machine-readable error code. When the server answered, its code, such as `"space/not-found"` or `"user/suspended"`. When one of the calls listed under [SDK Error Codes](#sdk-error-codes) is refused before sending, one of those codes, such as `"sdk/not-signed-in"`. There is no `code` for a network error, another check before sending (a call made with no project, for example), or another failure inside the SDK.
 </ResponseField>
 
 <ResponseField name="status" type="number | undefined">
@@ -172,7 +172,7 @@ Prefer `isSublayError(err)` to `err instanceof SublayError`: it also recognises 
 
 ### SDK Error Codes
 
-A call the SDK refuses before sending anything rejects with a `SublayError` whose `code` starts with `sdk/` and that has no `status`. `SDK_ERROR_CODES` (exported next to `SublayError`) holds them, so you can compare without typing the strings: `err.code === SDK_ERROR_CODES.notSignedIn`. The type `SdkErrorCode` is their union.
+When the comment section's `createComment`, `updateComment` and `deleteComment`, `updateEntity` and `deleteEntity` in `useEntity` and `useEntityData`, and the `update`-object check of every update hook refuse a call before sending anything, they reject with a `SublayError` whose `code` starts with `sdk/` and that has no `status`. Other checks the SDK makes before sending reject with a `message` and no `code`. `SDK_ERROR_CODES` (exported next to `SublayError`) holds them, so you can compare without typing the strings: `err.code === SDK_ERROR_CODES.notSignedIn`. The type `SdkErrorCode` is their union.
 
 | Code | Key | When |
 |---|---|---|

@@ -21,7 +21,6 @@ import { SublayError } from "./SublayError";
  *   argument, changes wrapped in an `update` object).
  * - `inProgress` (`"sdk/in-progress"`): the same action is already running on
  *   this hook.
- * - `canceled` (`"sdk/canceled"`): the user canceled.
  */
 export const SDK_ERROR_CODES = {
   notSignedIn: "sdk/not-signed-in",
@@ -29,7 +28,6 @@ export const SDK_ERROR_CODES = {
   notLoaded: "sdk/not-loaded",
   invalidInput: "sdk/invalid-input",
   inProgress: "sdk/in-progress",
-  canceled: "sdk/canceled",
 } as const;
 
 /** One of the {@link SDK_ERROR_CODES} values. */

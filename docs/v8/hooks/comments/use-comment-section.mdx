@@ -179,7 +179,7 @@ export function EntityComments({ entityId }: { entityId: string }) {
   - no GIF and `content` of one character or less: `sdk/invalid-input` (after calling `callbacks.commentTooShortCallback`);
   - another comment still being sent: `sdk/in-progress`.
 
-  When the request fails, the comment and the counts are taken back, `createError` is set and `callbacks.commentCreateFailedCallback` is called, then it rejects with the server's error. If the section moved to another entity meanwhile, a successful create still resolves with the comment.
+  When the request fails, the comment and the counts are taken back, `createError` is set and `callbacks.commentCreateFailedCallback` is called, then it rejects with the server's error. If the section moved to another entity meanwhile, a successful create still resolves with the comment. If it fails after the section moved to another entity, it still calls `callbacks.commentCreateFailedCallback` and rejects, but `createError` isn't set.
 
   See [Posting Comments](#posting-comments) for what happens to counts and to a reply that is refused.
 </ResponseField>
@@ -191,7 +191,7 @@ export function EntityComments({ entityId }: { entityId: string }) {
 <ResponseField name="createError" type="CommentCreateError | null">
   The last failed request of `createComment`: `{ code?: string; message?: string; status?: number; parentCommentId: string | null }`. `code`, `message` and `status` come from the server's answer ([Create Comment](/v8/api-reference/comments/create-comment#error-responses) lists the codes) and are `undefined` when no answer arrived, as with a network error. A suspended user gets `code: "user/suspended"` and `status: 403`. `parentCommentId` is the comment being replied to, or `null` for a top-level comment.
 
-  Cleared when the next comment is sent and when the section moves to another entity. A comment stopped before it was sent (no signed-in user, no username, too short) doesn't change it.
+  Cleared when the next comment is sent and when the section moves to another entity. A create refused before sending (any `sdk/` code) doesn't change it, and neither does a create that fails after the section moved to another entity.
 </ResponseField>
 
 <ResponseField name="updateComment" type="(props: { commentId: string; content: string | null }) => Promise<Comment>">
@@ -270,7 +270,7 @@ export function EntityComments({ entityId }: { entityId: string }) {
 - **An entity the section fetched** (`entityId`, `foreignId` or `shortId`): the section's own copy is updated.
 - **An `entity` prop**: the object you pass is not modified. The count shows on the `entity` this hook returns, until the entity you pass changes its `commentsCount` or you pass a different entity; from then on the section shows the count you pass.
 
-**Moving to another entity.** If the section moves before the request finishes, `createComment` still resolves with the created comment, but nothing is added to the new entity's comments or count.
+**Moving to another entity.** If the section moves before the request finishes, `createComment` still resolves with the created comment, but nothing is added to the new entity's comments or count. A create that fails then still rejects and calls `commentCreateFailedCallback`, without setting `createError`.
 
 **Refused replies.** A reply to a comment that was deleted (`comment/parent-deleted`) or removed by a moderator (`comment/parent-removed`) sets `createError`, and the section updates its copy of that parent to the [placeholder](/v8/data-models/comment#placeholders) the server returns for it. The author of a removed comment still sees its content.
 

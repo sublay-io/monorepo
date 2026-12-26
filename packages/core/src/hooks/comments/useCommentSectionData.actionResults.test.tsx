@@ -361,6 +361,81 @@ describe("deleteComment rejects and puts the comment back", () => {
     expect(result.current.getComment(C)?.content).toBe("edited elsewhere");
   });
 
+  it("an edit that lands while a failing delete is out comes back with the comment", async () => {
+    const { result } = render([storedComment()]);
+    await waitFor(() => expect(result.current.comments).toHaveLength(1));
+
+    const pendingPatch = deferred();
+    const pendingDelete = deferred();
+    vi.spyOn(axiosPrivate, "patch").mockImplementation((() => pendingPatch.promise) as any);
+    vi.spyOn(axiosPrivate, "delete").mockImplementation((() => pendingDelete.promise) as any);
+
+    let editing!: Promise<Comment>;
+    let deleting!: Promise<void>;
+    act(() => {
+      editing = result.current.updateComment({ commentId: C, content: "after" });
+    });
+    act(() => {
+      deleting = result.current.deleteComment({ commentId: C });
+    });
+    expect(result.current.getComment(C)?.content).toBeNull();
+
+    await act(async () => {
+      pendingPatch.resolve({
+        data: bareRow({ content: "after", updatedAt: "2030-01-01T00:00:00.000Z" }),
+        status: 200,
+      });
+      await editing;
+    });
+    // Still the placeholder while the delete is out.
+    expect(result.current.getComment(C)?.content).toBeNull();
+
+    await act(async () => {
+      pendingDelete.reject(axiosErrorWithStatus(500, {}));
+      await deleting.catch(() => {});
+    });
+    expect(result.current.getComment(C)).toMatchObject({
+      content: "after",
+      updatedAt: "2030-01-01T00:00:00.000Z",
+      user: { id: "user-2" },
+      userDeletedAt: null,
+    });
+  });
+
+  it("an older delete that fails after a newer one went through leaves the placeholder", async () => {
+    const { result } = render([storedComment()]);
+    await waitFor(() => expect(result.current.comments).toHaveLength(1));
+
+    const first = deferred();
+    const second = deferred();
+    vi.spyOn(axiosPrivate, "delete")
+      .mockImplementationOnce((() => first.promise) as any)
+      .mockImplementationOnce((() => second.promise) as any);
+
+    let d1!: Promise<void>;
+    let d2!: Promise<void>;
+    act(() => {
+      d1 = result.current.deleteComment({ commentId: C });
+    });
+    act(() => {
+      d2 = result.current.deleteComment({ commentId: C });
+    });
+
+    await act(async () => {
+      second.resolve({ data: undefined, status: 204 });
+      await d2;
+    });
+    let caught: unknown;
+    await act(async () => {
+      first.reject(axiosErrorWithStatus(500, {}));
+      caught = await d1.catch((e: unknown) => e);
+    });
+
+    expect(caught).toMatchObject({ status: 500 });
+    expect(result.current.getComment(C)).toMatchObject({ content: null, user: null });
+    expect(result.current.getComment(C)?.userDeletedAt).toBeTruthy();
+  });
+
   for (const code of ["comment/already-deleted", "comment/not-found"]) {
     it(`${code} counts as deleted: it resolves and the placeholder stays`, async () => {
       const { result } = render([storedComment()]);

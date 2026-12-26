@@ -370,7 +370,7 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
 </ResponseField>
 
 <ResponseField name="createError" type="CommentCreateError | null">
-  The last failure creating a comment through `createComment`: `{ code?: string; message?: string; status?: number; parentCommentId: string | null }`. `code` and `message` come from the server's error response (see [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses)) and `status` is its HTTP status; all three are `undefined` when no response arrived, as with a network error. A comment refused because the user is suspended has `code: "user/suspended"` and `status: 403`. `parentCommentId` is the comment that was being replied to, or `null` for a top-level comment. Set when a create fails; cleared when the next create starts and when the section moves to another entity. A create stopped before it is sent — no signed-in user, no username, a comment that is too short — doesn't change it.
+  The last failure creating a comment through `createComment`: `{ code?: string; message?: string; status?: number; parentCommentId: string | null }`. `code` and `message` come from the server's error response (see [Create Comment → Error Responses](/v8/api-reference/comments/create-comment#error-responses)) and `status` is its HTTP status; all three are `undefined` when no response arrived, as with a network error. A comment refused because the user is suspended has `code: "user/suspended"` and `status: 403`. `parentCommentId` is the comment that was being replied to, or `null` for a top-level comment. Set when a create fails; cleared when the next create starts and when the section moves to another entity. A create refused before sending (any `sdk/` code) doesn't change it, and neither does a create that fails after the section moved to another entity.
 
   ```tsx
   import { useCommentSection } from "@sublay/react-js";
@@ -443,7 +443,7 @@ The same fields are listed on the hook's page, [useCommentSection](/v8/hooks/com
   - **An entity the section fetched** (`entityId`, `foreignId` or `shortId`) — the section's own copy is updated.
   - **An `entity` prop** — the object you pass is not modified. The count shows on the `entity` that `useCommentSection` returns. Once the comment is posted, it stays until the entity you pass changes its `commentsCount` — up or down — or you pass a different entity; from then on the section shows the count you pass.
 
-  If the section moves to another entity before the request finishes, it still resolves with the created comment, but nothing is added to the new entity's comments or count.
+  If the section moves to another entity before the request finishes, it still resolves with the created comment, but nothing is added to the new entity's comments or count. If it fails after the section moved to another entity, it still calls `callbacks.commentCreateFailedCallback` and rejects, but `createError` isn't set.
 
   The server refuses a direct reply to a comment that was deleted (`comment/parent-deleted`) or removed by a moderator (`comment/parent-removed`). When a reply fails with one of these codes, the section also updates its copy of that parent to the [placeholder](/v8/data-models/comment#placeholders) the server returns for it: a deleted comment gets `userDeletedAt` and its blanked fields; a removed comment gets `moderationStatus: "removed"` and the same blanked fields, or keeps its content when the user is its author.
 </ResponseField>

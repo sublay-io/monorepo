@@ -5,13 +5,13 @@
  * and `status` come from the same response (`{ error, code, param? }` plus the
  * HTTP status). Server codes look like `"space/not-found"`.
  *
- * When an action is refused by the SDK before anything is sent (not signed
- * in, the record not loaded yet, invalid input, the same action already
- * running), `code` is one of the SDK's own codes, `"sdk/..."` (see
- * `SDK_ERROR_CODES`), and there is no `status`.
+ * Some checks the SDK makes before sending carry one of the SDK's own codes,
+ * `"sdk/..."` (see `SDK_ERROR_CODES`), with no `status`: those of the comment
+ * section's create, update and delete, of `useEntity` / `useEntityData`'s
+ * update and delete, and the `update`-object check of every update hook.
  *
- * Any other failure (no network, a timeout, another failure inside the SDK)
- * has a `message` that describes what went wrong and no `code`.
+ * Any other failure (no network, a timeout, another check or failure inside
+ * the SDK) has a `message` that describes what went wrong and no `code`.
  *
  * `body` is the server's whole JSON error body as sent, extra fields included
  * (for example `ownedWorkspaces`, `missingTables`, `verificationId`). `cause`

@@ -417,7 +417,9 @@ export function markCommentDeleted(
 export type DeletedCommentFields = Pick<
   Comment,
   "userDeletedAt" | "grants" | "userId" | "user" | "content" | "gif" | "metadata" | "mentions" | "attachments"
->;
+> &
+  // An edit that landed while the delete was out, put back with the rest.
+  Partial<Pick<Comment, "updatedAt">>;
 
 /** A comment's fields that `markCommentDeleted` blanks. */
 export function pickDeletedCommentFields(comment: Comment): DeletedCommentFields {

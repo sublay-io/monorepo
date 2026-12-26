@@ -36,6 +36,12 @@ import {
   restoreDeletedComment,
   type DeletedCommentFields,
 } from "../../helpers/commentStore";
+
+/** A delete waiting on the server: its stamp and what it blanked. */
+interface PendingDelete {
+  deletedAt: string;
+  fields: DeletedCommentFields;
+}
 import useFetchComment from "./useFetchComment";
 import { useUser } from "../user";
 import { useSublayDispatch, useSublaySelector } from "../../store/hooks";
@@ -1063,6 +1069,15 @@ export function useCommentSectionDataInternal(
     ],
   );
 
+  // Deletes still waiting on the server, by comment id: the stamp the delete
+  // wrote and the fields it blanked (with any edit that landed meanwhile),
+  // so a failed delete can put the comment back. A delete that goes through
+  // drops the entry, so an older delete of the same comment that fails later
+  // finds none and leaves the placeholder. Written and read inside store
+  // updaters (only ever with the same values), so they follow the store's
+  // own order.
+  const pendingDeletesRef = useRef(new Map<string, PendingDelete>());
+
   const handleDeleteComment = useCallback(
     async ({ commentId }: CommentSectionDeleteCommentProps): Promise<void> => {
       if (!isUUID(commentId)) {
@@ -1073,14 +1088,19 @@ export function useCommentSectionDataInternal(
       }
       const sentEntityId = currentEntityIdRef.current;
       const stillOnSentEntity = () => currentEntityIdRef.current === sentEntityId;
-      // The stamp this call writes, and the fields it blanks as they were, so
-      // a failure can put back exactly what this call took away. Read inside
-      // the updater, which runs before any later one (the restore included).
+      const pending = pendingDeletesRef.current;
+      // The stamp this call writes, so a failure can tell whether the
+      // placeholder is still the one it made.
       const deletedAt = new Date().toISOString();
-      const blanked: { fields: DeletedCommentFields | null } = { fields: null };
       // Keeps the placeholder: a page (or a reset) may have re-delivered the
       // comment as the server still had it while the delete was in flight.
-      const keepPlaceholder = () => {
+      // The comment is gone on the server, so no pending delete of it may
+      // bring it back.
+      const settleDeleted = () => {
+        setStore((prev) => {
+          pending.delete(commentId);
+          return prev;
+        });
         if (!stillOnSentEntity()) return;
         setStore((prev) => {
           const current = prev.nodes[commentId]?.comment;
@@ -1090,11 +1110,12 @@ export function useCommentSectionDataInternal(
       };
       // Reddit-style: the comment stays as a placeholder (its replies stay
       // intact). Counts don't change: the placeholder is still counted (D24).
-      // One that is a placeholder already keeps its stamp.
+      // One that is a placeholder already keeps its stamp, and this call
+      // records nothing to put back.
       setStore((prev) => {
         const current = prev.nodes[commentId]?.comment;
         if (!current || current.userDeletedAt) return prev;
-        blanked.fields = pickDeletedCommentFields(current);
+        pending.set(commentId, { deletedAt, fields: pickDeletedCommentFields(current) });
         return markCommentDeleted(prev, commentId, deletedAt);
       });
       try {
@@ -1106,19 +1127,26 @@ export function useCommentSectionDataInternal(
           failed.code === "comment/already-deleted" ||
           failed.code === "comment/not-found"
         ) {
-          keepPlaceholder();
+          settleDeleted();
           return;
         }
+        const isOwn = (entry: PendingDelete | undefined): entry is PendingDelete =>
+          entry?.deletedAt === deletedAt;
         if (stillOnSentEntity()) {
-          setStore((prev) =>
-            blanked.fields
-              ? restoreDeletedComment(prev, commentId, blanked.fields, deletedAt)
-              : prev,
-          );
+          setStore((prev) => {
+            const entry = pending.get(commentId);
+            return isOwn(entry)
+              ? restoreDeletedComment(prev, commentId, entry.fields, deletedAt)
+              : prev;
+          });
         }
+        setStore((prev) => {
+          if (isOwn(pending.get(commentId))) pending.delete(commentId);
+          return prev;
+        });
         throw failed;
       }
-      keepPlaceholder();
+      settleDeleted();
     },
     [deleteComment, setStore],
   );
@@ -1170,14 +1198,24 @@ export function useCommentSectionDataInternal(
       if (currentEntityIdRef.current !== sentEntityId) return result;
 
       // A comment deleted or removed while the edit was out stays the
-      // placeholder: the edit isn't written back onto it.
-      setStore((prev) =>
-        patchComment(prev, commentId, (current) =>
-          current.userDeletedAt || current.moderationStatus === "removed"
-            ? current
-            : { ...current, ...editedFields(current) },
-        ),
-      );
+      // placeholder: the edit isn't written onto it. A delete still waiting
+      // on the server keeps the edit instead, so the comment comes back
+      // edited if that delete fails.
+      setStore((prev) => {
+        const current = prev.nodes[commentId]?.comment;
+        if (!current) return prev;
+        if (current.userDeletedAt || current.moderationStatus === "removed") {
+          const entry = pendingDeletesRef.current.get(commentId);
+          if (entry && current.userDeletedAt === entry.deletedAt) {
+            entry.fields = {
+              ...entry.fields,
+              ...editedFields({ ...current, ...entry.fields } as Comment),
+            };
+          }
+          return prev;
+        }
+        return patchComment(prev, commentId, (c) => ({ ...c, ...editedFields(c) }));
+      });
       return result;
     },
     [updateComment, setStore],

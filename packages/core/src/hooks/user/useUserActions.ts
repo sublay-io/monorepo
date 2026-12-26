@@ -76,7 +76,7 @@ export function useUserActions() {
       // Refused before sending: no project (code-less), no userId, then
       // changes wrapped in an `update` object.
       if (!projectId) {
-        throw new SublayError("Project ID and User ID are required");
+        throw new SublayError("No projectId available.");
       }
       if (!userId) {
         throw sdkError(SDK_ERROR_CODES.invalidInput, "[Sublay] updateUser: no userId.");

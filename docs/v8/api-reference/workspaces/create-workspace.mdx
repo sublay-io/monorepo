@@ -15,7 +15,7 @@ Creates a workspace. Leave out `parentWorkspaceId` for a **root** workspace, or 
 - **A root workspace** needs a creator with a **verified email** (`403 workspace/email-not-verified`). A service key acting as a user is held to the same rule for that user. Users signed in through [external auth](/v8/data-models/workspace-invitation#users-without-a-verified-email) have no verified email, so they can't create one.
 - **A child** needs the `create-sub-workspace` capability on the parent, held there directly, reaching down from a workspace above, or through owning the parent or a workspace above it. No verified email is checked. The owners of the workspaces above keep full authority over the child; see [Ownership](/v8/data-models/workspace#ownership).
 
-The new workspace's `inheritsFromParent` is the project's [`workspaces.inheritsDefault`](/v8/sdk/workspaces/overview#project-settings) (`false` unless set), and its `depth` is the parent's plus one. Neither can be sent. No webhook is sent for a new workspace.
+The new workspace's `inheritsFromParent` is the project's [`workspaces.inheritsDefault`](/v8/sdk/workspaces/overview#project-settings) (`false` unless set), and its `depth` is the parent's plus one. Neither can be sent. The owner also gets an empty [owner profile](/v8/data-models/workspace-member#the-owner-profile) record (`title: null`, `metadata: {}`), which they fill in with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). The [webhooks](/v8/sdk/workspaces/webhooks) sent are `workspace.created.complete` with the workspace, then `workspace.member.added.complete` with the owner's record, both with the creator as `actingUserId`. The owners of the workspaces above get no event.
 
 ## Body Parameters
 

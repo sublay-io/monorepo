@@ -297,7 +297,7 @@ await sublay.workspaces.deleteWorkspace({
 });
 ```
 
-Only the workspace's owner, or the owner of a workspace above it, can delete it. One `workspace.deleted.complete` webhook is sent for each deleted workspace, and no `workspace.member.removed.complete` for the members that went with them (see [Webhooks](/v8/sdk/workspaces/webhooks)).
+Only the workspace's owner, or the owner of a workspace above it, can delete it. Each deleted workspace sends a `workspace.member.removed.complete` webhook for each of its member records, the owner's included, then a `workspace.deleted.complete` (see [Webhooks](/v8/sdk/workspaces/webhooks#deleting-a-workspace)).
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="actingUserId" type="string" required>The user to act as: the workspace's owner or the owner of a workspace above it. Sent in the query string.</ParamField>
@@ -324,7 +324,7 @@ const workspace = await sublay.workspaces.transferWorkspaceOwnership({
 });
 ```
 
-The new owner doesn't have to be a member. If they were, their member row keeps only its `title` and `metadata`, and a `workspace.member.removed.complete` webhook is sent for their old membership. The previous owner keeps their `title` and `metadata` when demoted and loses them when removed. Naming the current owner as `newOwnerId` changes nothing. See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership).
+The new owner doesn't have to be a member. If they were, their member row keeps only its `title` and `metadata`, as their owner profile. The previous owner keeps their `title` and `metadata` when demoted and loses them when removed. The transfer sends `workspace.updated.complete`, then a member event for the new owner and one for the previous owner ([which ones](/v8/api-reference/workspaces/transfer-ownership#webhooks)). Naming the current owner as `newOwnerId` changes nothing and sends nothing. See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership).
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="actingUserId" type="string" required>The user to act as: the workspace's owner or the owner of a workspace above it.</ParamField>
@@ -463,7 +463,7 @@ const member = await sublay.workspaces.updateWorkspaceMember({
 });
 ```
 
-Access fields need `edit-member-access`; `title` and `metadata` need `edit-member-profile`. An acting user who is the owner or an ancestor owner passes every check. Anyone else may only add capabilities and permissions they hold themselves ([no escalation](/v8/data-models/workspace-member#no-privilege-escalation)), and one with a member row here also needs the target ranked below them and the new rank below them. A profile-only edit has no rank check. The owner is never a target: naming them gets `404 workspace/not-found`. No webhook fires.
+Access fields need `edit-member-access`; `title` and `metadata` need `edit-member-profile`. An acting user who is the owner or an ancestor owner passes every check. Anyone else may only add capabilities and permissions they hold themselves ([no escalation](/v8/data-models/workspace-member#no-privilege-escalation)), and one with a member row here also needs the target ranked below them and the new rank below them. A profile-only edit has no rank check. The owner is never a target: naming them gets `404 workspace/not-found`. Each edit sends `workspace.member.updated.complete`.
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="targetUserId" type="string" required>The member to edit. The acting user's own id is refused with `400 workspace/own-member-id`: use [updateMyWorkspaceMembership](#updatemyworkspacemembership).</ParamField>
@@ -495,7 +495,7 @@ const member = await sublay.workspaces.updateMyWorkspaceMembership({
 });
 ```
 
-A member's other fields are changed by someone with the capability, through [updateWorkspaceMember](#updateworkspacemember). The owner's `title` and `metadata` are set only here, and change nothing about the owner's access. No webhook fires.
+A member's other fields are changed by someone with the capability, through [updateWorkspaceMember](#updateworkspacemember). The owner's `title` and `metadata` are set only here, and change nothing about the owner's access. Each edit sends `workspace.member.updated.complete`, or `workspace.member.added.complete` for an owner's first edit on a workspace where they have no owner profile yet.
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="actingUserId" type="string" required>The user whose own profile to edit, sent in the body.</ParamField>
@@ -594,7 +594,7 @@ Needs `remove-member`, judged on each workspace. Act as the owner to clear every
 
 ### createWorkspaceInvite
 
-Invites someone into a workspace, by **exactly one** of `email`, `userId` or `username` (here `userId` and `username` name the invitee; the inviter is `actingUserId`). Sublay emails the invitee a link to your `workspaces.inviteAcceptUrl` and fires `workspace.invite.created.complete`. Inviting someone who already has a live invitation updates it in place and emails them again ([what changes](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant)).
+Invites someone into a workspace, by **exactly one** of `email`, `userId` or `username` (here `userId` and `username` name the invitee; the inviter is `actingUserId`). Sublay emails the invitee a link to your `workspaces.inviteAcceptUrl` and fires `workspace.invite.created.complete`. Inviting someone who already has a live invitation updates it in place, emails them again and sends `workspace.invite.updated.complete` instead ([what changes](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant)).
 
 **Endpoint:** [`POST /workspaces/:workspaceId/invites`](/v8/api-reference/workspaces/invitations/create-invite)
 
@@ -685,7 +685,7 @@ await sublay.workspaces.revokeWorkspaceInvite({
 
 ### resendWorkspaceInvite
 
-Sets a pending invitation's `expiresAt` to 14 days from now and emails the invitee again, even when it has already expired. The grant and `invitedById` don't change, and no webhook fires. Any user with `invite` may resend any pending invitation on the workspace.
+Sets a pending invitation's `expiresAt` to 14 days from now and emails the invitee again, even when it has already expired. The grant and `invitedById` don't change. Sends `workspace.invite.updated.complete`. Any user with `invite` may resend any pending invitation on the workspace.
 
 **Endpoint:** [`POST /workspaces/:workspaceId/invites/:inviteId/resend`](/v8/api-reference/workspaces/invitations/resend-invite)
 

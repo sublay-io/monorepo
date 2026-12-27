@@ -12,10 +12,10 @@ description: "Owner-only ownership transfer; titles and metadata stay with the p
 
 Makes another user the owner of a workspace. Only the workspace's owner, or the owner of a workspace above it, can: no capability grants it. Owners above use it to take back a workspace from someone who is leaving, without their help.
 
-- **The new owner** must be a user in this project with a verified email. They don't need to be a member. If they were one, they stop being one: their rank, capabilities and permissions on this workspace are dropped (`workspace.member.removed.complete` is sent), and their `title` and `metadata` stay, as the owner's profile.
-- **The previous owner** is removed (the default) or, with `previousOwnerDisposition: "demote"`, made a member with the rank and capabilities you give, keeping their `title` and `metadata` (`workspace.member.added.complete` is sent). Removed, they lose their profile too, and no webhook is sent, since they weren't a member.
+- **The new owner** must be a user in this project with a verified email. They don't need to be a member. If they were one, they stop being one: their rank, capabilities and permissions on this workspace are dropped, and their `title` and `metadata` stay, as the owner's profile. Without a record on the workspace, they get an empty owner profile.
+- **The previous owner** is removed (the default) or, with `previousOwnerDisposition: "demote"`, made a member with the rank and capabilities you give, keeping their `title` and `metadata`. Removed, they lose their profile too.
 - **Only this workspace changes hands.** Workspaces below it keep their owners. A previous owner who is removed keeps the workspaces they own below it, but loses the authority over the rest of the subtree that ownership gave them.
-- Naming the current owner as the new owner changes nothing and returns the workspace.
+- Naming the current owner as the new owner changes nothing, sends no webhook and returns the workspace.
 
 ## Path Parameters
 
@@ -54,9 +54,17 @@ Makes another user the owner of a workspace. Only the workspace's owner, or the 
   `actingUserId: ""` or `null` is a `400`: it is an attempt to name someone, not "nobody". Every top-level body field this endpoint doesn't declare is refused with `Unrecognized key: "…"` rather than ignored, and a re-cased spelling such as `actingUserID` gets a "did you mean `actingUserId`?" message. When a service key names nobody, a body whose `Content-Type` isn't `application/json` is refused too. In the query string, `actingUserId` and every body field are `400 workspace/wrong-location`. See [Shapes the server rejects](/v8/sdk/workspaces/overview#shapes-the-server-rejects).
 </ParamField>
 
+## Webhooks
+
+A transfer sends these [webhooks](/v8/sdk/workspaces/webhooks), in this order, each with the transferring user as `actingUserId` and `change: "edit"` on the update events:
+
+1. `workspace.updated.complete`, with the previous owner in `previous.ownerId` and `changedFields: ["ownerId"]`.
+2. For the new owner: `workspace.member.updated.complete` when they had a record (`previous` is their member record, `data` their owner profile), or `workspace.member.added.complete` with their new owner profile when they had none.
+3. For the previous owner: demoted, `workspace.member.updated.complete` when they had an owner profile (it becomes their member record) or `workspace.member.added.complete` with their new member record when they had none; removed, `workspace.member.removed.complete` with their owner profile when they had one, and nothing when they had none.
+
 ## Response
 
-Returns the updated [Workspace](/v8/data-models/workspace) with the new `ownerId`. It has no `reasons` and no `memberCount`. The webhooks are sent after the response.
+Returns the updated [Workspace](/v8/data-models/workspace) with the new `ownerId`. It has no `reasons` and no `memberCount`. The webhooks are queued with the change and sent after it is saved.
 
 ## Error Responses
 

@@ -104,7 +104,7 @@ Some errors include an additional `field` key (e.g., validation errors on a spec
 | `403` | Forbidden — token expired or invalid, or a valid token without the required permission |
 | `404` | Not found |
 | `409` | Conflict — duplicate resource (e.g., email already in use) |
-| `429` | Rate limit exceeded |
+| `429` | Rate limit exceeded, or the project's plan quota (`project/quota-reached`), including its [monthly active users limit](#monthly-active-users-limit) |
 | `500` | Internal server error |
 
 <Note>
@@ -112,6 +112,27 @@ Some errors include an additional `field` key (e.g., validation errors on a spec
   [Authentication](/v7/api-reference/authentication) for why that distinction
   matters when writing your own refresh logic.
 </Note>
+
+## Monthly Active Users Limit
+
+A project on the free plan, or with **Stay within plan limits** chosen in the dashboard's billing settings, stops letting new people in once it is over its plan's monthly active users limit. People already counted this month keep working, and requests that don't act as a user (no token, or a service key without `userId`) are never refused. A project that lets usage go over its plan's limits is never refused: the usage above the plan is billed at overage rates.
+
+A user is counted the first time in a calendar month (UTC) that they sign up with a session returned, sign in, get a new access token, send a request with their access token, or are named in `userId` by a service key. While the project is over its limit, these get `429 project/quota-reached` for a user not counted this month:
+
+- [Sign Up](/v7/api-reference/auth/sign-up): every sign-up, whether or not the email already has an account.
+- [Sign In](/v7/api-reference/auth/sign-in), [Verify External User](/v7/api-reference/auth/verify-external-user) and [Request Access Token](/v7/api-reference/auth/request-access-token). The refresh token isn't revoked, so until it expires it works again next month or once the project upgrades.
+- An OAuth sign-in, which returns to your redirect URL with `error=quota_reached` ([Authorize OAuth](/v7/api-reference/oauth/authorize)).
+- Any request with the user's access token, and any request where a service key names them in `userId`.
+
+`details.limit` is the plan's monthly active users limit and `details.current` the number of users counted this month:
+
+```json
+{
+  "error": "Quota reached for mau. Current: 612, Action size: 1, Limit: 500.",
+  "code": "project/quota-reached",
+  "details": { "current": 612, "actionSize": 1, "limit": 500, "metric": "mau" }
+}
+```
 
 ## Rate Limiting
 

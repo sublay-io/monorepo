@@ -92,7 +92,7 @@ if ("accessToken" in result) {
 
 **Returns:** `Promise<SignUpResponse | EmailVerificationRequiredResponse>`: `{ success: true, user, accessToken, refreshToken }` (`user` is an [AuthUser](/v8/data-models/user#authuser)), or, when the project requires email verification before sign-in, `{ success: true, emailVerificationRequired: true, verificationId? }` with no tokens.
 
-**Errors:** `400 auth/invalid-body` (with `param`), `400 auth/webhook-validation-failed`, `409 auth/email-taken`, `409 auth/username-taken`. Upload and storage errors are on the [endpoint page](/v8/api-reference/auth/sign-up#error-responses).
+**Errors:** `400 auth/invalid-body` (with `param`), `400 auth/webhook-validation-failed`, `409 auth/email-taken`, `409 auth/username-taken`, `429 project/quota-reached` (the project is over its [monthly active users limit](/v8/api-reference/getting-started#monthly-active-users-limit); every sign-up is refused). Upload and storage errors are on the [endpoint page](/v8/api-reference/auth/sign-up#error-responses).
 
 ---
 
@@ -123,7 +123,7 @@ const { user, accessToken, refreshToken } = await sublay.auth.signIn({
 
 **Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
 
-**Errors:** `401 auth/invalid-credentials` — the same for an unknown email, an account with no password and a wrong password. `403 auth/email-not-verified` — when the project requires email verification before sign-in and the account's email isn't confirmed, a correct password rejects with a body of type `EmailNotVerifiedErrorBody` (`{ error, code: "auth/email-not-verified", verificationId? }`, read from `err.response.data`), and a new confirmation email is sent (unless one went out in the last 10 minutes).
+**Errors:** `401 auth/invalid-credentials` — the same for an unknown email, an account with no password and a wrong password. `403 auth/email-not-verified` — when the project requires email verification before sign-in and the account's email isn't confirmed, a correct password rejects with a body of type `EmailNotVerifiedErrorBody` (`{ error, code: "auth/email-not-verified", verificationId? }`, read from `err.response.data`), and a new confirmation email is sent (unless one went out in the last 10 minutes). `429 project/quota-reached` — the project is over its [monthly active users limit](/v8/api-reference/getting-started#monthly-active-users-limit) and this user isn't counted this month.
 
 ---
 
@@ -198,7 +198,7 @@ if (result.accessToken) {
 
 **Returns:** `Promise<RequestNewAccessTokenResponse>`: `{ success: true, accessToken, refreshToken, user: AuthUser }`, or `{ user: null, accessToken: null }` when `refreshToken` is empty.
 
-**Errors:** `401 auth/token-reuse-detected`, `403 auth/refresh-token-mismatch` (the session ended: signed out, a password change or reset, the user was deleted, or an OAuth or external sign-in took over an account whose email was never confirmed; see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)), `403 auth/refresh-token-malformed` (expired or not a refresh token), `403 auth/refresh-token-project-mismatch` (issued for another project), `403 auth/email-not-verified`, `404 auth/user-not-found` (the user was deleted during the refresh). Treat each as the end of the session.
+**Errors:** `401 auth/token-reuse-detected`, `403 auth/refresh-token-mismatch` (the session ended: signed out, a password change or reset, the user was deleted, or an OAuth or external sign-in took over an account whose email was never confirmed; see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)), `403 auth/refresh-token-malformed` (expired or not a refresh token), `403 auth/refresh-token-project-mismatch` (issued for another project), `403 auth/email-not-verified`, `404 auth/user-not-found` (the user was deleted during the refresh). Treat each as the end of the session. `429 project/quota-reached` doesn't end it: the project is over its [monthly active users limit](/v8/api-reference/getting-started#monthly-active-users-limit) and this user isn't counted this month, and the refresh token works again next month or once the project upgrades.
 
 ---
 
@@ -227,7 +227,7 @@ const { user, accessToken, refreshToken } = await sublay.auth.verifyExternalUser
 
 **Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
 
-**Errors:** `400 auth/invalid-body` (a bad claim, with `param`), `400 auth/webhook-validation-failed`, `403 auth/invalid-token`, `403 auth/project-mismatch`, `403 auth/missing-keys`, `409 auth/username-taken`, `409 auth/email-taken`.
+**Errors:** `400 auth/invalid-body` (a bad claim, with `param`), `400 auth/webhook-validation-failed`, `403 auth/invalid-token`, `403 auth/project-mismatch`, `403 auth/missing-keys`, `409 auth/username-taken`, `409 auth/email-taken`, `429 project/quota-reached` (the project is over its [monthly active users limit](/v8/api-reference/getting-started#monthly-active-users-limit) and the user is new or not counted this month).
 
 ---
 

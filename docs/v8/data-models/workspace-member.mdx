@@ -7,7 +7,9 @@ A **WorkspaceMember** record is one user's membership of one [workspace](/v8/dat
 
 The workspace's **owner is never a member** of it: their authority comes from owning it (see [Ownership](/v8/data-models/workspace#ownership)), not from a record of this shape. Membership is per workspace: a member of a workspace isn't a member of the ones below it, though their capabilities can [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) down.
 
-A member record ends when the member [leaves](/v8/api-reference/workspaces/members/leave-workspace), is [removed](/v8/api-reference/workspaces/members/remove-member) (or [removed from a subtree](/v8/api-reference/workspaces/members/remove-from-subtree)), becomes the owner by a transfer, or when the workspace or the user's account is deleted. Each of these sends `workspace.member.removed.complete`, except a [workspace delete](/v8/api-reference/workspaces/delete-workspace), which sends only `workspace.deleted.complete` for it and each workspace below it. Editing a member sends nothing.
+A member who becomes the owner, by a transfer or by inheriting the workspace when its owner's account is deleted, keeps their record as their [owner profile](#the-owner-profile). A member record ends when the member [leaves](/v8/api-reference/workspaces/members/leave-workspace), is [removed](/v8/api-reference/workspaces/members/remove-member) (or [removed from a subtree](/v8/api-reference/workspaces/members/remove-from-subtree)), or when the workspace or the user's account is deleted.
+
+The [workspace webhooks](/v8/sdk/workspaces/webhooks) carry this record, the owner profile included: `workspace.member.added.complete` when one is created, `workspace.member.updated.complete` when one is edited or becomes or stops being an owner profile, and `workspace.member.removed.complete` when one ends, a workspace delete included. Each has the member as `user`.
 
 ## Properties
 
@@ -28,7 +30,7 @@ A member record ends when the member [leaves](/v8/api-reference/workspaces/membe
 
 ### The Owner Profile
 
-The owner can still have a `title` and `metadata`, which only they set, with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). They are kept in an **owner profile** record, created the first time the owner sets either one. It has the same properties, but holds the profile only: `rank` is `null` and `capabilities` and `permissions` are empty. The SDKs type it as `WorkspaceOwnerProfile`. It grants nothing and is not a membership: on the roster the owner shows once, with reason `owner`, carrying that `title` and `metadata`. When ownership is [transferred](/v8/api-reference/workspaces/transfer-ownership), the new owner's `title` and `metadata` become their owner profile; the previous owner keeps theirs only when demoted to a member, and loses them when removed (the default).
+The owner can still have a `title` and `metadata`, which only they set, with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). They are kept in an **owner profile** record, created with the workspace, whenever ownership moves to someone without a record on it, and otherwise the first time the owner sets either one (an owner can be without one, on a workspace created or handed over through the v7 API for example). It has the same properties, but holds the profile only: `rank` is `null` and `capabilities` and `permissions` are empty. The SDKs type it as `WorkspaceOwnerProfile`. It grants nothing and is not a membership: on the roster the owner shows once, with reason `owner`, carrying that `title` and `metadata`. When ownership is [transferred](/v8/api-reference/workspaces/transfer-ownership), the new owner's `title` and `metadata` become their owner profile; the previous owner keeps theirs only when demoted to a member, and loses them when removed (the default).
 
 ## The Two Arrays: `capabilities` vs `permissions`
 

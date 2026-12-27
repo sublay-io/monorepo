@@ -14,9 +14,7 @@ Refreshes a pending invitation: sets `expiresAt` to 14 days from now and emails 
 
 The acting user needs the `invite` capability here (an owner of this workspace or one above it has it). There is no rank check: anyone with `invite` may resend any pending invitation on the workspace, whoever created it. The grant (`capabilities`, `permissions`, `rank`, `title`) and `invitedById` are left as they are; to change the grant, [create the invite again](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant). Nothing limits how often an invitation is resent beyond the rate limit above. Account suspension doesn't affect workspaces.
 
-<Note>
-  Resend **emits no webhook** — the status stays `pending`, so there is no lifecycle transition.
-</Note>
+A resend sends the `workspace.invite.updated.complete` [webhook](/v8/sdk/workspaces/webhooks) with `change: "edit"`, the resender as `actingUserId`, the invitation before the resend as `previous` and after it as `data`, and `changedFields: ["expiresAt"]`.
 
 <Warning>
   **Requires `workspaces.inviteAcceptUrl` on the project**, exactly as [Create Invite](/v8/api-reference/workspaces/invitations/create-invite) does — resending an email that has nowhere to deep-link is equally pointless. Without it this endpoint returns `409 workspace/missing-invite-accept-url` and the invitation's `expiresAt` is left untouched. See [Project settings](/v8/sdk/workspaces/overview#project-settings).

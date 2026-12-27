@@ -21,7 +21,7 @@ Ownership is per workspace. An ancestor owner who holds a member row on a child 
 
 A user with no relation to the workspace at all gets `404 workspace/not-found`, exactly as for a workspace that doesn't exist. A user who can see the workspace but has no member row here (their capabilities only reach down from above, or they own a workspace above) gets `403 workspace/not-member`, as [leaving](/v8/api-reference/workspaces/members/leave-workspace) does, unless they send `metadata`: that is refused first, with `400 workspace/unsupported-param`, for anyone who is not the owner.
 
-No webhook or notification is sent. Account suspension doesn't affect workspaces.
+Each successful edit sends a [webhook](/v8/sdk/workspaces/webhooks) with the caller as `actingUserId`: `workspace.member.updated.complete` (`change: "edit"`, with `previous` and `changedFields`) for a member's record or an owner profile that already exists, and `workspace.member.added.complete` for an owner's first edit on a workspace where they have no owner profile yet, which creates it. The owner's record is in the owner profile shape: `rank: null` and no capabilities or permissions. No notification is sent. Account suspension doesn't affect workspaces.
 
 <Note>
   **Your own membership is `/workspaces/:workspaceId/members/me`**: [`GET`](/v8/api-reference/workspaces/members/fetch-my-membership) to read it, `PATCH` to edit your profile, [`DELETE`](/v8/api-reference/workspaces/members/leave-workspace) to leave. The `/workspaces/:workspaceId/members/:userId` routes act on other members and refuse your own id with `400 workspace/own-member-id`.

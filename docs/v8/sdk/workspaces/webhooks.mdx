@@ -3,91 +3,224 @@ title: "Webhooks & lifecycle"
 description: "The workspace webhook events, their payloads, the member.* vs invite.* streams, and uninstall behavior"
 ---
 
-The `workspaces` bundle sends webhooks across the invitation lifecycle, on workspace deletion, and on roster changes, so your server can keep its own seat or roster copy and workspace-tagged data in sync. This page lists every event, when it fires and what it carries, then shows a receiver.
+The `workspaces` bundle sends webhooks when a workspace is created, changed or deleted, when its roster changes and across the invitation lifecycle, so your server can keep its own copy of workspaces, rosters and workspace-tagged data in sync. This page lists every event, when it is sent and what it carries, then shows a receiver.
 
-Events use the project [webhook](/v8/webhooks) mechanism: set the URL and secret on the dashboard's **Settings → Webhooks** page and tick the events you want under **Workspaces** in **Events to Subscribe**; nothing is sent for events the project isn't subscribed to. Every request is signed with HMAC-SHA256 ([Signature verification](/v8/webhooks#signature-verification)). All workspace events are **notifications**, sent after the change is saved through the [delivery queue](/v8/webhooks#delivery): none of them is a validation webhook, your answer changes nothing, and a failed delivery is tried again, up to 8 times over about 24 hours. Events about the same workspace arrive in the order they happened; delivery is at least once, so skip an event whose `id` you already handled.
+Events use the project [webhook](/v8/webhooks) mechanism: set the URL and secret on the dashboard's **Settings → Webhooks** page and tick the events you want under **Workspaces** in **Events to Subscribe**; nothing is sent for events the project isn't subscribed to. Every request is signed with HMAC-SHA256 ([Signature verification](/v8/webhooks#signature-verification)). All workspace events are **notifications**, sent after the change is saved through the [delivery queue](/v8/webhooks#delivery): none of them is a validation webhook, and a failed delivery is tried again, up to 8 times over about 24 hours. Delivery is at least once, so skip an event whose `id` you already handled.
+
+**Order.** Events about the same member or the same invitation arrive in the order they happened. Every event about one workspace (its own events, its members' and its invitations') shares one stream: they are sent one at a time, each after the one before it is delivered or given up. The events of one change are queued in a fixed order: when a workspace is created or changed, its workspace event comes first, then the member events in the order they were written; when it is deleted, its `member.removed.complete` events come first, then its `workspace.deleted.complete`, workspace by workspace from the bottom of the deleted subtree up. That order is the queue's, not the arrival order across workspaces: each workspace's events are their own stream, delivered independently of every other workspace's, so a parent's events can arrive before a child's, and a child whose stream is held back by a failing event doesn't hold back its parent. Two changes made at the same moment to different members or invitations of one workspace can be queued either way round, so use `occurredAt` to order events about different records.
+
+**Answer `2xx` to events you can't match.** Because one workspace's events are sent one at a time, answering anything other than `2xx` to one of them (a `4xx` included) holds back every later event of that workspace until that event succeeds or is given up, about 24 hours later. When an event names a workspace or a member you never stored, answer `2xx` and ignore it, or fetch what you need, rather than reject it.
 
 ## Event Catalog
 
-There are exactly **7** events:
+There are **11** events:
 
-| Event | Fires when | `data` |
+| Event | Sent when | `data` |
 |-------|-----------|--------|
-| `workspace.invite.created.complete` | An invitation is created, or a live pending invitation is updated by [inviting the same person again](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant) (same `invitationId`). | `{ invitationId, workspaceId }` |
-| `workspace.invite.accepted.complete` | An invitation is accepted, including when the invitee was already a member. Not on a repeat accept of an invitation already accepted. | `{ invitationId, workspaceId }` |
-| `workspace.invite.declined.complete` | An invitation is declined. | `{ invitationId, workspaceId }` |
-| `workspace.invite.revoked.complete` | An invitation is revoked. | `{ invitationId, workspaceId }` |
-| `workspace.deleted.complete` | A workspace is deleted: once per workspace in the deleted subtree. Also when deleting a user deletes workspaces they owned that had no one to pass to. | `{ workspaceId }` |
-| `workspace.member.added.complete` | Someone becomes a member of a workspace (see below). | `{ workspaceId, userId }` |
-| `workspace.member.removed.complete` | Someone stops being a member of a workspace (see below). `DELETE /workspaces/:workspaceId` sends none for the memberships it removes. | `{ workspaceId, userId }` |
+| `workspace.created.complete` | A workspace is [created](/v8/api-reference/workspaces/create-workspace), a sub-workspace included. The owner's `workspace.member.added.complete` follows it. | The workspace |
+| `workspace.updated.complete` | A workspace's `name` or `metadata` is [updated](/v8/api-reference/workspaces/update-workspace), its [inherit flag](/v8/api-reference/workspaces/update-inherit-flag) is set (even to the value it has), or its ownership is [transferred](/v8/api-reference/workspaces/transfer-ownership) (`change: "edit"`); or its owner's account is deleted and it passes to a new owner (`change: "user-deleted"`). | The workspace, with `previous` |
+| `workspace.deleted.complete` | A workspace is deleted: once per workspace in the deleted subtree, after that workspace's `member.removed.complete` events. Also when deleting a user deletes workspaces they owned that had no one to pass to. `deletion: "hard"`. | The workspace as it was before the delete |
+| `workspace.member.added.complete` | A member record is created: someone becomes a member, or an owner gets an owner profile record (see below). | The member record |
+| `workspace.member.updated.complete` | A member record changes: a member edit, a member's or the owner's own `title` or `metadata`, a member becoming the owner, a previous owner kept on as a member (`change: "edit"`), or a member inheriting the workspace when its owner's account is deleted (`change: "user-deleted"`). | The member record, with `previous` |
+| `workspace.member.removed.complete` | A member record is removed: someone stops being a member, or an owner profile record goes (see below). | The member record as it was before the removal |
+| `workspace.invite.created.complete` | A new invitation is [created](/v8/api-reference/workspaces/invitations/create-invite). | The invitation |
+| `workspace.invite.updated.complete` | A pending invitation is [resent](/v8/api-reference/workspaces/invitations/resend-invite), or updated by [inviting the same person again](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant) (same `id`). `change: "edit"`. | The invitation, with `previous` |
+| `workspace.invite.accepted.complete` | An invitation is accepted, including when the invitee was already a member. Not on a repeat accept of an invitation already accepted. | The invitation after the change |
+| `workspace.invite.declined.complete` | An invitation is declined. | The invitation after the change |
+| `workspace.invite.revoked.complete` | An invitation is revoked. | The invitation after the change |
 
-`data` holds ids only: fetch the invitation's workspace or the user with your service key when you need more. Each request body is the usual envelope:
+## What the Events Carry
+
+Every event's `data` is a whole record, named by `data.id`:
+
+- **The workspace events** (`workspace.created.complete`, `workspace.updated.complete`, `workspace.deleted.complete`): the [workspace](/v8/data-models/workspace) as stored: `id`, `name`, `metadata`, `ownerId`, `parentWorkspaceId`, `depth`, `inheritsFromParent`, `createdAt` and `updatedAt`. It has no `reasons` or `memberCount`.
+- **The member events** (`workspace.member.*`): the [member record](/v8/data-models/workspace-member) as [Update Member](/v8/api-reference/workspaces/members/update-member) returns it: `id`, `workspaceId`, `userId`, `capabilities`, `permissions`, `rank`, `title`, `metadata`, `joinedAt` and `createdAt`, then the member as `user`: their public profile fields, with `avatarFile` and `bannerFile` (signed links, `null` for none) when the files-images bundle is installed, the same shape as an entity's author. On a deleted user's records, `user` is their profile as it was just before the account was removed.
+- **The owner's record** is a member record in the [owner profile](/v8/data-models/workspace-member#the-owner-profile) shape: `rank` is `null` and `capabilities` and `permissions` are empty, while `title` and `metadata` are the owner's. A record is shown this way when its `userId` is the workspace's owner on the side of the change it describes: in `previous` and on `member.removed.complete`, the owner before the change; in `data` on `member.added.complete` and `member.updated.complete`, the owner after it. So when a member becomes the owner, `previous` shows them as a member and `data` as the owner.
+- **The invite events** (`workspace.invite.*`): the [invitation](/v8/data-models/workspace-invitation) as stored: `id`, `workspaceId`, `invitedById`, `userId`, `email`, `capabilities`, `permissions`, `rank`, `title`, `status`, `expiresAt`, `createdAt` and `updatedAt`. It has no inviter object.
+
+The three update events (`workspace.updated.complete`, `workspace.member.updated.complete`, `workspace.invite.updated.complete`) also carry `change`, `previous` (the record just before the change, in the same shape) and `changedFields` (the fields whose value differs), as every update event does ([Previous record and changed fields](/v8/webhooks#previous-record-and-changed-fields)). `changedFields` tells an access change (`rank`, `capabilities`, `permissions`) from a profile change (`title`, `metadata`), and can be empty: setting the inherit flag to the value it has, or saving a member's stored values, still sends its event. `workspace.deleted.complete` carries `deletion: "hard"`. The other events carry none of these.
+
+Each request body is the usual envelope:
 
 ```json
 {
   "id": "1c9e5b7a-2d4f-4a6b-8e0c-3f5a7b9d1e2c",
   "occurredAt": "2026-12-24T10:15:30.120Z",
   "type": "workspace.member.added.complete",
-  "projectId": "your-project-id",
+  "projectId": "5d1c8e2a-7b4f-4a3e-9c6d-1e2f3a4b5c6d",
   "actingUserId": "f2a9c4d1-7b3e-4e58-a6c0-1d8b5e3f9a24",
   "data": {
+    "id": "8a3c5e7f-9b1d-4f2a-8c4e-6a8b0c2d4e6f",
     "workspaceId": "6b2d9e40-1f3a-4c7e-9a85-2e4f0c1d7b62",
-    "userId": "f2a9c4d1-7b3e-4e58-a6c0-1d8b5e3f9a24"
+    "userId": "f2a9c4d1-7b3e-4e58-a6c0-1d8b5e3f9a24",
+    "capabilities": ["invite"],
+    "permissions": ["billing:read"],
+    "rank": 2,
+    "title": "Engineer",
+    "metadata": {},
+    "joinedAt": "2026-12-24T10:15:30.101Z",
+    "createdAt": "2026-12-24T10:15:30.101Z",
+    "user": {
+      "id": "f2a9c4d1-7b3e-4e58-a6c0-1d8b5e3f9a24",
+      "role": "visitor",
+      "foreignId": null,
+      "name": "Maya Cohen",
+      "username": "maya",
+      "avatar": null,
+      "avatarFileId": null,
+      "bannerFileId": null,
+      "bio": null,
+      "birthdate": null,
+      "location": null,
+      "reputation": 12,
+      "metadata": {},
+      "createdAt": "2026-11-02T08:00:00.000Z",
+      "updatedAt": "2026-11-02T08:00:00.000Z",
+      "avatarFile": null,
+      "bannerFile": null
+    }
   }
 }
 ```
 
-`actingUserId` is the user who made the change ([Who acted](/v8/webhooks#who-acted)): the inviter on `invite.created.complete` (on a re-invite, whoever re-invited), whoever revoked on `invite.revoked.complete`, whoever deleted on `workspace.deleted.complete` and whoever transferred on the `member.*` events a transfer sends, and the invitee on `invite.accepted.complete`, `invite.declined.complete` and the `member.added.complete` an accept sends. On `workspace.member.removed.complete` it tells a leave from a removal: on a leave it's the member themselves (the same id as `data.userId`), on a removal or a remove-from-subtree sweep it's whoever removed them. On the events a user deletion sends, it's the deleted user when they deleted their own account, and `null` when a service key or the dashboard deleted them.
+`avatarFile` and `bannerFile` are in `user` when the files-images bundle is installed.
+
+### Who Acted
+
+`actingUserId` is the user who made the change ([Who acted](/v8/webhooks#who-acted)):
+
+- the creator, on `workspace.created.complete` and the owner's `member.added.complete` that follows it;
+- whoever edited, on the `workspace.updated.complete` of an update or an inherit-flag change, and on the `member.updated.complete` of a [member edit](/v8/api-reference/workspaces/members/update-member);
+- the member or owner themselves, when they edit their own `title` or `metadata` ([Update My Membership](/v8/api-reference/workspaces/members/update-my-membership)): on `member.updated.complete`, or `member.added.complete` for an owner who had no record yet;
+- whoever transferred, on the `workspace.updated.complete` and every `member.*` event a transfer sends;
+- the inviter on `invite.created.complete`, whoever resent or re-invited on `invite.updated.complete`, and whoever revoked on `invite.revoked.complete`;
+- the invitee on `invite.accepted.complete`, `invite.declined.complete` and the `member.added.complete` an accept sends;
+- on `member.removed.complete`, the member themselves on a leave (the same id as `data.userId`), and whoever removed them on a removal or a remove-from-subtree sweep;
+- whoever deleted, on every `member.removed.complete` and `workspace.deleted.complete` a workspace delete sends.
+
+On the events a user deletion sends, the hand-on's `workspace.updated.complete` and the heir's event included, it's the deleted user when they deleted their own account, and `null` when a service key or the dashboard deleted them.
 
 <Note>
-  **There is no `workspace.invite.expired` event.** Expiry is lazy — a stale invite simply won't accept; there is no background sweep and thus no moment to fire it. **Resending** an invitation sends no event (the status stays `pending`), and neither does [updating a member](/v8/api-reference/workspaces/members/update-member)'s capabilities, permissions, rank or title.
+  **There is no `workspace.invite.expired` event.** Expiry is lazy: a stale invite simply won't accept; there is no background sweep and so no moment to send it. When someone signs up with an email that has pending invitations, the invitations are bound to their new account with no event.
 </Note>
 
-## `member.*` vs `invite.*` — Two Intentionally Distinct Streams
+## `member.*` vs `invite.*` — Two Distinct Streams
 
-`invite.*` tracks the **invitation lifecycle**; `member.*` tracks the **roster**: member rows appearing and disappearing. Both are kept.
+`invite.*` tracks the **invitation lifecycle**; `member.*` tracks the **roster**: the owner's record and every member record appearing, changing and going. Both are kept.
 
-- **On accept, both fire:** `workspace.invite.accepted.complete` **and** `workspace.member.added.complete`. Dedupe on the ids if you consume both.
-- **An accept that changes no membership** (the invitee was already a member or the owner) sends `invite.accepted.complete` and no `member.added.complete`.
-- `member.added.complete` fires on two paths: an accepted invitation that creates a member row, and an [ownership transfer](/v8/api-reference/workspaces/transfer-ownership) that keeps the previous owner as a member.
-- `member.removed.complete` fires on these paths, one event per membership:
-  - a [removal](/v8/api-reference/workspaces/members/remove-member) and a [leave](/v8/api-reference/workspaces/members/leave-workspace);
-  - each membership a [remove-from-subtree](/v8/api-reference/workspaces/members/remove-from-subtree) sweep removes;
-  - a member becoming the owner, by a transfer or by inheriting the workspace when its owner's account is deleted (the owner is never a member);
-  - each membership of a deleted user, and each membership in a workspace deleted because its owner's account was deleted.
-- The owner setting their own `title` or `metadata` fires neither: the owner is not a member. A transfer that removes the previous owner fires no `member.removed.complete` either, for the same reason.
+- **On accept, both are sent:** `workspace.invite.accepted.complete` **and** `workspace.member.added.complete`. An accept that changes no membership (the invitee was already a member or the owner) sends `invite.accepted.complete` only.
+- **`member.added.complete`** is sent when:
+  - an accepted invitation creates a member record;
+  - a workspace is created (the owner's record);
+  - the owner of a workspace with no owner record sets their `title` or `metadata` for the first time;
+  - ownership moves to someone with no record on the workspace, by a transfer or by a user deletion handing the workspace to an owner above it;
+  - a transfer keeps a previous owner who had no record on as a member.
+- **`member.updated.complete`** is sent when:
+  - a member is [edited](/v8/api-reference/workspaces/members/update-member);
+  - a member or the owner edits their own `title` or `metadata`;
+  - a member becomes the owner: their record becomes the owner profile;
+  - a transfer keeps a previous owner who had a record on as a member;
+  - a member inherits the workspace because its owner's account was deleted (`change: "user-deleted"`).
+- **`member.removed.complete`** is sent, one event per record, when:
+  - a member is [removed](/v8/api-reference/workspaces/members/remove-member) or [leaves](/v8/api-reference/workspaces/members/leave-workspace);
+  - a [remove-from-subtree](/v8/api-reference/workspaces/members/remove-from-subtree) sweep removes a membership;
+  - a transfer removes a previous owner who had a record (their owner profile record);
+  - a workspace is deleted: every record of it, the owner's included;
+  - a user is deleted: each of their records, owner profiles included.
+- **The owner's record** is told apart by `rank: null` (and by its `userId` being the workspace's `ownerId`).
 
-So `member.*` is the stream to mirror your live seat or roster set: only it hears about leaves, removals and offboarding.
+So `member.*` is the stream to mirror your live roster from: owner and members, leaves, removals and offboarding included. Subscribe to `workspace.updated.complete` as well: an owner with no record (below) leaves the roster only through the `ownerId` change it carries, and it is sent only to a project subscribed to it.
 
-## Deleting a Workspace Does NOT Emit Per-member Events
+### Owners Without a Record
 
-<Warning>
-  **`DELETE /workspaces/:workspaceId` emits `workspace.deleted.complete` once per node in the cascade, and nothing per membership row.** There is no `workspace.member.removed.complete` for the memberships it tears down — not for the deleted workspace, and not for any descendant. Its invitations are deleted with it, without `invite.*` events.
+A workspace can have an owner with no record, for example one created or handed over through the v7 API. Such an owner appears in [List Members](/v8/api-reference/workspaces/members/list-members) but is in no member event until they get a record: by setting their `title` or `metadata`, or by being kept on as a member when the workspace is transferred (`member.added.complete` either way). When a transfer removes them, or their account is deleted, no `member.removed.complete` is sent for them, since they had no record. That is why the receiver below drops the previous owner when a workspace's `ownerId` changes, which needs a subscription to `workspace.updated.complete`.
 
-  Treat **`workspace.deleted.complete` as removing that workspace's entire roster**: on receiving it, drop every seat you hold for that workspace id wholesale. Because the cascade fires one `workspace.deleted.complete` per node, doing this for each event you receive clears the whole subtree.
-</Warning>
+Key your roster by `(workspaceId, userId)`, from `data.workspaceId` and `data.userId`, not by `data.id`: List Members returns one entry per user and no member record ids, so a roster seeded from it can't be matched by id. Treat `member.added.complete` and `member.updated.complete` both as an upsert of that key: an owner you seeded from the list can later get a `member.added.complete`, on their first profile edit.
 
-This is deliberate. A workspace delete tears down every membership in the subtree at once, so per-member events would be a burst of requests, each redundant with the `workspace.deleted.complete` that accompanies it.
+## Deleting a Workspace
 
-**User deletion** is different: deleting a user fires `member.removed.complete` for each of their memberships, because the workspaces survive and only their seats disappear. Their pending invitations are deleted without `invite.*` events. A workspace they owned passes to the nearest owner above it or, with none, to its most senior member (that member's `member.removed.complete` fires); one with no member of its own to pass to is deleted with its subtree, with a `workspace.deleted.complete` for each workspace and, unlike a workspace delete, a `member.removed.complete` for each membership in them.
+[Delete Workspace](/v8/api-reference/workspaces/delete-workspace) sends, for each workspace in the deleted subtree, bottom-up: a `workspace.member.removed.complete` for each of its member records, the owner's record included, then its `workspace.deleted.complete` (`deletion: "hard"`). The workspace's invitations are deleted with it, with no `invite.*` event: `workspace.deleted.complete` also means that workspace's invitations are gone. Each workspace's events are delivered on that workspace's own stream, so a parent's `workspace.deleted.complete` can arrive before a child's: a receiver that keeps parent/child constraints should accept it, or answer non-`2xx` and get it again later, knowing that a non-`2xx` holds back the rest of that workspace's stream until the event succeeds or is given up. Volume grows with the roster: a subtree with 500 members sends about 500 member events, plus one per workspace.
+
+**A user deletion** sends `member.removed.complete` for each of the user's records, owner profiles included. Their pending invitations are deleted with no `invite.*` event. A workspace they owned passes to the nearest owner above it or, with none, to its most senior member: it sends `workspace.updated.complete` (`change: "user-deleted"`), then the heir's `member.updated.complete` (`"user-deleted"`, their member record becoming the owner profile) or, for an owner above with no record on it, `member.added.complete`. A workspace with no member of its own to pass to is deleted with its subtree, with the same events as Delete Workspace.
 
 ## A Receiver
 
-A handler that keeps a seat table in sync. Verify the signature first, as on the [webhooks page](/v8/webhooks#signature-verification), then answer `2xx` quickly: workspace events don't wait for your answer, so do slow work after responding.
+A handler that mirrors workspaces, rosters and invitations. It follows these rules:
+
+- Subscribe to `workspace.updated.complete` (and `workspace.created.complete` and `workspace.deleted.complete`) along with the `member.*` events: the roster rules below depend on them.
+- Key the roster by `(workspaceId, userId)`. `member.added.complete` and `member.updated.complete` both upsert the key with `data`, the owner's record included; `member.removed.complete` deletes it.
+- On a `workspace.updated.complete` whose `ownerId` changed (`previous.ownerId !== data.ownerId`, or `"ownerId"` in `changedFields`), first drop `previous.ownerId`'s entry for that workspace. The workspace event comes before the member events of the same change, so the new owner's `member.updated.complete` or `member.added.complete` that follows stores them as the owner, a previous owner kept on as a member is stored again as a member, and the `member.removed.complete` of a previous owner removed with a record (or of a deleted owner) finds the key already gone.
+- `workspace.created.complete` stores the workspace; the owner's `member.added.complete` follows it.
+- `workspace.deleted.complete` drops the workspace, every roster key of `data.id` and its invitations.
+- An unknown workspace or key is answered `2xx` like any other event, never `4xx`.
+
+A workspace whose owner has no record yet is covered by the `ownerId` rule. If you need its owner before any event arrives, seed its roster once from [List Members](/v8/api-reference/workspaces/members/list-members).
+
+Verify the signature first, as on the [webhooks page](/v8/webhooks#signature-verification), and store each event before you answer `2xx`.
 
 ```ts
 import crypto from "crypto";
 
 type Envelope = { id: string; occurredAt: string; projectId: string; actingUserId: string | null };
 
+type Workspace = {
+  id: string;
+  name: string;
+  metadata: Record<string, unknown>;
+  ownerId: string;
+  parentWorkspaceId: string | null;
+  depth: number;
+  inheritsFromParent: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type WorkspaceMember = {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  capabilities: string[];
+  permissions: string[];
+  rank: number | null; // null on the owner's record
+  title: string | null;
+  metadata: Record<string, unknown>;
+  joinedAt: string;
+  createdAt: string;
+  user: { id: string; name: string | null; username: string | null } | null;
+};
+
+type WorkspaceInvitation = {
+  id: string;
+  workspaceId: string;
+  invitedById: string;
+  userId: string | null;
+  email: string | null;
+  capabilities: string[];
+  permissions: string[];
+  rank: number;
+  title: string | null;
+  status: "pending" | "accepted" | "declined" | "revoked";
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type Change = "edit" | "user-deleted";
+
 type WorkspaceEvent = Envelope & (
-  | { type: "workspace.invite.created.complete" | "workspace.invite.accepted.complete" | "workspace.invite.declined.complete" | "workspace.invite.revoked.complete"; data: { invitationId: string; workspaceId: string } }
-  | { type: "workspace.member.added.complete" | "workspace.member.removed.complete"; data: { workspaceId: string; userId: string } }
-  | { type: "workspace.deleted.complete"; data: { workspaceId: string } }
+  | { type: "workspace.created.complete"; data: Workspace }
+  | { type: "workspace.updated.complete"; change: Change; changedFields: string[]; data: Workspace; previous: Workspace }
+  | { type: "workspace.deleted.complete"; deletion: "hard"; data: Workspace }
+  | { type: "workspace.member.added.complete" | "workspace.member.removed.complete"; data: WorkspaceMember }
+  | { type: "workspace.member.updated.complete"; change: Change; changedFields: string[]; data: WorkspaceMember; previous: WorkspaceMember }
+  | { type: "workspace.invite.created.complete" | "workspace.invite.accepted.complete" | "workspace.invite.declined.complete" | "workspace.invite.revoked.complete"; data: WorkspaceInvitation }
+  | { type: "workspace.invite.updated.complete"; change: "edit"; changedFields: string[]; data: WorkspaceInvitation; previous: WorkspaceInvitation }
 );
 
 // Your own storage: replace with your database.
-const seats = new Map<string, Set<string>>(); // workspaceId -> userIds
+const workspaces = new Map<string, Workspace>();
+const rosters = new Map<string, Map<string, WorkspaceMember>>(); // workspaceId -> userId -> record
+const invitations = new Map<string, WorkspaceInvitation>();
 
 function isSigned(body: unknown, signature: string, timestamp: string, secret: string): boolean {
   const expected = crypto
@@ -102,6 +235,12 @@ function isSigned(body: unknown, signature: string, timestamp: string, secret: s
   );
 }
 
+function upsertMember(member: WorkspaceMember): void {
+  const roster = rosters.get(member.workspaceId) ?? new Map<string, WorkspaceMember>();
+  roster.set(member.userId, member);
+  rosters.set(member.workspaceId, roster);
+}
+
 export function handleWorkspaceWebhook(
   body: WorkspaceEvent,
   headers: { "x-signature"?: string; "x-timestamp"?: string },
@@ -112,34 +251,47 @@ export function handleWorkspaceWebhook(
   if (!signature || !timestamp || !isSigned(body, signature, timestamp, secret)) return 401;
 
   switch (body.type) {
-    case "workspace.member.added.complete": {
-      const set = seats.get(body.data.workspaceId) ?? new Set<string>();
-      set.add(body.data.userId);
-      seats.set(body.data.workspaceId, set);
+    case "workspace.created.complete":
+      workspaces.set(body.data.id, body.data);
       break;
-    }
-    case "workspace.member.removed.complete":
-      seats.get(body.data.workspaceId)?.delete(body.data.userId);
+    case "workspace.updated.complete":
+      if (body.previous.ownerId !== body.data.ownerId) {
+        // Drop the previous owner first: the member events that follow add back whoever stays.
+        rosters.get(body.data.id)?.delete(body.previous.ownerId);
+      }
+      workspaces.set(body.data.id, body.data);
       break;
     case "workspace.deleted.complete":
-      seats.delete(body.data.workspaceId); // the whole roster goes with it
+      workspaces.delete(body.data.id);
+      rosters.delete(body.data.id);
+      for (const [invitationId, invitation] of invitations) {
+        if (invitation.workspaceId === body.data.id) invitations.delete(invitationId);
+      }
+      break;
+    case "workspace.member.added.complete":
+    case "workspace.member.updated.complete":
+      upsertMember(body.data);
+      break;
+    case "workspace.member.removed.complete":
+      rosters.get(body.data.workspaceId)?.delete(body.data.userId);
       break;
     default:
-      // invite.* events: track invitation state if your app shows it.
+      // invite.* events: keep the latest state of each invitation.
+      invitations.set(body.data.id, body.data);
       break;
   }
-  return 200;
+  return 200; // unknown workspaces and members included: never 4xx
 }
 ```
 
-The owner is never a member, so a seat table built from `member.*` events leaves owners out; count them from each workspace's `ownerId`.
+The owner's record is in the stream (`rank: null`), so a roster built this way holds the owner and the members: count the owner from the entry whose `userId` is the workspace's `ownerId`.
 
 ## Uninstalling the Bundle
 
 Uninstalling the `workspaces` bundle drops its three tables (workspaces, members and invitations) and the data in them. It touches no other bundle's tables.
 
 <Warning>
-  **Uninstall fires NO per-workspace webhook.** Unlike deleting workspaces one at a time (which fires `workspace.deleted.complete` per workspace), tearing the whole bundle out does not emit a `workspace.deleted.complete` for each workspace. Your own data tagged with workspace ids is **your responsibility** — Sublay never touches it and does not notify you per-workspace on uninstall. Back up or reconcile before uninstalling.
+  **Uninstall sends NO per-workspace webhook.** Unlike deleting workspaces one at a time (which sends `workspace.deleted.complete` per workspace), tearing the whole bundle out does not send a `workspace.deleted.complete` for each workspace. Your own data tagged with workspace ids is **your responsibility**: Sublay never touches it and does not notify you per workspace on uninstall. Back up or reconcile before uninstalling.
 </Warning>
 
 ## See Also
@@ -148,4 +300,5 @@ Uninstalling the `workspaces` bundle drops its three tables (workspaces, members
 - [Webhook integration](/v8/sdk/app-notifications/webhook-integration)
 - [Delete Workspace API](/v8/api-reference/workspaces/delete-workspace)
 - [Transfer Ownership API](/v8/api-reference/workspaces/transfer-ownership)
+- [Workspace Member data model](/v8/data-models/workspace-member)
 - [Workspace Invitation data model](/v8/data-models/workspace-invitation)

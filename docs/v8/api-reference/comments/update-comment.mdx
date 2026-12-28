@@ -12,6 +12,8 @@ description: "Edit a comment's content and/or metadata"
 
 Updates a comment's content, its metadata, or both. Only the comment's author may update it: with their own access token, or with a service key naming them in `actingUserId` — the request then runs exactly as theirs, blocks included. A suspended author can't edit (`403 user/suspended`).
 
+A request that sends only values the comment already has changes nothing: the comment comes back as it is, its `updatedAt` stays, and neither the `comment.updated` [validation webhook](/v8/webhooks#validation-events-blocking) nor `comment.updated.complete` is sent. `metadata` with its keys in another order is the same value.
+
 An edit keeps no earlier version. When it changes the text, the old text's [AI search](/v8/semantic-search-ai) entry is removed as part of the edit, and the new text is indexed after the response (when the project's plan includes AI search), so it can take a moment to become searchable.
 
 ## Path Parameters

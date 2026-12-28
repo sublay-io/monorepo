@@ -463,7 +463,7 @@ const member = await sublay.workspaces.updateWorkspaceMember({
 });
 ```
 
-Access fields need `edit-member-access`; `title` and `metadata` need `edit-member-profile`. An acting user who is the owner or an ancestor owner passes every check. Anyone else may only add capabilities and permissions they hold themselves ([no escalation](/v8/data-models/workspace-member#no-privilege-escalation)), and one with a member row here also needs the target ranked below them and the new rank below them. A profile-only edit has no rank check. The owner is never a target: naming them gets `404 workspace/not-found`. Each edit sends `workspace.member.updated.complete`.
+Access fields need `edit-member-access`; `title` and `metadata` need `edit-member-profile`. An acting user who is the owner or an ancestor owner passes every check. Anyone else may only add capabilities and permissions they hold themselves ([no escalation](/v8/data-models/workspace-member#no-privilege-escalation)), and one with a member row here also needs the target ranked below them and the new rank below them. A profile-only edit has no rank check. The owner is never a target: naming them gets `404 workspace/not-found`. Each edit that changes a value sends `workspace.member.updated.complete`.
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="targetUserId" type="string" required>The member to edit. The acting user's own id is refused with `400 workspace/own-member-id`: use [updateMyWorkspaceMembership](#updatemyworkspacemembership).</ParamField>
@@ -495,7 +495,7 @@ const member = await sublay.workspaces.updateMyWorkspaceMembership({
 });
 ```
 
-A member's other fields are changed by someone with the capability, through [updateWorkspaceMember](#updateworkspacemember). The owner's `title` and `metadata` are set only here, and change nothing about the owner's access. Each edit sends `workspace.member.updated.complete`, or `workspace.member.added.complete` for an owner's first edit on a workspace where they have no owner profile yet.
+A member's other fields are changed by someone with the capability, through [updateWorkspaceMember](#updateworkspacemember). The owner's `title` and `metadata` are set only here, and change nothing about the owner's access. Each edit that changes a value sends `workspace.member.updated.complete`, or `workspace.member.added.complete` for an owner's first edit on a workspace where they have no owner profile yet.
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="actingUserId" type="string" required>The user whose own profile to edit, sent in the body.</ParamField>

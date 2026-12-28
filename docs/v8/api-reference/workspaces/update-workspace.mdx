@@ -10,7 +10,7 @@ description: "Edit a workspace's name and metadata"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Changes a workspace's `name`, its `metadata`, or both. The caller needs the `edit-workspace` capability on it: held there directly, reaching down from a workspace above, or through owning it or a workspace above it. Fields left out keep their value, and a body with neither changes nothing, sends no webhook and returns the workspace. Any other update sends the `workspace.updated.complete` [webhook](/v8/sdk/workspaces/webhooks) with `change: "edit"`, the workspace before the change as `previous`, and the fields that changed in `changedFields`.
+Changes a workspace's `name`, its `metadata`, or both. The caller needs the `edit-workspace` capability on it: held there directly, reaching down from a workspace above, or through owning it or a workspace above it. Fields left out keep their value. A body with neither field, or with only values the workspace already has, changes nothing: the workspace comes back as it is, its `updatedAt` stays, and no webhook is sent. `metadata` with its keys in another order is the same value. Any other update sends the `workspace.updated.complete` [webhook](/v8/sdk/workspaces/webhooks) with `change: "edit"`, the workspace before the change as `previous`, and the fields that changed in `changedFields`.
 
 <Note>
   This does **not** flip `inheritsFromParent` — that is a separate [owner-only action](/v8/api-reference/workspaces/update-inherit-flag).

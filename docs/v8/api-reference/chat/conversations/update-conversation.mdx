@@ -17,7 +17,7 @@ Who may update it:
 - **Group:** an active member whose `role` is `admin`.
 - **Space:** an active member of the space whose role there is `admin` or `moderator`, given in that space or coming from a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Power from above counts only for an active member of the space itself: an admin of a space above who isn't a member of this one can't see its chat and gets `404`. A ban here or above cancels the role. They don't need to have opened the chat.
 
-Send a JSON body, or `multipart/form-data` when uploading a new avatar. `removeFileIds` removes the current avatar. A request with no credentials gets `401` before any uploaded file is read.
+Send a JSON body, or `multipart/form-data` when uploading a new avatar. `removeFileIds` removes the current avatar. A request that sends only values the conversation already has changes nothing: the conversation comes back as it is, its `updatedAt` stays, and no `conversation:updated` event is sent. A request with no credentials gets `401` before any uploaded file is read.
 
 ## Path Parameters
 
@@ -61,7 +61,7 @@ Send a JSON body, or `multipart/form-data` when uploading a new avatar. `removeF
 
 ## Real-time Event
 
-When the request changes at least one field, every active member of the conversation connected to chat receives a `conversation:updated` socket event. It names the conversation and carries each field the request set, as stored:
+When the request changes the value of at least one field, every active member of the conversation connected to chat receives a `conversation:updated` socket event. It names the conversation and carries each field the request set, as stored:
 
 ```json
 {

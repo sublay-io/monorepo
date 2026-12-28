@@ -76,7 +76,7 @@ Every `*.updated.complete` event carries `change`, which says what kind of chang
 | `"soft"` | The record is hidden and can be restored (an entity in a project whose deletion mode is soft) |
 | `"hard"` | The record is gone for good |
 
-Changes that change no saved record send nothing: dismissing a report, a ban or kick that a report decision applies, a removal of something already removed, a soft delete of an entity already in the trash, an entity or comment update that sends only the values it already has (which also sends no `entity.updated` or `comment.updated` check).
+Changes that change no saved record send nothing: dismissing a report, a ban or kick that a report decision applies, a removal of something already removed, a soft delete of an entity already in the trash, and an update of a user, entity, comment, space, workspace or workspace member record that sends only the values it already has (which also sends no `user.updated`, `entity.updated`, `comment.updated` or `space.updated` check).
 
 A few changes alter what an event carries and still send nothing: counters (reactions, votes, views, reputation, a user's `lastActive`), deleting a file in the dashboard's data editor, and an entity's `nsfwEffective` when a space above it changes its NSFW value. For the `nsfwEffective` case, the space gets a `space.updated.complete`: recompute `nsfwEffective` for the entities you store in it. A record's `updatedAt` also moves on writes that send no event, such as a password change.
 
@@ -135,7 +135,6 @@ How `changedFields` is worked out:
 
 - It compares `previous` with `data`, not the request's fields, so it also lists what the change did besides what was asked: `nsfwEffective` when `nsfw` changes, a moderator's removal that was saved while an edit waited for it, a counter that moved in the same write.
 - Values are compared as JSON: the order of keys inside an object doesn't count, the order of a list does (reordered `mentions`, `keywords`, `attachments` or `files` count as changed), and `null` equals a missing field.
-- An empty list (`[]`) is possible: a write that saved the values already stored still sends its event.
 - Computed fields are listed when they differ: `files` on entity and comment events when files were added or removed, `avatarFile` and `bannerFile` with `avatarFileId` and `bannerFileId` when a user's or space's avatar or banner changes, and a user's `suspensions` and `identities`.
 - Three computed fields are read when the event is made and can change without the request: `commentsCount` (a comment added at the same moment), an entity's `nsfwEffective` (its space's NSFW value) and a user's `suspensions` (a suspension that ended between the two reads). They can turn up in `changedFields` for a request that didn't touch them. This is rare.
 

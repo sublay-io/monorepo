@@ -345,6 +345,16 @@ On success, returns HTTP `201` with a new session and the user, an [`AuthUser`](
     Returned when an uploaded avatar or banner would take the project past its
     plan's file-storage limit. No user is created.
   </Accordion>
+  <Accordion title="Monthly Active Users Limit — 429">
+    ```json
+    {
+      "error": "Quota reached for mau. Current: 612, Action size: 1, Limit: 500.",
+      "code": "project/quota-reached",
+      "details": { "current": 612, "actionSize": 1, "limit": 500, "metric": "mau" }
+    }
+    ```
+    The project is over its plan's monthly active users limit, on the free plan or with **Stay within plan limits** chosen in the dashboard's billing settings. Every sign-up is refused while it is, whether or not the email already has an account, and nothing is created or emailed. `details.limit` is the plan's limit and `details.current` the number of users counted this month. See [Monthly Active Users Limit](/v8/api-reference/getting-started#monthly-active-users-limit).
+  </Accordion>
 </AccordionGroup>
 
 **Rate limit:** 5 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`, with `Too many sign up attempts, please wait 5 minutes.` as `error` — distinct from the quota `429` above (`project/quota-reached`).

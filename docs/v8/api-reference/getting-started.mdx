@@ -198,6 +198,7 @@ Most endpoints can answer the errors in this section, so their own pages don't r
 | [The token is missing, expired or invalid](#missing-or-bad-token) | `401`, `403` | None: the body is plain text |
 | [A field is in the wrong place](#fields-in-the-wrong-place) | `400` | `<area>/body-not-allowed`, `<area>/wrong-location` |
 | [The project id is wrong, or the project can't take requests](#project-errors) | `400`, `404`, `423`, `429`, `500` | `project/*` |
+| [The project is over its monthly active users limit, and the user isn't counted this month](#monthly-active-users-limit) | `429` | `project/quota-reached` |
 | [The endpoint's bundle isn't installed](#missing-bundle) | `403`, `503` | `database/tables-not-available`, `database/tables-provisioning` |
 | [Sublay failed](#server-errors) | `500` | `<area>/server-error` |
 
@@ -280,6 +281,27 @@ These are checked before the endpoint runs, so they come before any sign-in or v
 ```
 
 Other uses of the `project/` prefix belong to particular endpoints, and their pages list them: `project/quota-reached` for stored records or file storage, `project/plan-required` and `project/interest-matching-disabled`.
+
+### Monthly Active Users Limit
+
+A project on the free plan, or with **Stay within plan limits** chosen in the dashboard's billing settings, stops letting new people in once it is over its plan's monthly active users limit. People already counted this month keep working, and requests that don't act as a user (no token, or a service key without `actingUserId`) are never refused. A project that lets usage go over its plan's limits is never refused: the usage above the plan is billed at overage rates.
+
+A user is counted the first time in a calendar month (UTC) that they sign up with a session returned, sign in, get a new access token, send a request with their access token, or are named in `actingUserId` by a service key. While the project is over its limit, these get `429 project/quota-reached` for a user not counted this month:
+
+- [Sign Up](/v8/api-reference/auth/sign-up): every sign-up, whether or not the email already has an account.
+- [Sign In](/v8/api-reference/auth/sign-in), [Verify External User](/v8/api-reference/auth/verify-external-user) and [Request Access Token](/v8/api-reference/auth/request-access-token). The refresh token isn't revoked, so until it expires it works again next month or once the project upgrades.
+- An OAuth sign-in, which returns to your redirect URL with `error=quota_reached` ([Authorize OAuth](/v8/api-reference/oauth/authorize#the-return-to-your-app)).
+- Any request with the user's access token, and any request where a service key names them in `actingUserId`.
+
+`details.limit` is the plan's monthly active users limit and `details.current` the number of users counted this month:
+
+```json
+{
+  "error": "Quota reached for mau. Current: 612, Action size: 1, Limit: 500.",
+  "code": "project/quota-reached",
+  "details": { "current": 612, "actionSize": 1, "limit": 500, "metric": "mau" }
+}
+```
 
 ### Missing Bundle
 
@@ -385,7 +407,7 @@ The same situation gets the same status and the same kind of code on every endpo
 | `409` | Conflict — the value is already taken (`auth/email-taken`, `<area>/username-taken`, `<area>/foreign-id-taken`), the request is no longer pending (`<area>/not-pending`), or the change would leave nobody in charge (`space/last-admin`, `chat/last-admin`, `workspace/sole-owner`) |
 | `413` | Payload too large — a body over the size limit (`request/body-too-large`), a file over the upload limit (`<area>/file-too-large`), or more files than a request takes (`<area>/too-many-files`) |
 | `423` | Locked — the project is scheduled for deletion (`project/pending-deletion`) |
-| `429` | Too many requests — the endpoint's rate limit (`request/rate-limited`) or the project's plan quota (`project/quota-reached`) |
+| `429` | Too many requests — the endpoint's rate limit (`request/rate-limited`) or the project's plan quota (`project/quota-reached`), including its [monthly active users limit](#monthly-active-users-limit) |
 | `500` | Internal server error — `<area>/server-error` |
 | `503` | Temporarily unavailable, such as a bundle still being installed (`database/tables-provisioning`). Retry shortly |
 

@@ -411,7 +411,7 @@ await sublay.spaces.deleteRule({
 
 ### reorderRules
 
-Sets the display order: the rules in `ruleIds` get `order` `0`, `1`, `2` and so on. Send the IDs of all the space's rules; one left out keeps its old `order` and can land anywhere.
+Sets the display order: `ruleIds` lists every rule of the space, and they get `order` `0`, `1`, `2` and so on. If another admin added or deleted a rule since you fetched them, the list no longer matches and is refused: fetch the rules again and resend.
 
 **Endpoint:** [`POST /spaces/:spaceId/rules/reorder`](/v8/api-reference/spaces/rules/reorder-rules)
 
@@ -440,4 +440,4 @@ const { data: rules } = await sublay.spaces.reorderRules({
 
 **Returns:** `Promise<ReorderRulesResponse>`: `{ data: Rule[] }`, every [rule](/v8/data-models/rule) of the space in its new order.
 
-**Errors:** `400 rule/invalid-ids` (an ID isn't a rule of this space or appears twice; `missingIds` in the response body lists the unknown ones), `400 rule/invalid-body` (an empty list or an ID that isn't a UUID), `403 space/admin-required`, `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`). See [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules#error-responses) for the full list.
+**Errors:** `400 rule/invalid-ids` (the list doesn't name every rule of the space exactly once; `unknownIds` in the response body lists the unknown IDs, `omittedIds` the rules left out), `400 rule/invalid-body` (an empty list or an ID that isn't a UUID), `403 space/admin-required`, `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`). See [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules#error-responses) for the full list.

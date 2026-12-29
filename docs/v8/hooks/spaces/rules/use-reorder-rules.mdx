@@ -14,7 +14,7 @@ icon: "plug"
 
 `useReorderRules` returns a function that sets the display order of a space's rules from a list of their IDs, first rule first. It resolves with every rule in the new order, so replace your list with it.
 
-**Send the IDs of all the space's rules.** A rule left out keeps its old `order`, which can now equal another rule's, so the list ends up in an order nobody chose. An ID sent twice, or one that isn't a rule of the space, is refused with `rule/invalid-ids` and nothing changes.
+**Send the IDs of all the space's rules, each once.** A list that leaves one out, sends one twice or has one that isn't a rule of the space is refused with `rule/invalid-ids` and nothing changes. That happens too when another admin added or deleted a rule since you loaded the list: load it again.
 
 The user must be signed in and be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. Show the controls only when `isAdmin` from [`useSpace`](/v8/sdk/spaces/provider-and-hook#showing-controls-by-role) is `true`.
 
@@ -40,7 +40,7 @@ function ReorderableRules({
   const [message, setMessage] = useState("");
 
   const move = async (index: number, by: -1 | 1) => {
-    if (moving) return; // one reorder at a time: overlapping requests can mix their orders
+    if (moving) return; // one reorder at a time
     const next = [...rules];
     const [moved] = next.splice(index, 1);
     next.splice(index + by, 0, moved);
@@ -100,7 +100,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `space/admin-required` | The user isn't an admin of the space or of a space above it |
-| `rule/invalid-ids` | An ID isn't a rule of the space, or appears twice. `err.body.missingIds` lists the unknown ones |
+| `rule/invalid-ids` | The list doesn't name every rule of the space exactly once. `err.body.unknownIds` lists the unknown IDs, `err.body.omittedIds` the rules left out |
 | `rule/invalid-body` | An ID isn't a UUID |
 | `space/not-found` | The space doesn't exist, or the user can't see it |
 

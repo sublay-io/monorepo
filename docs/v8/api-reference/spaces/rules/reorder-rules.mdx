@@ -12,7 +12,7 @@ description: "Reorder the rules of a space"
 
 Sets the display order of a space's rules: `ruleIds` lists every rule of the space, and they get `order` `0`, `1`, `2` and so on, in the order sent. The caller must be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. A ban in this space or in a space between cancels power from above.
 
-Reorders and rule creations in one space run one at a time: a request sent while another is running waits for it, then checks its list against the rules as that one left them. A rule whose `order` changes gets a new `updatedAt`; a rule whose `order` is already its index in `ruleIds` keeps it. No rule's `lastApprovedBy` changes. Nobody is notified, and no webhook is sent. A [suspended](/v8/sdk/moderation/suspensions) admin can still reorder rules.
+Reorders and rule creations in one space run one at a time: a request sent while another is running waits for it, then checks its list against the rules as that one left them. v7 requests to the same project don't wait, so a project that still takes them can get two rules on one `order`. A rule whose `order` changes gets a new `updatedAt`; a rule whose `order` is already its index in `ruleIds` keeps it. No rule's `lastApprovedBy` changes. Nobody is notified, and no webhook is sent. A [suspended](/v8/sdk/moderation/suspensions) admin can still reorder rules.
 
 ## Path Parameters
 
@@ -91,14 +91,14 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
     ```
   </Accordion>
   <Accordion title="Invalid Rule IDs — 400">
-    `ruleIds` doesn't list every rule of the space exactly once. `missingIds` lists the ids sent that aren't rules of this space, and `omittedIds` the rules of the space that weren't sent. Both are empty when the only problem is a repeated id. Nothing changes.
+    `ruleIds` doesn't list every rule of the space exactly once. `unknownIds` lists the ids sent that aren't rules of this space, and `omittedIds` the rules of the space that weren't sent. Both are empty when the only problem is a repeated id. Nothing changes.
 
     ```json
     {
       "error": "ruleIds must list every rule of this space, each once.",
       "code": "rule/invalid-ids",
       "param": "ruleIds",
-      "missingIds": ["e2a9c6d1-4b7f-4e08-a3c5-91d0f6b2e7a4"],
+      "unknownIds": ["e2a9c6d1-4b7f-4e08-a3c5-91d0f6b2e7a4"],
       "omittedIds": []
     }
     ```

@@ -13,6 +13,11 @@ import { cn } from "~shared/react/cn";
 import strings from "../utils/strings";
 import { GIPHY_API_KEY_NAME, giphyApiKey, isDevelopment } from "../utils/env";
 
+// 🔧 CUSTOMIZE: Where the GIF picker opens. Screens that match this query
+// (phones) get it over the whole window; wider screens get a panel under the
+// comment box, and the rest of the page stays in view.
+const FULL_SCREEN_GIF_PICKER_QUERY = "(max-width: 639px)";
+
 function NewCommentForm() {
   const { user } = useUser();
 
@@ -22,6 +27,18 @@ function NewCommentForm() {
   const [isGiphyVisible, setIsGiphyVisible] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const { createComment, callbacks, createError } = useCommentSection();
+
+  const gifButtonRef = useRef<HTMLButtonElement>(null);
+  const gifPanelRef = useRef<HTMLDivElement>(null);
+  const [isNarrowScreen, setIsNarrowScreen] = useState(false);
+
+  useEffect(() => {
+    const query = window.matchMedia(FULL_SCREEN_GIF_PICKER_QUERY);
+    const update = () => setIsNarrowScreen(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
   // A failed post shows a message under the form, until the text is edited or
   // something is sent again (the section clears `createError` then). Replies
@@ -216,140 +233,194 @@ function NewCommentForm() {
     };
   }, [handleSubmit]);
 
+  // Escape closes the picker, and on wider screens so does a press outside
+  // the panel (the GIF button opens and closes it)
+  useEffect(() => {
+    if (!isGiphyVisible) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setIsGiphyVisible(false);
+      gifButtonRef.current?.focus();
+    };
+    const handlePointerDown = (event: PointerEvent) => {
+      if (isNarrowScreen) return;
+      const target = event.target as Node;
+      if (
+        gifPanelRef.current?.contains(target) ||
+        gifButtonRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setIsGiphyVisible(false);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [isGiphyVisible, isNarrowScreen]);
+
   // Without a key the GIF button shows only in development, and says what
   // to set instead of opening the picker
-  const openGifPicker = () => {
+  const toggleGifPicker = () => {
     if (!giphyApiKey) {
       alert(
         `GIFs need a Giphy API key. Set ${GIPHY_API_KEY_NAME} in your environment, or change where it's read in this component's utils/env file.`
       );
       return;
     }
-    setIsGiphyVisible(true);
+    setIsGiphyVisible((visible) => !visible);
   };
 
   return (
     <>
-      {giphyApiKey ? (
+      {/* Phones: over the whole window. Mounted only while open, like the
+          panel below. */}
+      {giphyApiKey && isGiphyVisible && isNarrowScreen ? (
         <GiphyContainer
           giphyApiKey={giphyApiKey}
           onClickBack={() => setIsGiphyVisible(false)}
           onSelectGif={(selected) => handleCreateGif(selected)}
-          visible={isGiphyVisible}
-          // Over the whole window: the section has no fixed height to cover
+          visible
           fullScreen
         />
       ) : null}
-      <form onSubmit={handleSubmit} className="relative">
-        {/* The form sits above the comments, so the suggestions open under it
-            rather than over the content above */}
-        <MentionSuggestions
-          isMentionActive={isMentionActive}
-          isLoadingMentions={loading}
-          mentionSuggestions={mentionSuggestions}
-          handleMentionClick={handleMentionClick}
-          placement="below"
-        />
-        <div
-          className={cn(
-            // 🎨 CUSTOMIZATION: Comment form styling
-            "rounded-[20px] border bg-transparent",
-            "transition-colors duration-150",
-            isExpanded
-              ? "border-gray-400 dark:border-neutral-400"
-              : "border-gray-200 dark:border-neutral-600 hover:border-gray-400 dark:hover:border-neutral-400"
-          )}
-        >
-          <textarea
-            ref={textAreaRef}
-            // Typed text reads in its own direction; while empty, the
-            // placeholder follows the page
-            dir={content ? "auto" : undefined}
-            // A thin one-line box until focused, then it opens with the
-            // toolbar and grows with its text
-            onFocus={() => setIsExpanded(true)}
-            onChange={(e) => {
-              setContent(e.target.value);
-              if (createError) setDismissedCreateError(createError);
-            }}
-            // 🎨 CUSTOMIZATION: Comment form styling (Default placeholder)
-            placeholder={strings.commentPlaceholder}
-            aria-label={strings.commentPlaceholder}
+      <div className="relative">
+        <form onSubmit={handleSubmit} className="relative">
+          {/* The form sits above the comments, so the suggestions open under it
+              rather than over the content above */}
+          <MentionSuggestions
+            isMentionActive={isMentionActive}
+            isLoadingMentions={loading}
+            mentionSuggestions={mentionSuggestions}
+            handleMentionClick={handleMentionClick}
+            placement="below"
+          />
+          <div
             className={cn(
               // 🎨 CUSTOMIZATION: Comment form styling
-              "block w-full px-4 py-2.5",
-              "bg-transparent",
-              "text-gray-900 dark:text-neutral-50",
-              "placeholder:text-gray-500 dark:placeholder:text-neutral-400",
-              "text-sm leading-5",
-              "outline-none resize-none border-none",
-              isExpanded ? "min-h-[4.5rem] max-h-[50vh]" : "h-10 overflow-hidden"
+              "rounded-[20px] border bg-transparent",
+              "transition-colors duration-150",
+              isExpanded
+                ? "border-gray-400 dark:border-neutral-400"
+                : "border-gray-200 dark:border-neutral-600 hover:border-gray-400 dark:hover:border-neutral-400"
             )}
-            rows={1}
-          />
-          {isExpanded && (
-            <div className="flex items-center gap-2 px-2 pb-2">
-              {giphyApiKey || isDevelopment ? (
-                <button
-                  type="button"
-                  onClick={openGifPicker}
-                  disabled={isSubmitting}
-                  aria-label={strings.addGif}
-                  className={cn(
-                    // 🎨 CUSTOMIZATION: Comment form styling
-                    "h-9 rounded-full px-3",
-                    "text-xs font-bold text-gray-500 dark:text-neutral-400",
-                    "transition-colors duration-150",
-                    "hover:bg-gray-100 dark:hover:bg-neutral-700 hover:text-gray-900 dark:hover:text-neutral-50",
-                    "disabled:opacity-50"
-                  )}
-                >
-                  GIF
-                </button>
-              ) : null}
-              <div className="ms-auto flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCancel}
-                  className={cn(
-                    // 🎨 CUSTOMIZATION: Cancel button styling
-                    "h-9 rounded-full px-4",
-                    "text-sm font-semibold text-gray-900 dark:text-neutral-50",
-                    "bg-gray-100 dark:bg-neutral-700 hover:bg-gray-200 dark:hover:bg-neutral-600",
-                    "transition-colors duration-150"
-                  )}
-                >
-                  {strings.cancel}
-                </button>
-                <button
-                  type="submit"
-                  disabled={!hasContent || isSubmitting}
-                  className={cn(
-                    // 🎨 CUSTOMIZATION: Submit button styling
-                    "h-9 rounded-full px-4",
-                    "text-sm font-semibold",
-                    "bg-blue-600 text-white hover:bg-blue-700 dark:hover:bg-blue-500",
-                    "transition-colors duration-150",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 dark:focus-visible:ring-blue-500 focus-visible:ring-offset-2",
-                    "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-blue-600"
-                  )}
-                >
-                  {strings.submitComment}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-        {createErrorMessage && (
-          <p
-            role="alert"
-            className="mt-1.5 px-2 text-[13px] text-gray-500 dark:text-neutral-400"
-            // 🎨 CUSTOMIZATION: Failed-post message styling
           >
-            {createErrorMessage}
-          </p>
-        )}
-      </form>
+            <textarea
+              ref={textAreaRef}
+              // Typed text reads in its own direction; while empty, the
+              // placeholder follows the page
+              dir={content ? "auto" : undefined}
+              // A thin one-line box until focused, then it opens with the
+              // toolbar and grows with its text
+              onFocus={() => setIsExpanded(true)}
+              onChange={(e) => {
+                setContent(e.target.value);
+                if (createError) setDismissedCreateError(createError);
+              }}
+              // 🎨 CUSTOMIZATION: Comment form styling (Default placeholder)
+              placeholder={strings.commentPlaceholder}
+              aria-label={strings.commentPlaceholder}
+              className={cn(
+                // 🎨 CUSTOMIZATION: Comment form styling
+                "block w-full px-4 py-2.5",
+                "bg-transparent",
+                "text-gray-900 dark:text-neutral-50",
+                "placeholder:text-gray-500 dark:placeholder:text-neutral-400",
+                "text-sm leading-5",
+                "outline-none resize-none border-none",
+                isExpanded ? "min-h-[4.5rem] max-h-[50vh]" : "h-10 overflow-hidden"
+              )}
+              rows={1}
+            />
+            {isExpanded && (
+              <div className="flex items-center gap-2 px-2 pb-2">
+                {giphyApiKey || isDevelopment ? (
+                  <button
+                    type="button"
+                    ref={gifButtonRef}
+                    onClick={toggleGifPicker}
+                    aria-expanded={isGiphyVisible}
+                    disabled={isSubmitting}
+                    aria-label={strings.addGif}
+                    className={cn(
+                      // 🎨 CUSTOMIZATION: Comment form styling
+                      "h-9 rounded-full px-3",
+                      "text-xs font-bold text-gray-500 dark:text-neutral-400",
+                      "transition-colors duration-150",
+                      "hover:bg-gray-100 dark:hover:bg-neutral-700 hover:text-gray-900 dark:hover:text-neutral-50",
+                      "disabled:opacity-50"
+                    )}
+                  >
+                    GIF
+                  </button>
+                ) : null}
+                <div className="ms-auto flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCancel}
+                    className={cn(
+                      // 🎨 CUSTOMIZATION: Cancel button styling
+                      "h-9 rounded-full px-4",
+                      "text-sm font-semibold text-gray-900 dark:text-neutral-50",
+                      "bg-gray-100 dark:bg-neutral-700 hover:bg-gray-200 dark:hover:bg-neutral-600",
+                      "transition-colors duration-150"
+                    )}
+                  >
+                    {strings.cancel}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!hasContent || isSubmitting}
+                    className={cn(
+                      // 🎨 CUSTOMIZATION: Submit button styling
+                      "h-9 rounded-full px-4",
+                      "text-sm font-semibold",
+                      "bg-blue-600 text-white hover:bg-blue-700 dark:hover:bg-blue-500",
+                      "transition-colors duration-150",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 dark:focus-visible:ring-blue-500 focus-visible:ring-offset-2",
+                      "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-blue-600"
+                    )}
+                  >
+                    {strings.submitComment}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+          {createErrorMessage && (
+            <p
+              role="alert"
+              className="mt-1.5 px-2 text-[13px] text-gray-500 dark:text-neutral-400"
+              // 🎨 CUSTOMIZATION: Failed-post message styling
+            >
+              {createErrorMessage}
+            </p>
+          )}
+        </form>
+        {giphyApiKey && isGiphyVisible && !isNarrowScreen ? (
+          // Wider screens: a panel under the comment box, from its start edge.
+          // Mounted only while open, so the grid measures the panel's width
+          // when it appears.
+          <div
+            ref={gifPanelRef}
+            className={cn(
+              // 🎨 CUSTOMIZATION: GIF panel size and frame
+              "absolute top-full start-0 z-50 mt-2",
+              "h-[420px] w-[380px] max-w-full overflow-hidden",
+              "rounded-xl border border-gray-200 dark:border-neutral-600 shadow-lg"
+            )}
+          >
+            <GiphyContainer
+              giphyApiKey={giphyApiKey}
+              onClickBack={() => setIsGiphyVisible(false)}
+              onSelectGif={(selected) => handleCreateGif(selected)}
+              visible
+            />
+          </div>
+        ) : null}
+      </div>
     </>
   );
 }

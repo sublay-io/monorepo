@@ -89,7 +89,8 @@ export default function CommentsPlayground({
   foreignId: string;
   maxWidth: number;
   // The section has no scrolling of its own (and no GIF picker placement
-  // option: its picker always covers the window)
+  // option: its picker opens under the comment box, or over the window on
+  // phones)
   scrollsWithPage?: boolean;
   Styled: ComponentType<SectionProps & { theme: Theme }>;
   Tailwind: ComponentType<SectionProps>;

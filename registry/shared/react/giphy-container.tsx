@@ -129,7 +129,8 @@ function GiphyContainer({
     <div
       style={{
         // Full screen: pinned to the viewport. Otherwise: fills the nearest
-        // positioned ancestor (the comment section), covering all of it.
+        // positioned ancestor (in social comments the comment section, in
+        // threaded comments the panel under the comment box).
         position: fullScreen ? "fixed" : "absolute",
         inset: 0,
         opacity: visible ? 1 : 0, // Opacity based on visibility
@@ -154,6 +155,8 @@ function GiphyContainer({
         }}
       >
         <button
+          // Not a submit button when the picker sits inside a form
+          type="button"
           onClick={onClickBack}
           style={{
             backgroundColor: uiColor("control", theme),

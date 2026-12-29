@@ -23,7 +23,7 @@ Every successful call moves reputation again, so don't repeat one whose answer y
 </ParamField>
 
 <ParamField body="amount" type="number" required>
-  A whole number from `1` to `2147483647`. It can't be more than the sender holds in the bucket it comes from.
+  A whole number from `1` to `2147483647`. It can't be more than the sender holds in the bucket it comes from, and it can't take the recipient's balance above `2147483647` (`400 reputation-grant/balance-out-of-range`).
 </ParamField>
 
 <ParamField body="spaceId" type="string | null">
@@ -179,6 +179,13 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
 
     ```json
     { "error": "actingUserId is only accepted with a service key. A user's own token always acts as that user.", "code": "reputation-grant/acting-user-not-allowed" }
+    ```
+  </Accordion>
+  <Accordion title="Balance Out of Range — 400">
+    The grant would take the recipient's balance above `2147483647`: their bucket for the space or their total `reputation`. Nothing moves.
+
+    ```json
+    { "error": "This grant would take a reputation balance outside the range a balance can hold (-2147483648 to 2147483647).", "code": "reputation-grant/balance-out-of-range" }
     ```
   </Accordion>
   <Accordion title="User Grants Disabled — 403">

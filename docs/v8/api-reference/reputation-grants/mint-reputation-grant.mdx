@@ -25,7 +25,7 @@ Every successful call mints again, so don't repeat one whose answer you didn't g
 </ParamField>
 
 <ParamField body="amount" type="number" required>
-  Any whole number from `-2147483648` to `2147483647` except `0`. A negative amount takes reputation away.
+  Any whole number from `-2147483648` to `2147483647` except `0`. A negative amount takes reputation away. A mint that would take the recipient's balance outside that same range is refused (`400 reputation-grant/balance-out-of-range`).
 </ParamField>
 
 <ParamField body="spaceId" type="string | null">
@@ -147,6 +147,13 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
       "code": "reputation-grant/unsupported-param",
       "param": "targetType"
     }
+    ```
+  </Accordion>
+  <Accordion title="Balance Out of Range — 400">
+    The mint would take the recipient's balance above `2147483647`, or a negative mint below `-2147483648`: their bucket for the space or their total `reputation`. Nothing moves.
+
+    ```json
+    { "error": "This grant would take a reputation balance outside the range a balance can hold (-2147483648 to 2147483647).", "code": "reputation-grant/balance-out-of-range" }
     ```
   </Accordion>
   <Accordion title="Elevated Auth Required — 403">

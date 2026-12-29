@@ -32,9 +32,9 @@ export interface UseFetchManyCommentsWrapperProps
   include?: CommentThreadIncludeParam;
   defaultSortBy?: CommentsSortByOptions;
   /**
-   * Applies to every sort. Defaults to the API's: `"asc"` (oldest first) for
-   * a page of replies (`parentCommentId`) sorted by `createdAt`, otherwise
-   * `"desc"`.
+   * For `"createdAt"` and `"top"`; ignored with `"controversial"`. Defaults
+   * to the API's: `"asc"` (oldest first) for a page of replies
+   * (`parentCommentId`) sorted by `createdAt`, otherwise `"desc"`.
    */
   defaultSortDir?: "asc" | "desc";
   /** With `sortBy: "top"`: rank by this reaction's raw count (server default `"upvote"`). */

@@ -72,7 +72,7 @@ Each change resolves with what the server stored, and the editor puts that into 
 - **Create** adds the rule last.
 - **Update** changes the title or description; the rule keeps its place.
 - **Delete** removes it for good.
-- **Reorder** takes the IDs of all the rules, first rule first, and resolves with the whole list in its new order. Send every rule: one left out keeps its old `order` and can land anywhere.
+- **Reorder** takes the IDs of all the rules, first rule first, and resolves with the whole list in its new order. A list that doesn't name every rule once is refused with `rule/invalid-ids`, which also happens when another admin added or deleted a rule meanwhile: fetch the rules again.
 
 ```tsx
 import { useEffect, useState } from "react";
@@ -170,7 +170,7 @@ function RulesEditor({ spaceId }: { spaceId: string }) {
       if (editingId === rule.id) resetForm();
     });
 
-  // One reorder at a time: two overlapping requests can mix their orders.
+  // One reorder at a time.
   const move = (index: number, by: -1 | 1) =>
     run(async () => {
       if (!rules || moving) return;
@@ -231,7 +231,7 @@ The server checks every request again, so an editor shown by mistake only leads 
 
 ## From Your Server
 
-With a service key, the [Node SDK](/v8/node-sdk/spaces-moderation#rules) has the same six functions. The writes need `actingUserId`: an admin of the space, who is recorded as the rule's `lastApprovedBy` on a create, and on an update that changes the title or description. To set up rules for a new space, create them with that admin one after another, awaiting each, in the order they should appear: creates sent at the same time can get the same `order`.
+With a service key, the [Node SDK](/v8/node-sdk/spaces-moderation#rules) has the same six functions. The writes need `actingUserId`: an admin of the space, who is recorded as the rule's `lastApprovedBy` on a create, and on an update that changes the title or description. To set up rules for a new space, create them with that admin one after another, awaiting each, in the order they should appear: creates sent at the same time each go last in whichever order they arrive.
 
 ## See Also
 

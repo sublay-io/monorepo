@@ -10,9 +10,9 @@ description: "Reorder the rules of a space"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Sets the display order of a space's rules: the rules in `ruleIds` get `order` `0`, `1`, `2` and so on, in the order sent. The caller must be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. A ban in this space or in a space between cancels power from above.
+Sets the display order of a space's rules: `ruleIds` lists every rule of the space, and they get `order` `0`, `1`, `2` and so on, in the order sent. The caller must be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. A ban in this space or in a space between cancels power from above.
 
-A rule whose `order` changes gets a new `updatedAt`; a rule whose `order` is already its index in `ruleIds` keeps it. No rule's `lastApprovedBy` changes. Nobody is notified, and no webhook is sent. A [suspended](/v8/sdk/moderation/suspensions) admin can still reorder rules.
+Reorders and rule creations in one space run one at a time: a request sent while another is running waits for it, then checks its list against the rules as that one left them. A rule whose `order` changes gets a new `updatedAt`; a rule whose `order` is already its index in `ruleIds` keeps it. No rule's `lastApprovedBy` changes. Nobody is notified, and no webhook is sent. A [suspended](/v8/sdk/moderation/suspensions) admin can still reorder rules.
 
 ## Path Parameters
 
@@ -23,7 +23,7 @@ A rule whose `order` changes gets a new `updatedAt`; a rule whose `order` is alr
 ## Body Parameters
 
 <ParamField body="ruleIds" type="string[]" required>
-  The ids of the space's rules, first rule first. At least one. Each must be a rule of this space and appear once: an unknown id, or a rule of another space, is refused with `400 rule/invalid-ids`, and so is an id sent twice. An empty array or an id that isn't a UUID is refused with `400 rule/invalid-body`.
+  The ids of all the space's rules, first rule first, each once. A list that leaves out a rule of the space, sends an id twice, or has an id that isn't a rule of this space is refused with `400 rule/invalid-ids`. An empty array or an id that isn't a UUID is refused with `400 rule/invalid-body`.
 </ParamField>
 
 <ParamField body="actingUserId" type="string">
@@ -32,7 +32,7 @@ A rule whose `order` changes gets a new `updatedAt`; a rule whose `order` is alr
 
 ## Send Every Rule
 
-Send the ids of all the space's rules. A rule left out keeps its old `order`, which can now equal the `order` of a listed rule, so the list ends up in an order nobody chose. Load the rules with [List Rules](/v8/api-reference/spaces/rules/list-rules), move them, and send all their ids.
+Load the rules with [List Rules](/v8/api-reference/spaces/rules/list-rules), move them, and send all their ids. If the rules changed since you loaded them, because another admin added or deleted one, the list no longer matches and is refused with `400 rule/invalid-ids`: load them again and resend.
 
 ## Response
 
@@ -91,14 +91,15 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
     ```
   </Accordion>
   <Accordion title="Invalid Rule IDs — 400">
-    An id isn't a rule of this space, or an id appears twice. `missingIds` lists the ids that aren't rules of this space; it is empty when the only problem is a repeated id. Nothing changes.
+    `ruleIds` doesn't list every rule of the space exactly once. `missingIds` lists the ids sent that aren't rules of this space, and `omittedIds` the rules of the space that weren't sent. Both are empty when the only problem is a repeated id. Nothing changes.
 
     ```json
     {
-      "error": "Some rule IDs were not found in this space.",
+      "error": "ruleIds must list every rule of this space, each once.",
       "code": "rule/invalid-ids",
       "param": "ruleIds",
-      "missingIds": ["e2a9c6d1-4b7f-4e08-a3c5-91d0f6b2e7a4"]
+      "missingIds": ["e2a9c6d1-4b7f-4e08-a3c5-91d0f6b2e7a4"],
+      "omittedIds": []
     }
     ```
   </Accordion>

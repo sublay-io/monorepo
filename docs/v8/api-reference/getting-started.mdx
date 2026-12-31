@@ -107,7 +107,7 @@ GET /v8/:projectId/app-notifications
 Authorization: Bearer <accessToken>
 ```
 
-The token is a user's access token, or your project's service key from your own server. A user token always acts as its user. A service key acts as the user it names in `actingUserId`, or as your app when it names nobody; which endpoints need a user, take one optionally or refuse one is in [Acting as a user](/v8/authentication#acting-as-a-user). Each endpoint's Sign-in row says which credentials it takes.
+The token is a user's access token, or your project's service key from your own server. A credential with no dots is read as a service key (access tokens always have dots), so one that isn't this project's current key is refused on every endpoint: see [Invalid Service Key](#invalid-service-key). A user token always acts as its user. A service key acts as the user it names in `actingUserId`, or as your app when it names nobody; which endpoints need a user, take one optionally or refuse one is in [Acting as a user](/v8/authentication#acting-as-a-user). Each endpoint's Sign-in row says which credentials it takes.
 
 See [Authentication](/v8/api-reference/authentication) for obtaining and refreshing tokens.
 
@@ -196,6 +196,7 @@ Most endpoints can answer the errors in this section, so their own pages don't r
 |---|---|---|
 | [The request can't be read, or is refused before it reaches an endpoint](#request-errors) | `400`, `403`, `404`, `413`, `415`, `429` | `request/*` |
 | [The token is missing, expired or invalid](#missing-or-bad-token) | `401`, `403` | None: the body is plain text |
+| [The service key isn't this project's, isn't sent as `Bearer <key>`, or can't be checked](#invalid-service-key) | `403`, `500` | `auth/invalid-service-key`, `auth/server-error` |
 | [A field is in the wrong place](#fields-in-the-wrong-place) | `400` | `<area>/body-not-allowed`, `<area>/wrong-location` |
 | [The project id is wrong, or the project can't take requests](#project-errors) | `400`, `404`, `423`, `429`, `500` | `project/*` |
 | [The project is over its monthly active users limit, and the user isn't counted this month](#monthly-active-users-limit) | `429` | `project/quota-reached` |
@@ -230,17 +231,36 @@ On an endpoint whose Sign-in row says **Required**, a request without usable cre
 | Status | Body | When |
 |--------|------|------|
 | `401` | `Unauthorized` | No `Authorization` header was sent. |
-| `403` | `Forbidden` | The header was sent, but its token is expired, malformed or from another project, or it's a service key that isn't this project's. |
+| `403` | `Forbidden` | The header was sent, but its access token is expired, malformed or from another project, or it is `Bearer null`, `Bearer undefined` or `Bearer` with no token. A malformed credential with no dots is read as a service key instead: see [Invalid Service Key](#invalid-service-key). |
 
-A request that sends `actingUserId` without a valid service key can get `400 <area>/acting-user-not-allowed` instead, because most endpoints check that field before sign-in. If you did send a service key, check that it is current and belongs to this project.
+A request that sends `actingUserId` with an access token, or with no credentials, can get `400 <area>/acting-user-not-allowed` instead, because most endpoints check that field before sign-in. A service key that isn't this project's gets [`403 auth/invalid-service-key`](#invalid-service-key) on every endpoint.
 
 For an expired access token, [get a new one](/v8/api-reference/auth/request-access-token) and retry. Every other `401` or `403` from a `/v8` endpoint is JSON with a `code`, and a new access token doesn't fix it.
 
 Where the Sign-in row says something else:
 
-- **Optional:** a token or key that can't be verified is ignored, and the request is answered as if nobody were signed in (with `actingUserId`, it gets `400 <area>/acting-user-not-allowed`, except on custom-table rows). Two cases get the plain-text `403` instead: a filter that needs a signed-in user (`followedOnly` on [Fetch Entities](/v8/api-reference/entities/fetch-many-entities), `myRsvp` on [Fetch Events](/v8/api-reference/events/fetch-many-events)), and the rows of a [custom table](/v8/custom-tables), which also answer the plain-text `401` when the table needs a signed-in user and no header was sent.
-- **Service key only:** anything but this project's service key gets `403 auth/elevated-auth-required`, as JSON. Each page lists it.
+- **Optional:** an access token that can't be verified is ignored, and the request is answered as if nobody were signed in (with `actingUserId`, it gets `400 <area>/acting-user-not-allowed`, except on custom-table rows). Two cases get the plain-text `403` instead: a filter that needs a signed-in user (`followedOnly` on [Fetch Entities](/v8/api-reference/entities/fetch-many-entities), `myRsvp` on [Fetch Events](/v8/api-reference/events/fetch-many-events)), and the rows of a [custom table](/v8/custom-tables), which also answer the plain-text `401` when the table needs a signed-in user and no header was sent.
+- **Service key only:** an access token, or no credentials, gets `403 auth/elevated-auth-required`, as JSON. Each page lists it.
 - **User token only:** a service key gets `403 <area>/user-token-required`, as JSON. Each page lists it.
+
+### Invalid Service Key
+
+A credential with no dots is read as a service key: access tokens always have dots, and a service key never does. Send it exactly as `Authorization: Bearer <key>`. On every `/v8` endpoint, whatever its Sign-in row says, a key that isn't this project's current one, or one sent in any other form, is refused before the endpoint runs. Only the [project errors](#project-errors) and some [request errors](#request-errors) (a body that can't be read, a refused browser origin) can answer first. When creating an entity or a comment, adding an entity to a collection, or inserting custom-table rows, the stored-records quota (`429 project/quota-reached`) also answers first.
+
+That covers a mistyped or cut-short key, another project's key, a key replaced by generating a new one in the dashboard, and any key on a project that has none. It also covers a header in another form, such as a lowercase `bearer`, extra spaces, text after the key, another scheme, or a key with no scheme: these are refused even when the key is right. Endpoints where sign-in is optional refuse them too, so a key is never answered as if nobody were signed in. `Bearer null`, `Bearer undefined` and `Bearer` with no token aren't read as keys. Where sign-in is required they get the plain-text `403`. Where it is optional they are answered as if nobody were signed in, except that `followedOnly` on [Fetch Entities](/v8/api-reference/entities/fetch-many-entities) and `myRsvp` on [Fetch Events](/v8/api-reference/events/fetch-many-events) answer the plain-text `403`. On the rows of a [custom table](/v8/custom-tables), `Bearer null` and `Bearer undefined` get the plain-text `403` when the operation needs a signed-in user, and `Bearer` with no token is answered as if no header were sent.
+
+| Status | Code | When |
+|--------|------|------|
+| `403` | `auth/invalid-service-key` | The credential has no dots, and it isn't this project's current service key or isn't sent as `Bearer <key>`. The `error` says which. |
+| `500` | `auth/server-error` | Sublay couldn't check the key. The key may be fine: retry. |
+
+```json
+{ "error": "This isn't a valid service key for this project. Use the project's current service key.", "code": "auth/invalid-service-key" }
+```
+
+```json
+{ "error": "Send the service key as Authorization: Bearer <key>.", "code": "auth/invalid-service-key" }
+```
 
 ### Fields in the Wrong Place
 
@@ -402,7 +422,7 @@ The same situation gets the same status and the same kind of code on every endpo
 | `201` | Resource created |
 | `400` | Bad request — invalid input or missing required fields |
 | `401` | Unauthorized — no `Authorization` header, or a request the endpoint requires a user for |
-| `403` | Forbidden — token expired or invalid, a caller who may not do this (`<area>/forbidden`, or a code naming the role the action needs), a feature whose bundle isn't installed (`database/tables-not-available`), or a browser origin outside the project's allowed domains (`request/origin-not-allowed`) |
+| `403` | Forbidden — token expired or invalid, a service key that isn't this project's (`auth/invalid-service-key`), a caller who may not do this (`<area>/forbidden`, or a code naming the role the action needs), a feature whose bundle isn't installed (`database/tables-not-available`), or a browser origin outside the project's allowed domains (`request/origin-not-allowed`) |
 | `404` | Not found — it doesn't exist, or the caller can't see it (the two answer alike) |
 | `409` | Conflict — the value is already taken (`auth/email-taken`, `<area>/username-taken`, `<area>/foreign-id-taken`), the request is no longer pending (`<area>/not-pending`), or the change would leave nobody in charge (`space/last-admin`, `chat/last-admin`, `workspace/sole-owner`) |
 | `413` | Payload too large — a body over the size limit (`request/body-too-large`), a file over the upload limit (`<area>/file-too-large`), or more files than a request takes (`<area>/too-many-files`) |

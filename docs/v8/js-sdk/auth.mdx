@@ -296,7 +296,9 @@ const { user } = await sublay.auth.verifyExternalUser({ userJwt: token });
 
 ### requestNewAccessToken
 
-Manually rotates the access token using a refresh token. In SDK-managed mode this happens automatically when a request fails with a `401` or `403` that has no error `code` (a missing or expired access token). With no refresh token passed or stored, it rejects with a plain `Error` before sending anything.
+Manually rotates the access token using a refresh token. In SDK-managed mode this happens automatically, before a request when the access token expires within a minute and after a `401` or `403` that has no error `code` (a missing or expired access token). With no refresh token passed or stored, it rejects with a plain `Error` before sending anything.
+
+With no `refreshToken` passed, it uses the stored one through the same refresh the SDK runs on its own, so a call made while an automatic refresh is under way shares it instead of sending the same refresh token twice.
 
 **Endpoint:** [`POST /auth/request-new-access-token`](/v8/api-reference/auth/request-access-token)
 
@@ -316,7 +318,7 @@ The whole argument is optional.
 
 **Returns:** `Promise<{ success: true; accessToken: string; refreshToken: string; user: AuthUser }>`
 
-**Errors:** `401 auth/token-reuse-detected`, `403 auth/refresh-token-mismatch` (the session ended: signed out, a password change or reset, the user was deleted, or an OAuth or external sign-in took over an account whose email was never confirmed; see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)), `403 auth/refresh-token-malformed` (expired or not a refresh token), `403 auth/refresh-token-project-mismatch` (issued for another project), `403 auth/email-not-verified`, `404 auth/user-not-found` (the user was deleted during the refresh). Treat each as the end of the session: call `signOut()` to clear the stored tokens. `429 project/quota-reached` doesn't end it: the project is over its [monthly active users limit](/v8/api-reference/getting-started#monthly-active-users-limit) and this user isn't counted this month, and the refresh token works again next month or once the project upgrades. A failed refresh leaves the stored tokens as they were.
+**Errors:** `401 auth/token-reuse-detected`, `403 auth/refresh-token-mismatch` (the session ended: signed out, a password change or reset, the user was deleted, or an OAuth or external sign-in took over an account whose email was never confirmed; see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)), `403 auth/refresh-token-malformed` (expired or not a refresh token), `403 auth/refresh-token-project-mismatch` (issued for another project), `403 auth/email-not-verified`, `404 auth/user-not-found` (the user was deleted during the refresh). Each is the end of the session. For the stored refresh token, the SDK then clears its tokens and calls `onAuthChange(null)`; a `refreshToken` you pass yourself leaves the stored tokens as they were. `429 project/quota-reached` doesn't end it: the project is over its [monthly active users limit](/v8/api-reference/getting-started#monthly-active-users-limit) and this user isn't counted this month, and the refresh token works again next month or once the project upgrades. A refresh that fails for this or any other reason that isn't a refusal (no network, a server error) leaves the stored tokens as they were.
 
 ---
 

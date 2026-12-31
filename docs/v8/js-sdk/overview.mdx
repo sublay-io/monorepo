@@ -61,12 +61,22 @@ The SDK runs in one of two auth modes, chosen by whether you pass `getToken`.
 ### SDK-managed (Default)
 
 The SDK keeps the `accessToken` / `refreshToken` pair in memory, attaches
-`Authorization: Bearer <token>` on every request, and **auto-refreshes** when a
-request fails because the access token is missing or expired — a `401` or `403`
-with no error `code` — then retries it once (with a single-flight mutex so
-concurrent failures trigger only one refresh). A `401`/`403` that carries a
-`code` (a permission, plan or suspension error, for example) is returned to you
-as-is, with no refresh. No storage is baked in — the SDK runs in any JS runtime —
+`Authorization: Bearer <token>` on every request, and **refreshes it
+automatically**:
+
+- **Before a request**, when the access token has expired or expires within a
+  minute. Endpoints where sign-in is optional don't refuse an expired token,
+  they answer as if nobody were signed in, so this is what keeps a user who
+  comes back to an idle tab signed in on them.
+- **After a request is refused** because the access token is missing or
+  expired (a `401` or `403` with no error `code`): it refreshes and sends the
+  request again, once.
+
+Several requests that need a refresh at once share one. A `401`/`403` that
+carries a `code` (a permission, plan or suspension error, for example) is
+returned to you as-is, with no refresh. `auth.signOut` and
+`auth.requestNewAccessToken` send the refresh token themselves, so no refresh
+runs before them. No storage is baked in — the SDK runs in any JS runtime —
 so persistence is your job: listen to `onAuthChange` to save tokens, and pass them back via
 `initialTokens` on the next load.
 
@@ -112,14 +122,27 @@ sublay.clearTokens();
   store the **new** `refreshToken` from the response.
 </Warning>
 
-When the refresh itself fails (the refresh token expired, was reused or the session ended), the SDK keeps its tokens and rejects the original request with its `401` or `403`. Clear them with `sublay.clearTokens()` and ask the user to sign in again.
+When the refresh itself fails, the request rejects with the refresh's error:
+
+- **The server refused the refresh token** (the session ended: it expired, was
+  reused, or the user changed their password elsewhere or was deleted): the SDK
+  clears its tokens and calls `onAuthChange(null)`, so the user is signed out.
+  The errors are listed under [`auth.requestNewAccessToken`](/v8/js-sdk/auth#requestnewaccesstoken).
+  Treat `onAuthChange(null)` as "signed out"; whether you then show a sign-in
+  screen or carry on signed out is up to your app.
+- **Anything else** (no network, a server error, `429 project/quota-reached`):
+  the tokens are kept, and the next request tries again. A token that still had
+  a few seconds left is sent as it is instead of failing the request.
 
 ### Host-managed
 
 If your app already owns the access token and its refresh lifecycle, pass a
 `getToken` hook. The SDK then never stores or refreshes tokens — it reads the
 current token from `getToken()` on each request, and on a `401`/`403` with no
-error `code` re-reads it once, retrying if it changed.
+error `code` re-reads it once, retrying if it changed. Return a token that is
+still valid: renew it before it expires. The SDK sends an expired one anyway,
+and endpoints where sign-in is optional then answer as if nobody were signed
+in, so it logs a console warning (once per token) when `getToken` returns one.
 In this mode `setTokens`, `clearTokens`, and the `onAuthChange` callback are
 no-ops.
 
@@ -244,8 +267,8 @@ try {
 ```
 
 - `error.response` is `undefined` when no answer came back, for example when the network failed.
-- `error.response.data` is the text `Unauthorized` or `Forbidden`, with no `code`, when the user is signed out or the access token is expired or invalid. You only see it when the SDK [couldn't refresh the token](#authentication): ask the user to sign in again.
-- Endpoints where sign-in is optional don't reject an expired token, so the SDK doesn't refresh it. Reads return the signed-out view, and `entities.createEntity` creates an entity with no author if the project allows it. After a long idle period, when a user is signed in, await [`auth.requestNewAccessToken`](/v8/js-sdk/auth#requestnewaccesstoken) before other calls. If you pass `getToken`, return a fresh token from it.
+- `error.response.data` is the text `Unauthorized` or `Forbidden`, with no `code`, when the user is signed out (no refresh token to refresh with), or in host-managed mode when the token from `getToken` is expired or invalid.
+- When the SDK [couldn't refresh the token](#authentication), the error is the refresh's own: a `401`/`403` with an `auth/...` code when the session ended (the SDK has signed the user out), or no `response` when the network failed.
 - [`search.askContent`](/v8/js-sdk/search#askcontent) doesn't reject when the server refuses the request. It yields one `error` event with `error`, `status` and, when the server sent one, `code`.
 - [`auth.signOut`](/v8/js-sdk/auth#signout) rejects only with `auth/device-deregistration-failed` or `auth/sign-out-failed`. After any other failure it clears the tokens and resolves.
 

@@ -48,10 +48,11 @@ export function SubmitScore({ score }: { score: number }) {
 
 ### Express
 
-The `sublayAuth` middleware from `@sublay/node` does the check for each request. With an active token it sets `req.sublayUser` and runs your handler; otherwise it answers `401 { "error": "Sign in required.", "reason": "<reason>" }` and your handler never runs. `reason` is `"missing"` when the request has no `Authorization: Bearer <token>` header, or the reason Sublay gave. An error reaching Sublay goes to `next(err)`, so your Express error handler answers it. `@sublay/node` doesn't depend on Express; with `@types/express` installed, `req.sublayUser` is typed as an `AuthUser`.
+The `sublayAuth` middleware from `@sublay/node` does the check for each request. With an active token it sets `req.sublayUser` and runs your handler; otherwise it answers `401 { "error": "Sign in required.", "reason": "<reason>" }` and your handler never runs. `reason` is `"missing"` when the request has no `Authorization: Bearer <token>` header, or the reason Sublay gave. When Sublay can't answer (no network, a wrong service key, a rate limit), a `SublayAuthError` goes to `next(err)`, so your Express error handler answers it (Express's default answers `500`). It carries only `sublayStatus` and `sublayCode`, never the request that failed, so logging it can't leak your service key or the user's token. `@sublay/node` doesn't depend on Express; with `@types/express` installed, `req.sublayUser` is typed as an `AuthUser`.
 
 ```typescript
 import express, { type Request, type Response } from "express";
+import cors from "cors";
 import { SublayClient, sublayAuth } from "@sublay/node";
 
 const sublay = await SublayClient.init({
@@ -60,6 +61,9 @@ const sublay = await SublayClient.init({
 });
 
 const app = express();
+// The frontend calls from another origin with an Authorization header, so the
+// browser asks first (CORS preflight). Allow your app's origin.
+app.use(cors({ origin: "https://app.example.com" }));
 app.use(express.json());
 
 app.post("/scores", sublayAuth(sublay), async (req: Request, res: Response) => {
@@ -83,19 +87,26 @@ Call [`verifyAccessToken`](/v8/node-sdk/auth#verifyaccesstoken) yourself. It res
 // app/api/scores/route.ts
 import { SublayClient } from "@sublay/node";
 
-const sublayPromise = SublayClient.init({
-  projectId: process.env.SUBLAY_PROJECT_ID!,
-  apiKey: process.env.SUBLAY_SERVICE_KEY!,
-});
+let sublayPromise: Promise<SublayClient> | null = null;
+function getSublay(): Promise<SublayClient> {
+  sublayPromise ??= SublayClient.init({
+    projectId: process.env.SUBLAY_PROJECT_ID!,
+    apiKey: process.env.SUBLAY_SERVICE_KEY!,
+  }).catch((err) => {
+    sublayPromise = null; // try again on the next request
+    throw err;
+  });
+  return sublayPromise;
+}
 
 export async function POST(request: Request) {
   const header = request.headers.get("authorization") ?? "";
-  const accessToken = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const accessToken = /^Bearer\s+(\S+)\s*$/i.exec(header)?.[1] ?? "";
   if (!accessToken) {
     return Response.json({ error: "Sign in required.", reason: "missing" }, { status: 401 });
   }
 
-  const sublay = await sublayPromise;
+  const sublay = await getSublay();
   const result = await sublay.auth.verifyAccessToken({ accessToken });
   if (!result.active) {
     return Response.json({ error: "Sign in required.", reason: result.reason }, { status: 401 });

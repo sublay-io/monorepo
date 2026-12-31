@@ -247,7 +247,7 @@ export type {
   VerifyAccessTokenResponse,
   VerifyAccessTokenInactiveReason,
 } from "./modules/auth/verifyAccessToken";
-export { sublayAuth } from "./middleware/sublayAuth";
+export { sublayAuth, SublayAuthError } from "./middleware/sublayAuth";
 export type { SublayAuthRefusalReason } from "./middleware/sublayAuth";
 export type {
   SearchContentProps,

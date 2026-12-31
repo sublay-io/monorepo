@@ -1,4 +1,4 @@
-import { sublayAuth } from "../src/middleware/sublayAuth";
+import { sublayAuth, SublayAuthError } from "../src/middleware/sublayAuth";
 
 const user = { id: "u1" } as any;
 
@@ -51,11 +51,29 @@ describe("sublayAuth middleware", () => {
     expect(t.next).not.toHaveBeenCalled();
   });
 
-  it("an error reaching Sublay goes to next(err)", async () => {
-    const err = new Error("network");
-    const t = setup(err);
+  it("no response from Sublay → next(SublayAuthError) with no status", async () => {
+    const t = setup(new Error("network"));
     await t.mw({ headers: { authorization: "Bearer at1" } }, { status: t.status }, t.next);
-    expect(t.next).toHaveBeenCalledWith(err);
+    const forwarded = t.next.mock.calls[0][0];
+    expect(forwarded).toBeInstanceOf(SublayAuthError);
+    expect(forwarded).toMatchObject({ sublayStatus: null, sublayCode: null });
     expect(t.status).not.toHaveBeenCalled();
+  });
+
+  it("a refused check → next(SublayAuthError) carrying only status and code, never the request", async () => {
+    const axiosLike = Object.assign(new Error("Request failed with status code 429"), {
+      status: 429,
+      config: { headers: { Authorization: "Bearer svc_secret" }, data: '{"accessToken":"at1"}' },
+      response: { status: 429, data: { error: "Too many", code: "request/rate-limited" } },
+    });
+    const t = setup(axiosLike);
+    await t.mw({ headers: { authorization: "Bearer at1" } }, { status: t.status }, t.next);
+    const forwarded = t.next.mock.calls[0][0];
+    expect(forwarded).toBeInstanceOf(SublayAuthError);
+    expect(forwarded).toMatchObject({ sublayStatus: 429, sublayCode: "request/rate-limited" });
+    expect(forwarded.status).toBeUndefined();
+    const dump = JSON.stringify(forwarded) + String(forwarded.stack) + forwarded.message;
+    expect(dump).not.toContain("svc_secret");
+    expect(dump).not.toContain("at1");
   });
 });

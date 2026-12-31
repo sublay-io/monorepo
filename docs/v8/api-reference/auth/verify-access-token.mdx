@@ -17,7 +17,7 @@ The check is stricter than most of Sublay's own API, which checks only the token
 ## Body Parameters
 
 <ParamField body="accessToken" type="string" required>
-  The user's access token, as their app received it from sign-in, sign-up or a token refresh. Up to 4096 characters; a missing, empty or longer value is refused with `400 auth/invalid-body`.
+  The user's access token, as their app received it from sign-in, sign-up or a token refresh. A missing or empty value, or one that isn't a string, is refused with `400 auth/invalid-body`. Send whatever your caller sent: a value that isn't a token, however long, is answered `active: false` with `reason: "invalid"`.
 </ParamField>
 
 ## When a Token Is Active
@@ -96,7 +96,7 @@ A token that isn't active:
 <ResponseField name="reason" type="string">
   Present when `active` is `false`. One of:
   - `"expired"`: a token of this project past its expiry. The app can refresh it and try again.
-  - `"invalid"`: not a token Sublay issued, malformed, not a user's access token, or a token of another project.
+  - `"invalid"`: not a token Sublay issued, malformed (or over 4096 characters), not a user's access token, or a token of another project.
   - `"signed-out"`: the session ended, the user was deleted, or the user's email must be verified before they can sign in.
 </ResponseField>
 
@@ -111,7 +111,7 @@ A token that isn't active:
       "param": "accessToken"
     }
     ```
-    `accessToken` is missing, empty, not a string, or over 4096 characters.
+    `accessToken` is missing, empty or not a string.
   </Accordion>
   <Accordion title="Unsupported Parameter — 400">
     ```json

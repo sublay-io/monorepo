@@ -107,7 +107,7 @@ GET /v8/:projectId/app-notifications
 Authorization: Bearer <accessToken>
 ```
 
-The token is a user's access token, or your project's service key from your own server. A user token always acts as its user. A service key acts as the user it names in `actingUserId`, or as your app when it names nobody; which endpoints need a user, take one optionally or refuse one is in [Acting as a user](/v8/authentication#acting-as-a-user). Each endpoint's Sign-in row says which credentials it takes.
+The token is a user's access token, or your project's service key from your own server. A credential with no dots is read as a service key (access tokens always have dots), so one that isn't this project's current key is refused on every endpoint: see [Invalid Service Key](#invalid-service-key). A user token always acts as its user. A service key acts as the user it names in `actingUserId`, or as your app when it names nobody; which endpoints need a user, take one optionally or refuse one is in [Acting as a user](/v8/authentication#acting-as-a-user). Each endpoint's Sign-in row says which credentials it takes.
 
 See [Authentication](/v8/api-reference/authentication) for obtaining and refreshing tokens.
 
@@ -196,6 +196,7 @@ Most endpoints can answer the errors in this section, so their own pages don't r
 |---|---|---|
 | [The request can't be read, or is refused before it reaches an endpoint](#request-errors) | `400`, `403`, `404`, `413`, `415`, `429` | `request/*` |
 | [The token is missing, expired or invalid](#missing-or-bad-token) | `401`, `403` | None: the body is plain text |
+| [The service key isn't this project's, or can't be checked](#invalid-service-key) | `403`, `500` | `auth/invalid-service-key`, `auth/server-error` |
 | [A field is in the wrong place](#fields-in-the-wrong-place) | `400` | `<area>/body-not-allowed`, `<area>/wrong-location` |
 | [The project id is wrong, or the project can't take requests](#project-errors) | `400`, `404`, `423`, `429`, `500` | `project/*` |
 | [The project is over its monthly active users limit, and the user isn't counted this month](#monthly-active-users-limit) | `429` | `project/quota-reached` |
@@ -230,17 +231,30 @@ On an endpoint whose Sign-in row says **Required**, a request without usable cre
 | Status | Body | When |
 |--------|------|------|
 | `401` | `Unauthorized` | No `Authorization` header was sent. |
-| `403` | `Forbidden` | The header was sent, but its token is expired, malformed or from another project, or it's a service key that isn't this project's. |
+| `403` | `Forbidden` | The header was sent, but its access token is expired, malformed or from another project. |
 
-A request that sends `actingUserId` without a valid service key can get `400 <area>/acting-user-not-allowed` instead, because most endpoints check that field before sign-in. If you did send a service key, check that it is current and belongs to this project.
+A request that sends `actingUserId` with an access token, or with no credentials, can get `400 <area>/acting-user-not-allowed` instead, because most endpoints check that field before sign-in. A service key that isn't this project's gets [`403 auth/invalid-service-key`](#invalid-service-key) on every endpoint.
 
 For an expired access token, [get a new one](/v8/api-reference/auth/request-access-token) and retry. Every other `401` or `403` from a `/v8` endpoint is JSON with a `code`, and a new access token doesn't fix it.
 
 Where the Sign-in row says something else:
 
-- **Optional:** a token or key that can't be verified is ignored, and the request is answered as if nobody were signed in (with `actingUserId`, it gets `400 <area>/acting-user-not-allowed`, except on custom-table rows). Two cases get the plain-text `403` instead: a filter that needs a signed-in user (`followedOnly` on [Fetch Entities](/v8/api-reference/entities/fetch-many-entities), `myRsvp` on [Fetch Events](/v8/api-reference/events/fetch-many-events)), and the rows of a [custom table](/v8/custom-tables), which also answer the plain-text `401` when the table needs a signed-in user and no header was sent.
-- **Service key only:** anything but this project's service key gets `403 auth/elevated-auth-required`, as JSON. Each page lists it.
+- **Optional:** an access token that can't be verified is ignored, and the request is answered as if nobody were signed in (with `actingUserId`, it gets `400 <area>/acting-user-not-allowed`, except on custom-table rows). Two cases get the plain-text `403` instead: a filter that needs a signed-in user (`followedOnly` on [Fetch Entities](/v8/api-reference/entities/fetch-many-entities), `myRsvp` on [Fetch Events](/v8/api-reference/events/fetch-many-events)), and the rows of a [custom table](/v8/custom-tables), which also answer the plain-text `401` when the table needs a signed-in user and no header was sent.
+- **Service key only:** an access token, or no credentials, gets `403 auth/elevated-auth-required`, as JSON. Each page lists it.
 - **User token only:** a service key gets `403 <area>/user-token-required`, as JSON. Each page lists it.
+
+### Invalid Service Key
+
+A `Bearer` credential with no dots is read as a service key: access tokens always have dots, and a service key never does. On every `/v8` endpoint, whatever its Sign-in row says, a service key that isn't this project's current key is refused before anything else runs. That covers a mistyped or cut-short key, another project's key, a key replaced by generating a new one in the dashboard, and any key on a project that has none. Endpoints where sign-in is optional refuse it too, so a wrong key is never answered as if nobody were signed in. `Bearer null` and `Bearer undefined` aren't read as keys: they count as no credentials.
+
+| Status | Code | When |
+|--------|------|------|
+| `403` | `auth/invalid-service-key` | The credential has no dots and isn't this project's current service key. Use the key shown in the dashboard. |
+| `500` | `auth/server-error` | Sublay couldn't check the key. The key may be fine: retry. |
+
+```json
+{ "error": "This isn't a valid service key for this project. Use the project's current service key.", "code": "auth/invalid-service-key" }
+```
 
 ### Fields in the Wrong Place
 

@@ -22665,7 +22665,7 @@
       }
     },
     "@sublay/node": {
-      "counts": { "modules": 20, "functions": 205, "tableFunctions": 8, "clientMethods": 2 },
+      "counts": { "modules": 20, "functions": 206, "tableFunctions": 8, "clientMethods": 2 },
       "client": [
         {
           "name": "init",
@@ -23287,6 +23287,26 @@
             "endpoints": {
               "status": "resolved",
               "calls": [{ "method": "POST", "path": "/v8/:projectId/auth/sign-up" }]
+            }
+          },
+          {
+            "name": "verifyAccessToken",
+            "source": "packages/node/src/modules/auth/verifyAccessToken.ts",
+            "params": [
+              {
+                "name": "data",
+                "optional": false,
+                "type": "VerifyAccessTokenProps",
+                "fields": [{ "name": "accessToken", "optional": false, "type": "string" }]
+              }
+            ],
+            "returns": {
+              "type": "Promise<VerifyAccessTokenResponse>",
+              "fields": ["active", "user", "sessionId", "expiresAt", "reason"]
+            },
+            "endpoints": {
+              "status": "resolved",
+              "calls": [{ "method": "POST", "path": "/v8/:projectId/auth/verify-access-token" }]
             }
           },
           {
@@ -30442,6 +30462,36 @@
           "kind": "constant",
           "source": "packages/node/src/interfaces/Push.ts",
           "type": "readonly [\"entity-comment\", \"comment-reply\", \"entity-mention\", \"comment-mention\", \"entity-reaction\", \"comment-reaction\", \"entity-reaction-milestone-specific\", \"entity-reaction-milestone-total\", \"comment-reaction-milestone-specific\", \"comment-reaction-milestone-total\", \"new-follow\", \"connection-request\", \"connection-accepted\", \"space-membership-approved\", \"space-member-added\", \"event-invite\", \"event-updated\", \"event-cancelled\", \"reputation-grant\", \"message\"]"
+        },
+        {
+          "name": "sublayAuth",
+          "kind": "function",
+          "source": "packages/node/src/middleware/sublayAuth.ts",
+          "params": [
+            {
+              "name": "sublay",
+              "optional": false,
+              "type": "VerifiesAccessTokens",
+              "fields": [
+                {
+                  "name": "auth",
+                  "optional": false,
+                  "type": "{ verifyAccessToken(data: { accessToken: string; }): Promise<{ active: true; user: AuthUser; sessionId: string; expiresAt: string; } | { active: false; reason: VerifyAccessTokenInactiveReason; }>; }",
+                  "fields": [
+                    {
+                      "name": "verifyAccessToken",
+                      "optional": false,
+                      "type": "(data: { accessToken: string; }) => Promise<{ active: true; user: AuthUser; sessionId: string; expiresAt: string; } | { active: false; reason: VerifyAccessTokenInactiveReason; }>"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "returns": {
+            "type": "(req: MinimalRequest, res: MinimalResponse, next: (err?: unknown) => void) => Promise<void>"
+          },
+          "endpoints": { "status": "none", "calls": [] }
         }
       ],
       "types": [
@@ -30643,6 +30693,7 @@
         "SpaceSearchResult",
         "SpaceSummary",
         "SpaceWithPermissions",
+        "SublayAuthRefusalReason",
         "TableAccessSettings",
         "TableAccessor",
         "TableColumnDescription",
@@ -30668,6 +30719,9 @@
         "UserSearchResult",
         "UserSummary",
         "UserSuspension",
+        "VerifyAccessTokenInactiveReason",
+        "VerifyAccessTokenProps",
+        "VerifyAccessTokenResponse",
         "VerifyEmailProps",
         "VisibleSpaceBreadcrumbEntry",
         "WebPushSubscription",

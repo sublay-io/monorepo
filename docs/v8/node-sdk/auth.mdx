@@ -3,10 +3,10 @@ title: "Auth"
 description: "Sign users up, sign them in, manage tokens, and handle password resets from your server"
 ---
 
-The `auth` module calls the built-in sign-in endpoints from your server: create a user with a password, sign one in, refresh or end a session, exchange your own signed JWT, and the password-reset and email-verification steps that need no session. It needs no bundle.
+The `auth` module calls the built-in sign-in endpoints from your server: create a user with a password, sign one in, refresh or end a session, exchange your own signed JWT, check which user an access token belongs to, and the password-reset and email-verification steps that need no session. It needs no bundle.
 
 <Note>
-  These endpoints take no sign-in, except `sendVerificationEmail`, which acts as the user named in `actingUserId`. For the others, what the call carries (the email and password, a refresh token, a signed JWT, a reset token or an emailed code) is the credential, and the service key the client sends doesn't change what they do. The tokens they return belong to the user; the Node SDK doesn't store or use them. To act for a user from your server, name them in `actingUserId` on other calls instead.
+  These endpoints take no sign-in, except `sendVerificationEmail`, which acts as the user named in `actingUserId`, and `verifyAccessToken`, which needs the service key. For the others, what the call carries (the email and password, a refresh token, a signed JWT, a reset token or an emailed code) is the credential, and the service key the client sends doesn't change what they do. The tokens they return belong to the user; the Node SDK doesn't store or use them. To act for a user from your server, name them in `actingUserId` on other calls instead.
 </Note>
 
 Changing or setting a password, self-service account deletion, and linking or listing OAuth identities need the user's own access token: a service key is refused (`403 auth/user-token-required` or `oauth/user-token-required`), so this SDK has no functions for them. Call them from your client with the user's session. To delete an account from your server, use [`users.deleteUser`](/v8/node-sdk/users#deleteuser).
@@ -228,6 +228,39 @@ const { user, accessToken, refreshToken } = await sublay.auth.verifyExternalUser
 **Returns:** `Promise<{ success: true; user: AuthUser; accessToken: string; refreshToken: string }>` (see [AuthUser](/v8/data-models/user#authuser))
 
 **Errors:** `400 auth/invalid-body` (a bad claim, with `param`), `400 auth/webhook-validation-failed`, `403 auth/invalid-token`, `403 auth/project-mismatch`, `403 auth/missing-keys`, `409 auth/username-taken`, `409 auth/email-taken`, `429 project/quota-reached` (the project is over its [monthly active users limit](/v8/api-reference/getting-started#monthly-active-users-limit) and the user is new or not counted this month).
+
+---
+
+### verifyAccessToken
+
+Checks which user an access token belongs to, so your own routes can act for the signed-in user. Your app's frontend sends its access token to your server; your server passes it here. Every call asks Sublay, so a sign-out or a deleted user shows on the next check. For Express, the package also exports `sublayAuth(sublay)`, a middleware built on this call: it reads the token from the request's `Authorization: Bearer <token>` header and, when the token is active, sets `req.sublayUser` (an `AuthUser`) and runs your handler. Otherwise it answers `401 { "error": "Sign in required.", "reason": "<reason>" }`, with `reason` `"missing"` when the request has no `Bearer` token, and an error reaching Sublay goes to `next(err)`. See [Your Own Backend](/v8/sdk/authentication/own-backend#express) for an example.
+
+**Endpoint:** [`POST /auth/verify-access-token`](/v8/api-reference/auth/verify-access-token)
+
+```typescript
+import { SublayClient } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+const accessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."; // from the request's Authorization header
+const result = await sublay.auth.verifyAccessToken({ accessToken });
+if (result.active) {
+  console.log(result.user.id, result.user.suspensions.length > 0);
+} else {
+  console.log(result.reason); // "expired" | "invalid" | "signed-out"
+}
+```
+
+<ParamField body="accessToken" type="string" required>
+  The user's access token. Up to 4096 characters.
+</ParamField>
+
+**Returns:** `Promise<VerifyAccessTokenResponse>`: `{ active: true, user: AuthUser, sessionId, expiresAt }` for an active token (see [AuthUser](/v8/data-models/user#authuser); a suspended user is active, with `suspensions` filled in), or `{ active: false, reason }`, where `reason` is `"expired"` (the app can refresh and retry), `"invalid"` (not this project's user token), or `"signed-out"` (the session ended, the user was deleted, or their email must be verified before sign-in). An inactive token resolves; it doesn't reject. An active answer counts the user toward the project's monthly active users.
+
+**Errors:** `400 auth/invalid-body` (a missing, empty or over-long `accessToken`), `429 project/quota-reached` (the token is active, but the project is over its [monthly active users limit](/v8/api-reference/getting-started#monthly-active-users-limit) and this user isn't counted this month).
 
 ---
 

@@ -1,0 +1,137 @@
+---
+title: "Your Own Backend"
+description: "Check which signed-in Sublay user sent a request to your own server"
+---
+
+When your app also calls a server of your own (to save a game score, check a purchase, or run anything else only your server should decide), that server needs to know which Sublay user is calling. This guide shows how: the frontend sends the user's access token with each request, and your server asks Sublay who the token belongs to with [Verify Access Token](/v8/api-reference/auth/verify-access-token), then acts for that user.
+
+This is for apps where Sublay signs users in (built-in auth or OAuth). With [External Auth](/v8/sdk/authentication/external), your server already knows the user from its own session.
+
+## Why You Can't Read the Token Yourself
+
+An access token is a JWT, and decoding it shows the user's id in `sub`. Don't trust that: anyone can make a JWT carrying another user's id, and your server has no way to check Sublay's signature. Always send the token to Sublay and use the user it answers with.
+
+Sublay's answer is also stricter than the token: a token whose session has ended (the user signed out, changed their password, or was deleted) is refused right away, even before it expires.
+
+## 1. Send the Token From the Frontend
+
+Read the access token from [`useAuth`](/v8/hooks/auth/use-auth) and send it as `Authorization: Bearer <token>`. Tokens expire every 30 minutes. When your server answers that the token expired, refresh it with `requestNewAccessToken` and try once more:
+
+```tsx
+import { useAuth } from "@sublay/react-js";
+
+export function SubmitScore({ score }: { score: number }) {
+  const { accessToken, requestNewAccessToken } = useAuth();
+
+  const post = (token: string) =>
+    fetch("https://api.example.com/scores", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ score }),
+    });
+
+  const submit = async () => {
+    if (!accessToken) return; // not signed in
+    let res = await post(accessToken);
+    if (res.status === 401 && (await res.clone().json()).reason === "expired") {
+      res = await post(await requestNewAccessToken());
+    }
+    console.log(res.status);
+  };
+
+  return <button onClick={submit}>Submit score</button>;
+}
+```
+
+## 2. Check It on Your Server
+
+### Express
+
+The `sublayAuth` middleware from `@sublay/node` does the check for each request. With an active token it sets `req.sublayUser` and runs your handler; otherwise it answers `401 { "error": "Sign in required.", "reason": "<reason>" }` and your handler never runs. `reason` is `"missing"` when the request has no `Authorization: Bearer <token>` header, or the reason Sublay gave. An error reaching Sublay goes to `next(err)`, so your Express error handler answers it. `@sublay/node` doesn't depend on Express; with `@types/express` installed, `req.sublayUser` is typed as an `AuthUser`.
+
+```typescript
+import express, { type Request, type Response } from "express";
+import { SublayClient, sublayAuth } from "@sublay/node";
+
+const sublay = await SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+const app = express();
+app.use(express.json());
+
+app.post("/scores", sublayAuth(sublay), async (req: Request, res: Response) => {
+  const user = req.sublayUser!;
+  if (user.suspensions.length > 0) {
+    res.status(403).json({ error: "Suspended users can't submit scores." });
+    return;
+  }
+  // Save req.body.score for user.id in your own database.
+  res.json({ saved: true });
+});
+
+app.listen(3001);
+```
+
+### Next.js Route Handlers and Other Servers
+
+Call [`verifyAccessToken`](/v8/node-sdk/auth#verifyaccesstoken) yourself. It resolves to `{ active: true, user, sessionId, expiresAt }` or `{ active: false, reason }`:
+
+```typescript
+// app/api/scores/route.ts
+import { SublayClient } from "@sublay/node";
+
+const sublayPromise = SublayClient.init({
+  projectId: process.env.SUBLAY_PROJECT_ID!,
+  apiKey: process.env.SUBLAY_SERVICE_KEY!,
+});
+
+export async function POST(request: Request) {
+  const header = request.headers.get("authorization") ?? "";
+  const accessToken = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!accessToken) {
+    return Response.json({ error: "Sign in required.", reason: "missing" }, { status: 401 });
+  }
+
+  const sublay = await sublayPromise;
+  const result = await sublay.auth.verifyAccessToken({ accessToken });
+  if (!result.active) {
+    return Response.json({ error: "Sign in required.", reason: result.reason }, { status: 401 });
+  }
+
+  const { score } = (await request.json()) as { score: number };
+  // Save score for result.user.id in your own database.
+  return Response.json({ saved: true, score });
+}
+```
+
+Without the Node SDK, send the same request directly: `POST https://api.sublay.io/v8/<projectId>/auth/verify-access-token` with your service key as `Authorization: Bearer <service key>` and `{ "accessToken": "<token>" }` as the body.
+
+## 3. Act for the User
+
+The answer's `user` is an [`AuthUser`](/v8/data-models/user#authuser): the user's id, role, email, verification state, suspensions and profile. Use `user.id` as the `actingUserId` when your server calls Sublay for them, for example to post a comment as the user.
+
+What the answers mean for your server:
+
+| Answer | What to do |
+|---|---|
+| `active: true` | Act for `user`. A suspended user is active; check `user.suspensions` where it matters. |
+| `reason: "expired"` | Answer `401`; the frontend refreshes the token and retries. |
+| `reason: "signed-out"` | Answer `401`; the user has to sign in again. |
+| `reason: "invalid"` | Answer `401`; the token isn't one of this project's. |
+
+## Things to Know
+
+- **Every check asks Sublay.** Nothing is cached, so a sign-out or deletion shows on the next request. Add your own short cache if you need fewer calls; a cached answer misses sign-outs until it expires.
+- **Rate limit.** 6000 checks per 5 minutes per IP address.
+- **Monthly active users.** An active answer counts the user as active this month, as your server acts for them. Past the project's monthly active users limit, a user not yet counted this month gets `429 project/quota-reached`, as they would on Sublay's own API.
+- **Keep the service key on your server.** Verify Access Token refuses a user's token as the caller (`403 auth/elevated-auth-required`).
+
+## See Also
+
+- [Verify Access Token](/v8/api-reference/auth/verify-access-token)
+- [`verifyAccessToken`](/v8/node-sdk/auth#verifyaccesstoken) in `@sublay/node`
+- [`useAuth`](/v8/hooks/auth/use-auth)
+- [Authentication](/v8/api-reference/authentication)
+- [Acting as a user](/v8/authentication#acting-as-a-user)

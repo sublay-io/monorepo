@@ -8,6 +8,7 @@ import {
   signUp,
   verifyEmail,
   verifyExternalUser,
+  verifyAccessToken,
 } from "../src/modules/auth";
 import { makeClient } from "./helpers/mockClient";
 
@@ -82,6 +83,16 @@ describe("node-sdk auth — request shaping", () => {
       "/auth/verify-external-user",
       { userJwt: "jwt1" },
     );
+  });
+
+  it("verifyAccessToken posts { accessToken } to /auth/verify-access-token and returns the answer as is", async () => {
+    const { client, projectInstance } = makeClient();
+    projectInstance.post.mockResolvedValueOnce({ data: { active: false, reason: "expired" } });
+    const result = await verifyAccessToken(client, { accessToken: "at1" });
+    expect(projectInstance.post).toHaveBeenCalledWith("/auth/verify-access-token", {
+      accessToken: "at1",
+    });
+    expect(result).toEqual({ active: false, reason: "expired" });
   });
 
   it("requestPasswordReset posts the full body to /auth/request-password-reset", async () => {

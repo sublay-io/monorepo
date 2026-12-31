@@ -1,0 +1,154 @@
+---
+title: "Verify Access Token"
+api: "POST /v8/:projectId/auth/verify-access-token"
+description: "Check which user an access token belongs to, from your own backend"
+---
+
+| Request | `POST /v8/:projectId/auth/verify-access-token` |
+|---|---|
+| **Sign-in** | Required: a service key |
+| **Bundle** | None |
+| **Rate limit** | 6000 requests per 5 minutes per IP |
+
+Tells your own backend which Sublay user sent a request. Your app's frontend sends its access token to your server (as `Authorization: Bearer <token>`, for example), and your server sends it here with your service key. Sublay answers with the signed-in user, or says the token isn't active. Only a service key may call it, so the endpoint can't be used to test tokens from a browser.
+
+The check is stricter than Sublay's own API, which checks only the token's signature and expiry: the token's session must also still exist, so a sign-out takes effect on the next check, not when the token expires. Every call asks Sublay; nothing is cached. See [Your Own Backend](/v8/sdk/authentication/own-backend) for the whole setup.
+
+## Body Parameters
+
+<ParamField body="accessToken" type="string" required>
+  The user's access token, as their app received it from sign-in, sign-up or a token refresh. Up to 4096 characters; a missing, empty or longer value is refused with `400 auth/invalid-body`.
+</ParamField>
+
+## When a Token Is Active
+
+A token is active when all of these hold:
+
+- Sublay signed it, it is a user's access token, and it was issued for this project.
+- It hasn't expired. Access tokens last 30 minutes.
+- Its session still exists. A session ends on sign-out, a password change or reset, a spent refresh token used again, and the other cases in [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends).
+- The user still exists.
+- The project's **Require email verification before sign-in** setting doesn't apply to the user. While it is on, an account with a password and an unconfirmed email is not active, as its next token refresh would be refused.
+
+A suspended user is active: `user.suspensions` lists the suspensions in force, and your backend decides what a suspended user may do.
+
+An active answer counts the user toward the project's [monthly active users](/v8/api-reference/getting-started#monthly-active-users-limit), as your backend acts for them. An answer that isn't active counts no one.
+
+## Response
+
+Returns `200` for every token, active or not, so a bad token never looks like a bad service key.
+
+An active token:
+
+```json
+{
+  "active": true,
+  "user": {
+    "id": "3f6c2a9e-8b1d-4e57-a0c4-6d2e9b71f3a8",
+    "foreignId": null,
+    "role": "visitor",
+    "email": "alice@example.com",
+    "name": "Alice",
+    "username": "alice",
+    "avatar": null,
+    "bio": null,
+    "metadata": {},
+    "reputation": 12,
+    "isVerified": true,
+    "isActive": true,
+    "lastActive": "2026-12-31T11:58:02.114Z",
+    "suspensions": [],
+    "avatarFile": null,
+    "bannerFile": null,
+    "authMethods": ["password"],
+    "createdAt": "2026-11-02T09:14:40.512Z"
+  },
+  "sessionId": "8d0f5b6a-2c41-4e9a-b7d3-5f1e0c9a2b64",
+  "expiresAt": "2026-12-31T12:27:45.000Z"
+}
+```
+
+A token that isn't active:
+
+```json
+{
+  "active": false,
+  "reason": "expired"
+}
+```
+
+<ResponseField name="active" type="boolean">
+  `true` when the token is active (see [When a Token Is Active](#when-a-token-is-active)), `false` otherwise.
+</ResponseField>
+
+<ResponseField name="user" type="object">
+  Present when `active` is `true`: the signed-in user, an [`AuthUser`](/v8/data-models/user#authuser), the same record sign-in returns.
+</ResponseField>
+
+<ResponseField name="sessionId" type="string">
+  Present when `active` is `true`: the session the token belongs to. Every token refreshed from one sign-in has the same `sessionId`.
+</ResponseField>
+
+<ResponseField name="expiresAt" type="string">
+  Present when `active` is `true`: when the access token expires, as an ISO date-time.
+</ResponseField>
+
+<ResponseField name="reason" type="string">
+  Present when `active` is `false`. One of:
+  - `"expired"`: a token of this project past its expiry. The app can refresh it and try again.
+  - `"invalid"`: not a token Sublay issued, malformed, not a user's access token, or a token of another project.
+  - `"signed-out"`: the session ended, the user was deleted, or the user's email must be verified before they can sign in.
+</ResponseField>
+
+## Error Responses
+
+<AccordionGroup>
+  <Accordion title="Invalid Body — 400">
+    ```json
+    {
+      "error": "...",
+      "code": "auth/invalid-body",
+      "param": "accessToken"
+    }
+    ```
+    `accessToken` is missing, empty, not a string, or over 4096 characters.
+  </Accordion>
+  <Accordion title="Unsupported Parameter — 400">
+    ```json
+    {
+      "error": "`actingUserId` isn't accepted here: the user is the one the access token names.",
+      "code": "auth/unsupported-param",
+      "param": "actingUserId"
+    }
+    ```
+    The request sent `actingUserId`, in the body or the query.
+  </Accordion>
+  <Accordion title="Service Key Required — 403">
+    ```json
+    {
+      "error": "Service key required.",
+      "code": "auth/elevated-auth-required"
+    }
+    ```
+    The request was sent with a user's access token, or with no credentials.
+  </Accordion>
+  <Accordion title="Monthly Active Users Limit — 429">
+    ```json
+    {
+      "error": "Quota reached for mau. Current: 612, Action size: 1, Limit: 500.",
+      "code": "project/quota-reached",
+      "details": { "current": 612, "actionSize": 1, "limit": 500, "metric": "mau" }
+    }
+    ```
+    The token is active, but the project is over its plan's monthly active users limit, on the free plan or with **Stay within plan limits** chosen in the dashboard's billing settings, and the user isn't counted this month. The same user is refused on Sublay's own API too. See [Monthly Active Users Limit](/v8/api-reference/getting-started#monthly-active-users-limit).
+  </Accordion>
+</AccordionGroup>
+
+**Rate limit:** 6000 requests per 5 minutes per IP. Exceeding it returns `429` `request/rate-limited`, with `Too many attempts, please try again shortly.` as `error`.
+
+## See Also
+
+- [`verifyAccessToken`](/v8/node-sdk/auth#verifyaccesstoken) in `@sublay/node`, and its Express middleware `sublayAuth` ([Your Own Backend](/v8/sdk/authentication/own-backend#express))
+- [Your Own Backend](/v8/sdk/authentication/own-backend)
+- [Authentication](/v8/api-reference/authentication)
+- [AuthUser](/v8/data-models/user#authuser)

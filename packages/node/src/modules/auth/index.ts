@@ -3,6 +3,7 @@ export { signIn } from "./signIn";
 export { signOut } from "./signOut";
 export { requestNewAccessToken } from "./requestNewAccessToken";
 export { verifyExternalUser } from "./verifyExternalUser";
+export { verifyAccessToken } from "./verifyAccessToken";
 export { requestPasswordReset } from "./requestPasswordReset";
 export { resetPassword } from "./resetPassword";
 export { verifyEmail } from "./verifyEmail";

@@ -196,7 +196,7 @@ Most endpoints can answer the errors in this section, so their own pages don't r
 |---|---|---|
 | [The request can't be read, or is refused before it reaches an endpoint](#request-errors) | `400`, `403`, `404`, `413`, `415`, `429` | `request/*` |
 | [The token is missing, expired or invalid](#missing-or-bad-token) | `401`, `403` | None: the body is plain text |
-| [The service key isn't this project's, or can't be checked](#invalid-service-key) | `403`, `500` | `auth/invalid-service-key`, `auth/server-error` |
+| [The service key isn't this project's, isn't sent as `Bearer <key>`, or can't be checked](#invalid-service-key) | `403`, `500` | `auth/invalid-service-key`, `auth/server-error` |
 | [A field is in the wrong place](#fields-in-the-wrong-place) | `400` | `<area>/body-not-allowed`, `<area>/wrong-location` |
 | [The project id is wrong, or the project can't take requests](#project-errors) | `400`, `404`, `423`, `429`, `500` | `project/*` |
 | [The project is over its monthly active users limit, and the user isn't counted this month](#monthly-active-users-limit) | `429` | `project/quota-reached` |
@@ -245,15 +245,21 @@ Where the Sign-in row says something else:
 
 ### Invalid Service Key
 
-A `Bearer` credential with no dots is read as a service key: access tokens always have dots, and a service key never does. On every `/v8` endpoint, whatever its Sign-in row says, a service key that isn't this project's current key is refused before the endpoint runs. Only the [request errors](#request-errors) and [project errors](#project-errors) can answer first, such as a body that can't be read, an unknown project, or a project at its API-call or stored-records quota. That covers a mistyped or cut-short key, another project's key, a key replaced by generating a new one in the dashboard, and any key on a project that has none. Endpoints where sign-in is optional refuse it too, so a wrong key is never answered as if nobody were signed in. `Bearer null`, `Bearer undefined` and an empty token aren't read as keys: they count as no credentials.
+A credential with no dots is read as a service key: access tokens always have dots, and a service key never does. Send it exactly as `Authorization: Bearer <key>`. On every `/v8` endpoint, whatever its Sign-in row says, a key that isn't this project's current one, or one sent in any other form, is refused before the endpoint runs. Only the [request errors](#request-errors) and [project errors](#project-errors) can answer first, such as a body that can't be read, an unknown project, or a project at its API-call or stored-records quota.
+
+That covers a mistyped or cut-short key, another project's key, a key replaced by generating a new one in the dashboard, and any key on a project that has none. It also covers a header in another form, such as a lowercase `bearer`, extra spaces, text after the key, another scheme, or a key with no scheme: these are refused even when the key is right. Endpoints where sign-in is optional refuse them too, so a key is never answered as if nobody were signed in. `Bearer null`, `Bearer undefined` and `Bearer` with no token aren't read as keys: they count as no credentials.
 
 | Status | Code | When |
 |--------|------|------|
-| `403` | `auth/invalid-service-key` | The credential has no dots and isn't this project's current service key. Use the key shown in the dashboard. |
+| `403` | `auth/invalid-service-key` | The credential has no dots, and it isn't this project's current service key or isn't sent as `Bearer <key>`. The `error` says which. |
 | `500` | `auth/server-error` | Sublay couldn't check the key. The key may be fine: retry. |
 
 ```json
 { "error": "This isn't a valid service key for this project. Use the project's current service key.", "code": "auth/invalid-service-key" }
+```
+
+```json
+{ "error": "Send the service key as Authorization: Bearer <key>.", "code": "auth/invalid-service-key" }
 ```
 
 ### Fields in the Wrong Place

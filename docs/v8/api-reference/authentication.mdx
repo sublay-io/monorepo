@@ -23,7 +23,7 @@ Server-to-server requests authenticate with your project's **service key** inste
 In short:
 
 - Only a service key may send `actingUserId`. From a user token, or with no credentials, it is refused with `400 <resource>/acting-user-not-allowed`.
-- A key that isn't this project's current service key (mistyped, another project's, or replaced by a new one) is refused on every endpoint with `403 auth/invalid-service-key`, also where sign-in is optional. See [Invalid Service Key](/v8/api-reference/getting-started#invalid-service-key).
+- Send the key exactly as `Authorization: Bearer <key>`. A key that isn't this project's current service key (mistyped, another project's, or replaced by a new one), or one sent in another form (a lowercase `bearer`, extra spaces, no scheme), is refused on every endpoint with `403 auth/invalid-service-key`, also where sign-in is optional. See [Invalid Service Key](/v8/api-reference/getting-started#invalid-service-key).
 - An `actingUserId` that isn't a user in the project gets `404 <resource>/user-not-found`.
 - Endpoints that act for a person (commenting, chat, following, every AI request, …) need it: without it a service key gets `400 <resource>/missing-user-id`. Reads shaped by who is looking take it optionally and give the anonymous view without it. Creating an entity or uploading a file without it makes a record owned by your app.
 - A few endpoints always act as your app and refuse it with `400 <resource>/unsupported-param`, and a few need the user's own token and refuse a service key with `403 <resource>/user-token-required`.

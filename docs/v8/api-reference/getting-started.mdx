@@ -231,7 +231,7 @@ On an endpoint whose Sign-in row says **Required**, a request without usable cre
 | Status | Body | When |
 |--------|------|------|
 | `401` | `Unauthorized` | No `Authorization` header was sent. |
-| `403` | `Forbidden` | The header was sent, but its access token is expired, malformed or from another project. |
+| `403` | `Forbidden` | The header was sent, but its access token (a credential with dots) is expired, malformed or from another project. |
 
 A request that sends `actingUserId` with an access token, or with no credentials, can get `400 <area>/acting-user-not-allowed` instead, because most endpoints check that field before sign-in. A service key that isn't this project's gets [`403 auth/invalid-service-key`](#invalid-service-key) on every endpoint.
 
@@ -245,7 +245,7 @@ Where the Sign-in row says something else:
 
 ### Invalid Service Key
 
-A `Bearer` credential with no dots is read as a service key: access tokens always have dots, and a service key never does. On every `/v8` endpoint, whatever its Sign-in row says, a service key that isn't this project's current key is refused before anything else runs. That covers a mistyped or cut-short key, another project's key, a key replaced by generating a new one in the dashboard, and any key on a project that has none. Endpoints where sign-in is optional refuse it too, so a wrong key is never answered as if nobody were signed in. `Bearer null` and `Bearer undefined` aren't read as keys: they count as no credentials.
+A `Bearer` credential with no dots is read as a service key: access tokens always have dots, and a service key never does. On every `/v8` endpoint, whatever its Sign-in row says, a service key that isn't this project's current key is refused before the endpoint runs. Only the project checks answer first: a bad, unknown or pending-deletion project, and the monthly API-call quota. That covers a mistyped or cut-short key, another project's key, a key replaced by generating a new one in the dashboard, and any key on a project that has none. Endpoints where sign-in is optional refuse it too, so a wrong key is never answered as if nobody were signed in. `Bearer null`, `Bearer undefined` and an empty token aren't read as keys: they count as no credentials.
 
 | Status | Code | When |
 |--------|------|------|
@@ -416,7 +416,7 @@ The same situation gets the same status and the same kind of code on every endpo
 | `201` | Resource created |
 | `400` | Bad request — invalid input or missing required fields |
 | `401` | Unauthorized — no `Authorization` header, or a request the endpoint requires a user for |
-| `403` | Forbidden — token expired or invalid, a caller who may not do this (`<area>/forbidden`, or a code naming the role the action needs), a feature whose bundle isn't installed (`database/tables-not-available`), or a browser origin outside the project's allowed domains (`request/origin-not-allowed`) |
+| `403` | Forbidden — token expired or invalid, a service key that isn't this project's (`auth/invalid-service-key`), a caller who may not do this (`<area>/forbidden`, or a code naming the role the action needs), a feature whose bundle isn't installed (`database/tables-not-available`), or a browser origin outside the project's allowed domains (`request/origin-not-allowed`) |
 | `404` | Not found — it doesn't exist, or the caller can't see it (the two answer alike) |
 | `409` | Conflict — the value is already taken (`auth/email-taken`, `<area>/username-taken`, `<area>/foreign-id-taken`), the request is no longer pending (`<area>/not-pending`), or the change would leave nobody in charge (`space/last-admin`, `chat/last-admin`, `workspace/sole-owner`) |
 | `413` | Payload too large — a body over the size limit (`request/body-too-large`), a file over the upload limit (`<area>/file-too-large`), or more files than a request takes (`<area>/too-many-files`) |

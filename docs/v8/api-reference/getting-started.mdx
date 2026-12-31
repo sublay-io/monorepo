@@ -231,7 +231,7 @@ On an endpoint whose Sign-in row says **Required**, a request without usable cre
 | Status | Body | When |
 |--------|------|------|
 | `401` | `Unauthorized` | No `Authorization` header was sent. |
-| `403` | `Forbidden` | The header was sent, but its access token (a credential with dots) is expired, malformed or from another project. |
+| `403` | `Forbidden` | The header was sent, but its access token is expired, malformed or from another project, or it is `Bearer null`, `Bearer undefined` or `Bearer` with no token. A malformed credential with no dots is read as a service key instead: see [Invalid Service Key](#invalid-service-key). |
 
 A request that sends `actingUserId` with an access token, or with no credentials, can get `400 <area>/acting-user-not-allowed` instead, because most endpoints check that field before sign-in. A service key that isn't this project's gets [`403 auth/invalid-service-key`](#invalid-service-key) on every endpoint.
 
@@ -245,9 +245,9 @@ Where the Sign-in row says something else:
 
 ### Invalid Service Key
 
-A credential with no dots is read as a service key: access tokens always have dots, and a service key never does. Send it exactly as `Authorization: Bearer <key>`. On every `/v8` endpoint, whatever its Sign-in row says, a key that isn't this project's current one, or one sent in any other form, is refused before the endpoint runs. Only the [request errors](#request-errors) and [project errors](#project-errors) can answer first, such as a body that can't be read, an unknown project, or a project at its API-call or stored-records quota.
+A credential with no dots is read as a service key: access tokens always have dots, and a service key never does. Send it exactly as `Authorization: Bearer <key>`. On every `/v8` endpoint, whatever its Sign-in row says, a key that isn't this project's current one, or one sent in any other form, is refused before the endpoint runs. Only the [request errors](#request-errors) and [project errors](#project-errors) can answer first, such as a body that can't be read, an unknown project or the monthly API-call quota, and, on endpoints that store records, the stored-records quota.
 
-That covers a mistyped or cut-short key, another project's key, a key replaced by generating a new one in the dashboard, and any key on a project that has none. It also covers a header in another form, such as a lowercase `bearer`, extra spaces, text after the key, another scheme, or a key with no scheme: these are refused even when the key is right. Endpoints where sign-in is optional refuse them too, so a key is never answered as if nobody were signed in. `Bearer null`, `Bearer undefined` and `Bearer` with no token aren't read as keys: they count as no credentials.
+That covers a mistyped or cut-short key, another project's key, a key replaced by generating a new one in the dashboard, and any key on a project that has none. It also covers a header in another form, such as a lowercase `bearer`, extra spaces, text after the key, another scheme, or a key with no scheme: these are refused even when the key is right. Endpoints where sign-in is optional refuse them too, so a key is never answered as if nobody were signed in. `Bearer null`, `Bearer undefined` and `Bearer` with no token aren't read as keys. They are answered like an access token that doesn't verify (see [Missing or Bad Token](#missing-or-bad-token)): the plain-text `403` where sign-in is required, and as if nobody were signed in where it is optional.
 
 | Status | Code | When |
 |--------|------|------|

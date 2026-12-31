@@ -121,7 +121,7 @@ It stays `null` after an error or `reset`.
 
 - **Refused before the answer starts**, with the server's `status` and `code`: `400 search/query-too-long` (the question is longer than the project's question cap, 2,000 characters by default), `429 ai/user-limit-reached` (not enough AI allowance left; `error.body.details` has the limit, the usage and `resetsAt`), `503 ai/limits-unavailable` (retry shortly), `403 project/plan-required` (the project is on Free).
 - **Failed partway**: `code: "search/server-error"`. The partial `answer` stays, `streaming` turns `false`, and no `sources` arrive.
-- **Signed out**: an expired access token is refreshed once by the hook. If that fails, `error` has no `code` and `status` `401` or `403`.
+- **Signed out**: an access token that has expired or is about to is refreshed by the hook. When that fails, `error` is the refresh's error: a `401` or `403` with an `auth/...` code when the session ended (the user is then signed out), or a network error. With nobody signed in, `error` has no `code` and `status` `401` or `403`.
 
 [`useFetchAiUsage`](/v8/hooks/ai/use-fetch-ai-usage) shows how much of each limit the user has left.
 

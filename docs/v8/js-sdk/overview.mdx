@@ -50,8 +50,10 @@ const sublay = await SublayClient.init({
 
 <ParamField body="onAuthChange" type="(tokens: { accessToken: string; refreshToken: string } | null) => void">
   Called whenever the SDK sets, rotates, or clears tokens (SDK-managed mode only).
-  Receives `null` on sign-out. Use it to persist tokens so a session survives a
-  reload.
+  Receives `null` when the tokens are cleared: on sign-out, on `clearTokens()`,
+  and when the server refuses the refresh token because the session ended. Use
+  it to persist tokens so a session survives a reload, and read `null` as
+  "signed out".
 </ParamField>
 
 ## Authentication
@@ -131,8 +133,9 @@ When the refresh itself fails, the request rejects with the refresh's error:
   Treat `onAuthChange(null)` as "signed out"; whether you then show a sign-in
   screen or carry on signed out is up to your app.
 - **Anything else** (no network, a server error, `429 project/quota-reached`):
-  the tokens are kept, and the next request tries again. A token that still had
-  a few seconds left is sent as it is instead of failing the request.
+  the tokens are kept. A token that still has a few seconds left is sent as it
+  is instead of failing the request, and later requests send it without trying
+  again until it expires; after that, each request tries the refresh again.
 
 ### Host-managed
 

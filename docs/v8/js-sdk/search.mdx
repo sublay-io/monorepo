@@ -166,9 +166,10 @@ generator** over Server-Sent Events — you `for await` over it rather than awai
 a single result.
 
 <Note>
-  `askContent` streams via `fetch` rather than axios, so it does **not** get the
-  automatic token refresh and retry that other calls get on an expired token. In SDK-managed
-  mode, make sure a fresh access token is in place before starting a long stream.
+  `askContent` streams via `fetch` rather than axios. In SDK-managed mode it
+  refreshes an access token that has expired or expires within a minute before
+  it starts, like every other call, but it doesn't refresh and retry after a
+  refused request.
 </Note>
 
 **Endpoint:** [`POST /search/ask`](/v8/api-reference/search/ask)
@@ -270,7 +271,7 @@ type AskFinishReason = "complete" | "userLimit" | "answerCap" | "modelLimit" | "
 
 `finishReason` on `done` says why the answer stopped: `complete` when it finished on its own; `userLimit` when it reached what was left of the user's `writtenTokens` limit; `answerCap` when it reached the project's answer cap (`maxAnswerTokens`); `modelLimit` when it reached the model's own maximum (no answer cap set); `contentFilter` when the model's content filter stopped it.
 
-An `error` event's `code` is the server's error code when it sent one: `"search/server-error"` when the server fails mid-stream, or the code of a refused request such as `"project/plan-required"`. `status` is the HTTP status when the request failed before the stream opened, and `details` is the error body's `details` when it has one — on a `429 ai/user-limit-reached`, the limit reached, the user's usage and `resetsAt` (see [AI limits](#ai-limits)). A missing or expired access token is refused with a bare `401` or `403` and no `code`, and `askContent` doesn't refresh the token itself: refresh it and ask again.
+An `error` event's `code` is the server's error code when it sent one: `"search/server-error"` when the server fails mid-stream, or the code of a refused request such as `"project/plan-required"`. `status` is the HTTP status when the request failed before the stream opened, and `details` is the error body's `details` when it has one — on a `429 ai/user-limit-reached`, the limit reached, the user's usage and `resetsAt` (see [AI limits](#ai-limits)). A missing or invalid access token is refused with a bare `401` or `403` and no `code`, and `askContent` doesn't retry: refresh the token and ask again. When the refresh before the stream fails and the token can no longer be used (see [Authentication](/v8/js-sdk/overview#authentication)), the `for await` loop throws the refresh's error instead of yielding an event.
 
 Completion and errors are signalled **in-band** as `done` / `error` events: a refused request yields one `error` event and ends, and the generator doesn't throw on an error the server reports. It does throw when the connection itself fails, or with an `AbortError` when `signal` aborts it.
 

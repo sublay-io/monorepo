@@ -63,6 +63,8 @@ let armed = false;
 let opened = false;
 let deferred = createDeferred();
 let currentAccessToken: string | null = null;
+/** Whether a refresh token is held: without one there is nothing to renew with. */
+let currentHasRefreshToken = true;
 let currentRefresher: Refresher | undefined;
 let readyTimeoutMs = READY_TIMEOUT_MS;
 
@@ -114,9 +116,12 @@ export function armAuthGate(options?: { timeoutMs?: number }): void {
 export function syncAuthGate(state: {
   accessToken: string | null;
   initialized: boolean;
+  /** Left out: assumed held (renewal is attempted, as before). */
+  hasRefreshToken?: boolean;
 }): void {
   const tokenChanged = state.accessToken !== currentAccessToken;
   currentAccessToken = state.accessToken;
+  currentHasRefreshToken = state.hasRefreshToken ?? true;
 
   // Self-heal the clock-skew latch. `clockUnreliable` disables pre-emptive
   // rotation for the process, so a device whose clock was wrong at launch and
@@ -184,6 +189,7 @@ export function resetAuthGate(): void {
   opened = false;
   deferred = createDeferred();
   currentAccessToken = null;
+  currentHasRefreshToken = true;
   currentRefresher = undefined;
   readyTimeoutMs = READY_TIMEOUT_MS;
   rotationFailedFor = null;
@@ -209,6 +215,11 @@ async function waitForOpen(): Promise<void> {
   }
 }
 
+function isExpired(token: string): boolean {
+  const expiresAt = readJwtExp(token);
+  return expiresAt !== null && expiresAt <= Date.now();
+}
+
 function isExpiringSoon(token: string): boolean {
   const expiresAt = readJwtExp(token);
   // An unreadable `exp` means "don't know" here, NOT "expired": pre-emptively
@@ -223,6 +234,10 @@ function isExpiringSoon(token: string): boolean {
  * Resolves with the access token a request should carry: null when nobody is
  * signed in, a freshly rotated token when the held one is about to expire,
  * otherwise the held one.
+ *
+ * Rejects when the held token can't be used and couldn't be renewed: it has
+ * expired, or the server refused the session (the user is then signed out).
+ * A still-valid token whose renewal failed is returned as-is.
  *
  * Callers must attach the RESULT, not a value captured earlier.
  *
@@ -243,40 +258,47 @@ export async function getAuthorizedToken(
   const token = currentAccessToken;
   if (!token || clockUnreliable || !isExpiringSoon(token)) return token;
 
-  // One pre-emptive attempt per stale token value, not one per request.
-  if (token === rotationFailedFor) return token;
+  // Nothing to renew with: the 401/403 fallback is all there is, as before.
+  if (!currentHasRefreshToken || !currentRefresher) return token;
+
+  const expired = isExpired(token);
+
+  // A still-valid token whose renewal already failed goes out as-is until it
+  // expires, rather than every request retrying the renewal. An EXPIRED one is
+  // tried again: the failure may have been the network, now back.
+  if (!expired && token === rotationFailedFor) return token;
 
   // Shares the single-flight lock with the response interceptor's 403 path.
   // The server rotates the refresh token on every use with reuse detection, so
   // a burst of waking requests must produce exactly one rotation.
   //
-  // A refresher that REJECTS is a failed rotation, not a failed request. Left
-  // unguarded, the rejection would propagate out of `getAuthorizedToken` and
-  // reject the axios REQUEST interceptor (and RTK's `prepareHeaders`), killing
-  // the request before it is even sent — strictly worse than the pre-gate
-  // behaviour, where a refresh failure only cost one retry.
-  //
-  // This guard is load-bearing, not defensive. Two of the three callers
-  // (`useAxiosPrivate` and `useAskContent`) pass `useAuth().requestNewAccessToken`,
-  // which THROWS — on a failed refresh, and on the no-project path. The
-  // single-flight promise is shared across all three call sites, so an
-  // unguarded rejection here would not fail one request: it would fail every
-  // in-flight request in the app at once.
-  //
-  // Do not remove this in the belief that no refresher rejects. One does.
+  // Both refreshers THROW on failure (`useAuthGate`'s and
+  // `useAuth().requestNewAccessToken`, which the axios interceptor and the
+  // AI-answer stream pass), and the single-flight promise is shared, so one
+  // failure reaches every request waiting on it. Each request then decides
+  // for itself below: only one whose token can no longer be used fails.
   let refreshed: string | undefined;
+  let failure: unknown;
   try {
     refreshed = await refreshAccessToken(currentRefresher);
-  } catch {
-    refreshed = undefined;
+  } catch (error) {
+    failure = error;
   }
 
   if (!refreshed) {
+    // The token went away while renewing: the server refused the session and
+    // `renewSessionThunk` signed the user out (or the account changed). Or the
+    // token has expired. Either way, sending it would make the request a
+    // signed-out one where sign-in is optional (an entity created with no
+    // author), so the request fails with the reason instead.
+    if (currentAccessToken !== token || expired) {
+      throw failure instanceof Error
+        ? failure
+        : new SublayError("Could not renew the session.");
+    }
+    // Still valid (only within the last minute): it goes out as-is.
     rotationFailedFor = token;
-    // Keep going with the stale token rather than dropping the header:
-    // `requireUserAuth` will 403 and the response interceptor still gets its
-    // chance to recover.
-    return currentAccessToken;
+    return token;
   }
 
   if (isExpiringSoon(refreshed)) {

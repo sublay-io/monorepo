@@ -74,7 +74,7 @@ function ActiveAccountLabel() {
 <ResponseField name="signedOut" type="boolean">
   `true` when there is no active account **because the user deliberately signed
   out** — or removed the active account, deleted it, or had a stored credential
-  refused at launch — as opposed to "nothing has ever been selected". Both look like `activeAccount === null`; this is what
+  refused at launch or its session refused while the app was running — as opposed to "nothing has ever been selected". Both look like `activeAccount === null`; this is what
   tells them apart, and it is persisted, so it survives a relaunch.
 
   A launch that could not *reach* the server does not set it: the stored account
@@ -109,7 +109,7 @@ function ActiveAccountLabel() {
 | `email` | `string \| null` | Email address, stored lowercase |
 | `avatar` | `string \| null` | Avatar URL |
 | `tokenExpiresAt` | `number` | When this account's stored refresh token expires, as an epoch in **milliseconds**. `0` means unknown |
-| `needsReauth` | `boolean` | `true` once a transition into this account has actually been refused — the credential is dead |
+| `needsReauth` | `boolean` | `true` once a transition into this account has actually been refused, or its session was refused while it was the active account — the credential is dead |
 | `needsPushRebind` | `boolean` | `true` when this account's notifications are paused until it is next opened |
 
 `StoredAccount` is a superset of the `AccountSummary` shape stored in the
@@ -135,7 +135,8 @@ neither is sufficient on its own:
 <ResponseField name="needsReauth" type="boolean">
   **Reactive.** Set when a transition into this account is refused — by a switch,
   or by the automatic restore at app launch, which is the most common way a
-  revoked credential is discovered. Cleared the moment the account is
+  revoked credential is discovered — and when a refresh is refused while it is
+  the active account (the user is then signed out). Cleared the moment the account is
   successfully activated again, whether by a switch that works or by signing
   into it afresh.
 

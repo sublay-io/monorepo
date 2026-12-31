@@ -289,14 +289,18 @@ export function SignInForm() {
 
 <ResponseField name="requestNewAccessToken" type="function">
   Manually trigger an access token refresh using the stored refresh token. On
-  success it stores the new tokens and updates the user on `useUser`; on failure
-  nothing changes locally (the user isn't signed out).
+  success it stores the new tokens and updates the user on `useUser`. When the
+  server refuses the refresh token (the session ended), the user is signed out:
+  `accessToken` and the user become `null` and the account is marked as needing
+  sign-in. On any other failure (no network, a server error) nothing changes
+  locally.
   Declared `() => Promise<string>`: it resolves with the new access token and
   **rejects** on every path that cannot produce one — a failed refresh, no
   stored refresh token to present, or no `projectId`. It never resolves
-  `undefined`. The underlying `requestNewAccessTokenThunk` rejects in the same
+  `undefined`. The exported `requestNewAccessTokenThunk` rejects in the same
   cases, so `fulfilled.match(result)` is `false` when no refresh token is
-  present. The SDK handles refresh
+  present, but it only exchanges the token: dispatched on its own, it doesn't
+  sign the user out when the server refuses it. The SDK handles refresh
   automatically in most cases; use this only when you need to force a refresh.
 
   This refreshes the **active** account only — it presents whatever refresh

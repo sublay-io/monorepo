@@ -816,6 +816,83 @@ export const requestNewAccessTokenThunk = createAsyncThunk<
   }
 );
 
+/**
+ * The refresh every request path uses while the app is running: the auth
+ * gate's early renewal, the axios interceptor's 401/403 fallback, the AI-answer
+ * stream and `useAuth().requestNewAccessToken`.
+ *
+ * Same exchange as `requestNewAccessTokenThunk`, plus the one thing a running
+ * app needs from it: **when the server refuses the session, the user is signed
+ * out**. Launch already does this (`initializeAuthThunk`, branch 2), but a
+ * session that ended while the app was open used to leave the user in state:
+ * the app showed someone signed in while every request where sign-in is
+ * optional went out as a stranger. Now the user becomes `null`, so the app
+ * finds out and decides what to do (a sign-in prompt, or carrying on signed
+ * out).
+ *
+ * Only a refusal ends the session. A failure that never reached the server (no
+ * network, a 5xx, a 429) says nothing about it, and changes nothing.
+ *
+ * The teardown is skipped when the credential changed while the refresh was
+ * in flight (a sign-in, an account switch): the refusal is about the old one.
+ */
+export const renewSessionThunk = createAsyncThunk<
+  string,
+  { projectId: string },
+  { rejectValue: AuthRejection; rejectedMeta: RefreshRejectionMeta }
+>(
+  "auth/renewSession",
+  async (data, { dispatch, getState, rejectWithValue }) => {
+    const sent = (getState() as RootState).sublay.auth.refreshToken;
+
+    const result = await dispatch(
+      requestNewAccessTokenThunk({ projectId: data.projectId })
+    );
+
+    if (requestNewAccessTokenThunk.fulfilled.match(result) && result.payload) {
+      return result.payload;
+    }
+
+    const credentialRejected = requestNewAccessTokenThunk.rejected.match(result)
+      ? Boolean(result.meta.credentialRejected)
+      : true;
+    const payload = requestNewAccessTokenThunk.rejected.match(result)
+      ? (result.payload ?? sdkRejection("Failed to request a new access token"))
+      : sdkRejection("Failed to request a new access token");
+
+    // Signing out a running session wants proof the SESSION was refused: every
+    // refusal the refresh route sends carries an `auth/...` code. A 403 that
+    // isn't about the session (a proxy page, a project-level gate) has another
+    // code or none, and leaves the user signed in.
+    const sessionRefused =
+      credentialRejected &&
+      typeof payload.code === "string" &&
+      payload.code.startsWith("auth/");
+
+    const state = getState() as RootState;
+    if (sessionRefused && sent && state.sublay.auth.refreshToken === sent) {
+      // Mark the account before the teardown clears the pointer to it, and
+      // land signed-out with the account entries intact: the same ending as a
+      // stored session refused at launch. `signedOut` stops a later launch
+      // from quietly restoring this account.
+      const refusedAccountId = state.sublay.accounts.activeAccountId;
+      if (refusedAccountId) {
+        dispatch(
+          setAccountNeedsReauth({ userId: refusedAccountId, needsReauth: true })
+        );
+      }
+      dispatch(resetAuth());
+      dispatch(clearUserInUserSlice());
+      dispatch(baseApi.util.resetApiState());
+      dispatch(resetAccountScopedState());
+      dispatch(setActiveAccount(null));
+      dispatch(setSignedOut(true));
+    }
+
+    return rejectWithValue(payload, { credentialRejected: sessionRefused });
+  }
+);
+
 export const verifyExternalUserThunk = createAsyncThunk(
   "auth/verifyExternalUser",
   async (

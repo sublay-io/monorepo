@@ -6,7 +6,8 @@ import {
   syncAuthGate,
   setAuthGateRefresher,
 } from "../../config/authGate";
-import { requestNewAccessTokenThunk } from "../../store/slices/authThunks";
+import { renewSessionThunk } from "../../store/slices/authThunks";
+import { toAuthError } from "./useAuth";
 import { useSublayDispatch } from "../../store/hooks";
 
 /**
@@ -41,6 +42,7 @@ export default function useAuthGate(projectId: string): void {
       syncAuthGate({
         accessToken: state.sublay?.auth?.accessToken ?? null,
         initialized: state.sublay?.auth?.initialized ?? false,
+        hasRefreshToken: Boolean(state.sublay?.auth?.refreshToken),
       });
     };
 
@@ -56,28 +58,16 @@ export default function useAuthGate(projectId: string): void {
     setAuthGateRefresher(async () => {
       if (!projectId) return undefined;
 
-      const result = await dispatch(requestNewAccessTokenThunk({ projectId }));
-
-      // Guard on the PAYLOAD, not just on `fulfilled.match`. This site used to
-      // return `result.payload` behind a bare `fulfilled.match`, which is
-      // `undefined` in exactly the case that matters — the thunk used to
-      // early-return (and therefore *fulfil*) when no refresh token was
-      // present. `undefined` happens to be the right answer here, so the old
-      // shape limped along, but it read as "a fulfilled refresh succeeded" and
-      // was copied to four other sites where it was not harmless.
-      //
-      // Deliberately does NOT rethrow: a refresher that REJECTS would reject
-      // the shared single-flight promise, and through it the axios request
-      // interceptor and RTK's `prepareHeaders` — killing requests before they
-      // are sent, app-wide. The gate wants "no new token", not an exception.
-      // See the guard in `config/authGate.ts`.
-      if (
-        requestNewAccessTokenThunk.fulfilled.match(result) &&
-        result.payload
-      ) {
+      // `renewSessionThunk` signs the user out when the server refuses the
+      // session. A failure THROWS, carrying the reason: the gate catches it and
+      // fails only the request whose token can no longer be used (expired, or
+      // the session ended), and sends a still-valid one as-is. See
+      // `getAuthorizedToken` in `config/authGate.ts`.
+      const result = await dispatch(renewSessionThunk({ projectId }));
+      if (renewSessionThunk.fulfilled.match(result) && result.payload) {
         return result.payload;
       }
-      return undefined;
+      throw toAuthError(result.payload ?? "Failed to request a new access token");
     });
 
     // Deliberately no cleanup. Clearing on unmount is worse than leaving a

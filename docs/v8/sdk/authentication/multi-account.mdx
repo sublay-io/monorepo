@@ -55,7 +55,7 @@ A stored account can stop working while it sits in the switcher. The two markers
 | Marker | Kind | What it catches |
 |--------|------|-----------------|
 | `tokenExpiresAt` | Proactive — decoded from the stored refresh token's `exp` claim, no network call | The token simply aged out. `0` means the expiry could not be read from the token, and sorts as already-expired |
-| `needsReauth` | Reactive — set when a transition into that account is actually refused, by a switch or by the restore at app launch | Everything expiry cannot see: reuse detection, a password change, a remote sign-out-all, an admin revocation. All of those kill the token family while `exp` is still far in the future. It is also set without a network call when the stored entry carries no usable credential at all |
+| `needsReauth` | Reactive — set when the server actually refuses that account's session: on a switch, at the restore at app launch, or on a refresh while it is the active account (the user is then signed out) | Everything expiry cannot see: reuse detection, a password change, a remote sign-out-all, an admin revocation. All of those kill the token family while `exp` is still far in the future. It is also set without a network call when the stored entry carries no usable credential at all |
 
 So treat an account as needing a new sign-in when `account.needsReauth || account.tokenExpiresAt <= Date.now()`, as the [account switcher](#a-complete-account-switcher) does.
 
@@ -409,7 +409,7 @@ See [Durable signed-out state](#durable-signed-out-state).
 | Situation | `activeAccount` | `signedOut` | What happens on the next launch |
 |-----------|-----------------|-------------|---------------------------------|
 | Nothing has ever been selected | `null` | `false` | The first stored account is selected and restored |
-| The user deliberately signed out, removed the active account, deleted it, or a stored credential was **refused** at launch | `null` | `true` | **Nothing is auto-selected.** The app renders signed-out, and the user picks from the switcher |
+| The user deliberately signed out, removed the active account, deleted it, or a stored credential was **refused** at launch or while the app was running | `null` | `true` | **Nothing is auto-selected.** The app renders signed-out, and the user picks from the switcher |
 | A launch could not reach the server | unchanged | unchanged | The stored account stays selected and its session is restored |
 
 `signedOut` is read from `useAccounts()` and is persisted alongside the account map, so it survives a relaunch. It clears the moment any account is successfully activated.

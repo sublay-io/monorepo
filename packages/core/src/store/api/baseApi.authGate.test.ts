@@ -136,4 +136,43 @@ describe("baseApi prepareHeaders — auth gate", () => {
     expect(refresher).toHaveBeenCalledTimes(1);
     expect(authHeaderOfCall(0)).toBe(`Bearer ${fresh}`);
   });
+
+  it("doesn't send the request, and reports the refresh's error, when the expired token can't be renewed", async () => {
+    const { SublayError } = await import("../../errors/SublayError");
+    const refusal = new SublayError("Refresh token revoked", {
+      status: 403,
+      code: "auth/refresh-token-mismatch",
+      body: { error: "Refresh token revoked", code: "auth/refresh-token-mismatch" },
+    });
+    armAuthGate();
+    setAuthGateRefresher(async () => {
+      throw refusal;
+    });
+    syncAuthGate({ accessToken: jwtExpiringIn(-60), initialized: true });
+
+    const result = await dispatchFetchUser();
+
+    expect(fetchHandle.fetchMock).not.toHaveBeenCalled();
+    expect("error" in result && result.error).toEqual({
+      status: 403,
+      data: { error: "Refresh token revoked", code: "auth/refresh-token-mismatch" },
+    });
+  });
+
+  it("reports a renewal that never reached the server as a non-HTTP error", async () => {
+    armAuthGate();
+    setAuthGateRefresher(async () => {
+      const { SublayError } = await import("../../errors/SublayError");
+      throw new SublayError("Network Error");
+    });
+    syncAuthGate({ accessToken: jwtExpiringIn(-60), initialized: true });
+
+    const result = await dispatchFetchUser();
+
+    expect(fetchHandle.fetchMock).not.toHaveBeenCalled();
+    expect("error" in result && result.error).toEqual({
+      status: "CUSTOM_ERROR",
+      error: "Network Error",
+    });
+  });
 });

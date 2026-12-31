@@ -2,6 +2,7 @@ import axios, {
   AxiosInstance,
   InternalAxiosRequestConfig,
 } from "axios";
+import { readJwtExp } from "./jwt";
 
 const BASE_URL = "https://api.sublay.io/v8";
 
@@ -37,6 +38,73 @@ export interface ClientConfig {
 
 type RetryableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
+/** What `/auth/request-new-access-token` answers. */
+export interface RefreshSessionResponse {
+  success: true;
+  accessToken: string;
+  refreshToken: string;
+  user: unknown;
+}
+
+/**
+ * The outcome of one refresh. `refused` means the server rejected the refresh
+ * token itself (the session ended): the SDK has then signed the user out.
+ */
+type RefreshOutcome =
+  | { ok: true; data: RefreshSessionResponse }
+  | { ok: false; error: unknown; refused: boolean };
+
+/**
+ * How close to its expiry an access token may get before the SDK renews it
+ * ahead of a request (the same margin `@sublay/core` uses).
+ */
+const EXPIRY_SKEW_MS = 60_000;
+
+/**
+ * Requests the early renewal skips:
+ * - sign-out and request-new-access-token send the refresh token in their
+ *   body. They read it before the request goes out, so renewing in between
+ *   would rotate it under them and they would send a spent one;
+ * - the rest start a new session or work without one. Renewing the old
+ *   session first would spend a rotation (and count the old user as active
+ *   this month) for nothing, and a dead or unreachable old session would make
+ *   the new sign-in fail before it is sent.
+ */
+const NO_EARLY_REFRESH_PATHS = [
+  "/auth/request-new-access-token",
+  "/auth/sign-out",
+  "/auth/sign-in",
+  "/auth/sign-up",
+  "/auth/verify-external-user",
+  "/auth/request-password-reset",
+  "/auth/reset-password",
+  "/auth/verify-email",
+  "/oauth/authorize",
+];
+
+/**
+ * A refresh the server refused: the refresh token is expired, revoked, reused,
+ * or its user is gone. Every such answer is a 401/403 (or a 404
+ * `auth/user-not-found`) with an `auth/...` code. Anything else (no network, a
+ * 5xx, a 429, a 403 from a proxy or a project-level gate) says nothing about
+ * the session, so the tokens are kept.
+ */
+function isSessionRefusal(error: unknown): boolean {
+  const response = (
+    error as { response?: { status?: number; data?: { code?: unknown } } }
+  )?.response;
+  const status = response?.status;
+  const code = response?.data?.code;
+  if (status === 401 || status === 403) {
+    return typeof code === "string" && code.startsWith("auth/");
+  }
+  return status === 404 && code === "auth/user-not-found";
+}
+
+function pathOf(url: string | undefined): string {
+  return (url ?? "").split("?")[0];
+}
+
 export class SublayHttpClient {
   projectInstance: AxiosInstance;
 
@@ -47,8 +115,24 @@ export class SublayHttpClient {
 
   private accessToken: string | null;
   private refreshToken: string | null;
-  /** Shared so concurrent auth failures trigger a single refresh (mutex). */
-  private refreshPromise: Promise<string | null> | null = null;
+  /** Shared so concurrent refreshes become a single one (mutex). */
+  private refreshPromise: Promise<RefreshOutcome> | null = null;
+  /**
+   * An access token, still valid, that an early renewal already failed for
+   * (no network, a server error). It goes out as-is until it expires, rather
+   * than every request retrying the renewal.
+   */
+  private earlyRefreshFailedFor: string | null = null;
+  /**
+   * Set when a token the server has just issued already reads as about to
+   * expire. A fresh token lasts 30 minutes, so that means the device clock is
+   * wrong: renewing early is abandoned (it would renew on every request) and
+   * the 401/403 fallback carries on. Cleared when a token that reads as valid
+   * arrives, i.e. the clock is right again.
+   */
+  private clockUnreliable = false;
+  /** The last expired token `getToken` returned that was warned about. */
+  private warnedExpiredHostToken: string | null = null;
 
   constructor({
     projectId,
@@ -70,12 +154,17 @@ export class SublayHttpClient {
 
     // Request: attach the bearer token. An explicit Authorization header on a
     // request always wins. Host-managed mode reads from getToken; SDK-managed
-    // mode reads the in-memory token.
+    // mode reads the in-memory token, renewing it first when it is expired or
+    // about to expire. Endpoints where sign-in is optional don't refuse an
+    // expired token, they answer as if nobody were signed in, so waiting for a
+    // 401/403 would silently turn the user into a stranger there.
     this.projectInstance.interceptors.request.use(async (config) => {
       if (config.headers.Authorization) return config;
       const token = this.hostManaged
-        ? await this.getToken?.()
-        : this.accessToken;
+        ? await this.readHostToken()
+        : NO_EARLY_REFRESH_PATHS.includes(pathOf(config.url))
+          ? this.accessToken
+          : await this.tokenForRequest();
       if (token) config.headers.Authorization = `Bearer ${token}`;
       return config;
     });
@@ -111,7 +200,12 @@ export class SublayHttpClient {
             newToken = fresh;
           }
         } else {
-          newToken = await this.refreshAccessToken();
+          // Nothing to refresh with (signed out): the original error stands.
+          if (!this.refreshToken) return Promise.reject(error);
+          const outcome = await this.refreshSession();
+          // The refresh's own error says why (the session ended, no network…).
+          if (!outcome.ok) return Promise.reject(outcome.error);
+          newToken = outcome.data.accessToken;
         }
 
         if (!newToken) return Promise.reject(error);
@@ -136,14 +230,16 @@ export class SublayHttpClient {
   /**
    * The `Authorization` header value (`Bearer <token>`) for the active auth
    * mode, or `undefined` if there is no token. Host-managed mode reads the
-   * `getToken` hook; SDK-managed mode reads the in-memory access token. Use this
-   * for requests that bypass `projectInstance` (e.g. the SSE `askContent`
-   * stream, which needs `fetch` rather than axios).
+   * `getToken` hook; SDK-managed mode reads the in-memory access token,
+   * renewing it first like every other request. Use this for requests that
+   * bypass `projectInstance` (e.g. the SSE `askContent` stream, which needs
+   * `fetch` rather than axios). Rejects when the token has expired and can't
+   * be renewed.
    */
   async getAuthHeader(): Promise<string | undefined> {
     const token = this.hostManaged
-      ? await this.getToken?.()
-      : this.accessToken;
+      ? await this.readHostToken()
+      : await this.tokenForRequest();
     return token ? `Bearer ${token}` : undefined;
   }
 
@@ -152,6 +248,7 @@ export class SublayHttpClient {
     if (this.hostManaged) return;
     this.accessToken = tokens.accessToken;
     this.refreshToken = tokens.refreshToken;
+    this.noteNewAccessToken(tokens.accessToken);
     this.onAuthChange?.({
       accessToken: this.accessToken,
       refreshToken: this.refreshToken,
@@ -162,6 +259,7 @@ export class SublayHttpClient {
   setAccessToken(accessToken: string): void {
     if (this.hostManaged) return;
     this.accessToken = accessToken;
+    this.noteNewAccessToken(accessToken);
     if (this.refreshToken) {
       this.onAuthChange?.({ accessToken, refreshToken: this.refreshToken });
     }
@@ -176,21 +274,42 @@ export class SublayHttpClient {
   }
 
   /**
-   * Refresh the access token using the in-memory refresh token. A single shared
-   * promise (mutex) means concurrent auth failures trigger only one network
-   * refresh. The call goes through a bare axios (not `projectInstance`) so it
-   * never re-enters the response interceptor. Returns the new access token, or null on failure.
+   * Refresh the session with the in-memory refresh token and store the new
+   * pair. A single shared promise (mutex) means concurrent callers — the
+   * request and response interceptors, `getAuthHeader` and a manual
+   * `auth.requestNewAccessToken` — cause only one refresh. The call goes
+   * through a bare axios (not `projectInstance`) so it never re-enters the
+   * interceptors.
+   *
+   * When the server refuses the refresh token (the session ended), the SDK
+   * clears its tokens, which calls `onAuthChange(null)`: the user is signed
+   * out. Any other failure keeps the tokens.
    */
-  private async refreshAccessToken(): Promise<string | null> {
-    if (!this.refreshToken) return null;
+  refreshSession(): Promise<RefreshOutcome> {
+    if (!this.refreshToken) {
+      return Promise.resolve({
+        ok: false,
+        error: new Error("No refresh token is stored."),
+        refused: false,
+      });
+    }
     if (!this.refreshPromise) {
-      const refreshToken = this.refreshToken;
+      const sent = this.refreshToken;
       this.refreshPromise = axios
-        .post<{ success: true; accessToken: string; refreshToken: string }>(
+        .post<RefreshSessionResponse>(
           `${this.baseURL}/auth/request-new-access-token`,
-          { refreshToken }
+          { refreshToken: sent }
         )
-        .then((res) => {
+        .then((res): RefreshOutcome => {
+          // The tokens changed while the refresh was in flight (a sign-in, a
+          // sign-out, setTokens): don't overwrite them with the old session's.
+          if (this.refreshToken !== sent) {
+            return {
+              ok: false,
+              error: new Error("The session changed during the refresh."),
+              refused: false,
+            };
+          }
           const { accessToken, refreshToken: rotated } = res.data;
           // The server ROTATES the refresh token on every refresh (with reuse
           // detection): the presented token is revoked and a new one returned.
@@ -198,13 +317,89 @@ export class SublayHttpClient {
           // and trips reuse detection — destroying the whole session family.
           if (rotated) this.setTokens({ accessToken, refreshToken: rotated });
           else this.setAccessToken(accessToken);
-          return accessToken;
+          return { ok: true, data: res.data };
         })
-        .catch(() => null)
+        .catch((error: unknown): RefreshOutcome => {
+          const refused = isSessionRefusal(error);
+          if (refused && this.refreshToken === sent) this.clearTokens();
+          return { ok: false, error, refused };
+        })
         .finally(() => {
           this.refreshPromise = null;
         });
     }
     return this.refreshPromise;
+  }
+
+  /**
+   * The access token a request should carry in SDK-managed mode: the stored
+   * one, or a renewed one when it is expired or within a minute of expiring.
+   *
+   * When the renewal fails:
+   * - the server refused the session: the SDK has signed the user out, and
+   *   the request fails with the refresh's error;
+   * - anything else, with the token already expired: the request fails with
+   *   the refresh's error, rather than going out as a signed-out one;
+   * - anything else, with the token still valid: it goes out as-is.
+   */
+  private async tokenForRequest(): Promise<string | null> {
+    const token = this.accessToken;
+    if (!token || !this.refreshToken || this.clockUnreliable) return token;
+
+    const expiresAt = readJwtExp(token);
+    // An unreadable expiry is "don't know", not "expired": renewing on it
+    // would spend the refresh token for nothing. The 401/403 fallback stays.
+    if (expiresAt === null) return token;
+    const timeLeft = expiresAt - Date.now();
+    if (timeLeft >= EXPIRY_SKEW_MS) return token;
+
+    const expired = timeLeft <= 0;
+    if (!expired && token === this.earlyRefreshFailedFor) return token;
+
+    const outcome = await this.refreshSession();
+    if (outcome.ok) {
+      this.earlyRefreshFailedFor = null;
+      const fresh = outcome.data.accessToken;
+      if (this.isExpiringSoon(fresh)) this.clockUnreliable = true;
+      return fresh;
+    }
+    if (outcome.refused || expired) throw outcome.error;
+    this.earlyRefreshFailedFor = token;
+    return token;
+  }
+
+  /**
+   * Host-managed mode: the token `getToken` returns, sent as-is. The SDK can't
+   * renew it, so an expired one gets a console warning (once per token): it
+   * would quietly turn requests into signed-out ones where sign-in is
+   * optional. It isn't refused, because the only evidence is the device
+   * clock, and a wrong clock would block every request.
+   */
+  private async readHostToken(): Promise<string | null | undefined> {
+    const token = await this.getToken?.();
+    if (token && token !== this.warnedExpiredHostToken) {
+      const expiresAt = readJwtExp(token);
+      if (expiresAt !== null && expiresAt <= Date.now()) {
+        this.warnedExpiredHostToken = token;
+        console.warn(
+          "Sublay: getToken returned an expired access token. Where sign-in " +
+            "is optional the server treats the request as signed out. Return " +
+            "a token that is still valid (renew it before it expires)."
+        );
+      }
+    }
+    return token;
+  }
+
+  private isExpiringSoon(token: string): boolean {
+    const expiresAt = readJwtExp(token);
+    return expiresAt !== null && expiresAt - Date.now() < EXPIRY_SKEW_MS;
+  }
+
+  /** A newly stored token that reads as valid means the clock is right again. */
+  private noteNewAccessToken(token: string): void {
+    if (this.clockUnreliable && !this.isExpiringSoon(token)) {
+      this.clockUnreliable = false;
+    }
   }
 }

@@ -312,13 +312,10 @@ describe("authGate — pre-emptive expiry refresh", () => {
     expect(refresher).toHaveBeenCalledTimes(1);
   });
 
-  it("treats a REJECTING refresher as a failed rotation, not a failed request", async () => {
-    // Unguarded, the rejection propagates out of `getAuthorizedToken` and
-    // rejects the axios REQUEST interceptor — killing the request before it is
-    // sent, which is strictly worse than the pre-gate behaviour where a refresh
-    // failure only cost one retry. No refresher rejects today, but all three
-    // callers share this single-flight promise, so one `.unwrap()` added
-    // anywhere would fail every request in the app.
+  it("sends a still-valid token as-is when the refresher rejects", async () => {
+    // The refreshers throw on failure, and they share one single-flight
+    // promise: a token with seconds left still works, so its request must not
+    // fail just because a renewal did.
     const refresher = vi.fn(async () => {
       throw new Error("refresh endpoint exploded");
     });
@@ -382,6 +379,102 @@ describe("authGate — pre-emptive expiry refresh", () => {
     syncAuthGate({ accessToken: null, initialized: true });
 
     await expect(getAuthorizedToken(null)).resolves.toBeNull();
+    expect(refresher).not.toHaveBeenCalled();
+  });
+});
+
+describe("authGate — a token that can't be used and can't be renewed", () => {
+  it("fails the request with the refresher's error when the token has expired", async () => {
+    const failure = Object.assign(new Error("Network Error"), { status: undefined });
+    const refresher = vi.fn(async () => {
+      throw failure;
+    });
+
+    armAuthGate();
+    setAuthGateRefresher(refresher);
+    syncAuthGate({ accessToken: jwtExpiringIn(-60), initialized: true });
+
+    await expect(getAuthorizedToken(null)).rejects.toBe(failure);
+  });
+
+  it("tries an expired token's renewal again on the next request", async () => {
+    const fresh = jwtExpiringIn(1800);
+    const refresher = vi
+      .fn<() => Promise<string | undefined>>()
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockResolvedValueOnce(fresh);
+
+    armAuthGate();
+    setAuthGateRefresher(refresher);
+    syncAuthGate({ accessToken: jwtExpiringIn(-60), initialized: true });
+
+    await expect(getAuthorizedToken(null)).rejects.toThrow("Network Error");
+    await expect(getAuthorizedToken(null)).resolves.toBe(fresh);
+    expect(refresher).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries the renewal again once a still-valid token whose renewal failed has expired", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const token = jwtExpiringIn(10);
+      const fresh = jwtExpiringIn(1800);
+      const refresher = vi
+        .fn<() => Promise<string | undefined>>()
+        .mockRejectedValueOnce(new Error("Service Unavailable"))
+        .mockResolvedValueOnce(fresh);
+
+      armAuthGate();
+      setAuthGateRefresher(refresher);
+      syncAuthGate({ accessToken: token, initialized: true });
+
+      await expect(getAuthorizedToken(null)).resolves.toBe(token);
+
+      vi.setSystemTime(Date.now() + 20_000);
+
+      await expect(getAuthorizedToken(null)).resolves.toBe(fresh);
+      expect(refresher).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails the request when the session ended during the renewal, even with seconds left", async () => {
+    // `renewSessionThunk` signs the user out on a refusal: the store sync
+    // clears the token before the refresher's rejection reaches the gate.
+    const refusal = new Error("Refresh token revoked");
+    const refresher = vi.fn(async () => {
+      syncAuthGate({ accessToken: null, initialized: true });
+      throw refusal;
+    });
+
+    armAuthGate();
+    setAuthGateRefresher(refresher);
+    syncAuthGate({ accessToken: jwtExpiringIn(10), initialized: true });
+
+    await expect(getAuthorizedToken(null)).rejects.toBe(refusal);
+    await expect(getAuthorizedToken(null)).resolves.toBeNull();
+    expect(refresher).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails with a plain error when the refresher resolves nothing for an expired token", async () => {
+    const refresher = vi.fn(async () => undefined);
+
+    armAuthGate();
+    setAuthGateRefresher(refresher);
+    syncAuthGate({ accessToken: jwtExpiringIn(-60), initialized: true });
+
+    await expect(getAuthorizedToken(null)).rejects.toThrow("Could not renew the session.");
+  });
+
+  it("sends an expired token as before when no refresh token is held", async () => {
+    const refresher = vi.fn(async () => "unused");
+    const expired = jwtExpiringIn(-60);
+
+    armAuthGate();
+    setAuthGateRefresher(refresher);
+    syncAuthGate({ accessToken: expired, initialized: true, hasRefreshToken: false });
+
+    await expect(getAuthorizedToken(null)).resolves.toBe(expired);
     expect(refresher).not.toHaveBeenCalled();
   });
 });

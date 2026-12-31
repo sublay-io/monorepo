@@ -122,9 +122,16 @@ describe("renewSessionThunk", () => {
     const pending = store.dispatch(renewSessionThunk({ projectId: "project-1" }));
     await Promise.resolve();
     store.dispatch(setTokens({ accessToken: "other-access", refreshToken: "other-refresh" }));
-    const refusal = Object.assign(new Error("No"), { status: 401, code: "auth/token-reuse-detected" });
+    // Shaped like a real axios refusal, so the thunk does read it as a refusal
+    // and only the changed refresh token stops the teardown.
+    const refusal = Object.assign(new Error("Request failed with status code 401"), {
+      isAxiosError: true,
+      response: { status: 401, data: { error: "No", code: "auth/token-reuse-detected" } },
+      toJSON: () => ({}),
+    });
     reject(refusal);
-    await pending;
+    const result = await pending;
+    expect((result.meta as { credentialRejected?: boolean }).credentialRejected).toBe(true);
 
     const { auth } = store.getState().sublay;
     expect(auth.accessToken).toBe("other-access");

@@ -174,6 +174,41 @@ describe("SublayHttpClient — renewing the access token before a request", () =
       expect(sent).toEqual([undefined]);
     });
 
+    it.each([
+      ["a sign-out", (client: SublayHttpClient) => client.clearTokens(), null, null],
+      [
+        "a sign-in",
+        (client: SublayHttpClient) =>
+          client.setTokens({ accessToken: "other-access", refreshToken: "refresh-other" }),
+        "other-access",
+        "refresh-other",
+      ],
+    ])(
+      "doesn't store the old session's rotated tokens after %s during the refresh",
+      async (_label, change, accessAfter, refreshAfter) => {
+        const { client, onAuthChange } = makeClient(jwt(-60));
+        okAdapter(client);
+        let resolve!: (value: unknown) => void;
+        jest.spyOn(axios, "post").mockReturnValue(
+          new Promise((r) => {
+            resolve = r;
+          }) as never
+        );
+
+        const request = client.projectInstance.get("/a");
+        await new Promise((r) => setTimeout(r, 0));
+        change(client);
+        resolve({ data: { accessToken: jwt(1800, "rotated"), refreshToken: "refresh-rotated" } });
+
+        await expect(request).rejects.toThrow("The session changed during the refresh.");
+        expect(client.getAccessToken()).toBe(accessAfter);
+        expect(client.getRefreshToken()).toBe(refreshAfter);
+        expect(onAuthChange).not.toHaveBeenCalledWith(
+          expect.objectContaining({ refreshToken: "refresh-rotated" })
+        );
+      }
+    );
+
     it("doesn't sign out a session that replaced the refused one mid-flight", async () => {
       const { client } = makeClient(jwt(-60));
       okAdapter(client);
@@ -243,6 +278,29 @@ describe("SublayHttpClient — renewing the access token before a request", () =
       expect(refresh).toHaveBeenCalledTimes(1);
       expect(sent).toEqual([`Bearer ${token}`, `Bearer ${token}`]);
     });
+  });
+
+  it("tries the renewal again once a still-valid token whose renewal failed has expired", async () => {
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "setTimeout", "queueMicrotask"] });
+    try {
+      const token = jwt(10);
+      const fresh = jwt(1800, "fresh");
+      const { client } = makeClient(token);
+      const { sent } = okAdapter(client);
+      const refresh = jest
+        .spyOn(axios, "post")
+        .mockRejectedValueOnce(new Error("Network Error"))
+        .mockResolvedValueOnce({ data: { accessToken: fresh, refreshToken: "refresh-b" } });
+
+      await client.projectInstance.get("/a");
+      jest.setSystemTime(Date.now() + 20_000);
+      await client.projectInstance.get("/b");
+
+      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(sent).toEqual([`Bearer ${token}`, `Bearer ${fresh}`]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   describe("a wrong device clock", () => {

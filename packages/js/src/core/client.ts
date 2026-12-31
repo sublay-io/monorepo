@@ -63,8 +63,9 @@ const EXPIRY_SKEW_MS = 60_000;
 /**
  * Requests that send the refresh token in their body. They read it before the
  * request goes out, so renewing the access token in between would rotate the
- * refresh token under them: sign-out would then end the old session while the
- * rotated one lives on, and a manual refresh would race the SDK's own.
+ * refresh token under them and they would send a spent one: a manual refresh
+ * would race the SDK's own (reuse detection), and sign-out would spend a
+ * rotation for nothing. Neither needs a valid access token.
  */
 const NO_EARLY_REFRESH_PATHS = [
   "/auth/request-new-access-token",

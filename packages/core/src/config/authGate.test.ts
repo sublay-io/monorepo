@@ -413,6 +413,31 @@ describe("authGate — a token that can't be used and can't be renewed", () => {
     expect(refresher).toHaveBeenCalledTimes(2);
   });
 
+  it("tries the renewal again once a still-valid token whose renewal failed has expired", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const token = jwtExpiringIn(10);
+      const fresh = jwtExpiringIn(1800);
+      const refresher = vi
+        .fn<() => Promise<string | undefined>>()
+        .mockRejectedValueOnce(new Error("Service Unavailable"))
+        .mockResolvedValueOnce(fresh);
+
+      armAuthGate();
+      setAuthGateRefresher(refresher);
+      syncAuthGate({ accessToken: token, initialized: true });
+
+      await expect(getAuthorizedToken(null)).resolves.toBe(token);
+
+      vi.setSystemTime(Date.now() + 20_000);
+
+      await expect(getAuthorizedToken(null)).resolves.toBe(fresh);
+      expect(refresher).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails the request when the session ended during the renewal, even with seconds left", async () => {
     // `renewSessionThunk` signs the user out on a refusal: the store sync
     // clears the token before the refresher's rejection reaches the gate.

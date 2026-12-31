@@ -1,4 +1,11 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import type {
+  BaseQueryFn,
+  FetchArgs,
+  FetchBaseQueryError,
+  FetchBaseQueryMeta,
+} from "@reduxjs/toolkit/query/react";
+import { isSublayError } from "../../errors/SublayError";
 import { BASE_URL } from "../../config/axios";
 import { getAuthorizedToken } from "../../config/authGate";
 import { serializeQueryParams } from "../../utils/queryParams";
@@ -14,7 +21,40 @@ interface StateWithSublay {
 }
 
 // Base query that uses the current project context and auth
-const createBaseQuery = () => {
+const createBaseQuery = (): BaseQueryFn<
+  string | FetchArgs,
+  unknown,
+  FetchBaseQueryError,
+  {},
+  FetchBaseQueryMeta
+> => {
+  const baseQuery = createFetchBaseQuery();
+  // `prepareHeaders` rejects when the access token has expired and couldn't be
+  // renewed, or the server refused the session (the user is then signed out):
+  // the request isn't sent. Report that as the query's error, in the shape of
+  // the refresh's own response, rather than letting RTK treat it as a crash.
+  return async (args, api, extraOptions) => {
+    try {
+      return await baseQuery(args, api, extraOptions);
+    } catch (error) {
+      if (!isSublayError(error)) throw error;
+      const { status, body, code, message } = error as {
+        status?: number;
+        body?: unknown;
+        code?: string;
+        message: string;
+      };
+      if (typeof status === "number") {
+        return {
+          error: { status, data: body ?? { error: message, ...(code ? { code } : {}) } },
+        };
+      }
+      return { error: { status: "CUSTOM_ERROR", error: message } };
+    }
+  };
+};
+
+const createFetchBaseQuery = () => {
   return fetchBaseQuery({
     baseUrl: BASE_URL,
     // `null` and `undefined` params are left out (the default would send

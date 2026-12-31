@@ -12,7 +12,7 @@ import {
   signOutThunk,
   changePasswordThunk,
   setPasswordThunk,
-  requestNewAccessTokenThunk
+  renewSessionThunk
 } from '../../store/slices/authThunks';
 import useProject from '../projects/useProject';
 import type { ImageSlotUpload } from '../../utils/uploads';
@@ -257,7 +257,10 @@ export default function useAuth(): UseAuthValues {
       throw new SublayError("No projectId available.");
     }
 
-    const result = await dispatch(requestNewAccessTokenThunk({ projectId }));
+    // `renewSessionThunk`: when the server refuses the session, the user is
+    // signed out (see the thunk). Every automatic refresh goes through here
+    // too: the axios interceptor's fallback and the AI-answer stream.
+    const result = await dispatch(renewSessionThunk({ projectId }));
 
     // Guard on the payload, and THROW on failure.
     //
@@ -267,7 +270,7 @@ export default function useAuth(): UseAuthValues {
     // a successful call that simply had nothing to do. Every other action on
     // this hook throws on failure; this one now agrees with them.
     if (
-      requestNewAccessTokenThunk.fulfilled.match(result) &&
+      renewSessionThunk.fulfilled.match(result) &&
       result.payload
     ) {
       return result.payload;

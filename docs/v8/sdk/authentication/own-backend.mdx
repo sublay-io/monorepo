@@ -11,7 +11,7 @@ This is for apps where Sublay signs users in (built-in auth or OAuth). With [Ext
 
 An access token is a JWT, and decoding it shows the user's id in `sub`. Don't trust that: anyone can make a JWT carrying another user's id, and your server has no way to check Sublay's signature. Always send the token to Sublay and use the user it answers with.
 
-Sublay's answer is also stricter than the token: a token whose session has ended (the user signed out, changed their password, or was deleted) is refused right away, even before it expires.
+Sublay's answer is also stricter than the token: a token whose session has ended (the user signed out, reset their password, or was deleted) is refused right away, even before it expires.
 
 ## 1. Send the Token From the Frontend
 
@@ -34,6 +34,7 @@ export function SubmitScore({ score }: { score: number }) {
     if (!accessToken) return; // not signed in
     let res = await post(accessToken);
     if (res.status === 401 && (await res.clone().json()).reason === "expired") {
+      // Throws when the session has ended; the user is then signed out.
       res = await post(await requestNewAccessToken());
     }
     console.log(res.status);
@@ -124,7 +125,7 @@ What the answers mean for your server:
 ## Things to Know
 
 - **Every check asks Sublay.** Nothing is cached, so a sign-out or deletion shows on the next request. Add your own short cache if you need fewer calls; a cached answer misses sign-outs until it expires.
-- **Rate limit.** 6000 checks per 5 minutes per IP address.
+- **Rate limit.** 6000 checks per 5 minutes per IP address. Every user's request counts against your server's IP, so a busy backend shares that budget across all of its users; past it, checks get `429 request/rate-limited`.
 - **Monthly active users.** An active answer counts the user as active this month, as your server acts for them. Past the project's monthly active users limit, a user not yet counted this month gets `429 project/quota-reached`, as they would on Sublay's own API.
 - **Keep the service key on your server.** Verify Access Token refuses a user's token as the caller (`403 auth/elevated-auth-required`).
 

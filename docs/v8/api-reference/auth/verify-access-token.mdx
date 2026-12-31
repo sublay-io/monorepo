@@ -12,7 +12,7 @@ description: "Check which user an access token belongs to, from your own backend
 
 Tells your own backend which Sublay user sent a request. Your app's frontend sends its access token to your server (as `Authorization: Bearer <token>`, for example), and your server sends it here with your service key. Sublay answers with the signed-in user, or says the token isn't active. Only a service key may call it, so the endpoint can't be used to test tokens from a browser.
 
-The check is stricter than Sublay's own API, which checks only the token's signature and expiry: the token's session must also still exist, so a sign-out takes effect on the next check, not when the token expires. Every call asks Sublay; nothing is cached. See [Your Own Backend](/v8/sdk/authentication/own-backend) for the whole setup.
+The check is stricter than most of Sublay's own API, which checks only the token's signature and expiry (see [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends)): the token's session must also still exist, so a sign-out takes effect on the next check, not when the token expires. Every call asks Sublay; nothing is cached. See [Your Own Backend](/v8/sdk/authentication/own-backend) for the whole setup.
 
 ## Body Parameters
 
@@ -28,7 +28,7 @@ A token is active when all of these hold:
 - It hasn't expired. Access tokens last 30 minutes.
 - Its session still exists. A session ends on sign-out, a password change or reset, a spent refresh token used again, and the other cases in [When a Session Ends](/v8/api-reference/authentication#when-a-session-ends).
 - The user still exists.
-- The project's **Require email verification before sign-in** setting doesn't apply to the user. While it is on, an account with a password and an unconfirmed email is not active, as its next token refresh would be refused.
+- The project's **Require email verification before sign-in** setting doesn't apply to the user. While it is on, an account with a password and an unconfirmed email is not active, as its next token refresh would be refused. Accounts connected to [your own login](/v8/api-reference/auth/verify-external-user) (an `external` connection) are exempt.
 
 A suspended user is active: `user.suspensions` lists the suspensions in force, and your backend decides what a suspended user may do.
 

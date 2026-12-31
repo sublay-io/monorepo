@@ -183,9 +183,11 @@ Moderation/rules: `handleSpaceReport` (one handler for entity, comment and chat 
 
 `fetchNotifications`, `fetchUnreadNotificationsCount`, `markNotificationAsRead`, `markAllNotificationsAsRead`. All take `actingUserId`.
 
-### 12. Auth Module (9 functions)
+### 12. Auth Module (10 functions)
 
-`signUp`, `signIn`, `signOut`, `requestNewAccessToken`, `verifyExternalUser`, `requestPasswordReset`, `resetPassword`, `verifyEmail`, `sendVerificationEmail`
+`signUp`, `signIn`, `signOut`, `requestNewAccessToken`, `verifyExternalUser`, `verifyAccessToken`, `requestPasswordReset`, `resetPassword`, `verifyEmail`, `sendVerificationEmail`
+
+`verifyAccessToken({ accessToken })` asks Sublay which user an access token belongs to (`{ active: true, user: AuthUser, sessionId, expiresAt }` or `{ active: false, reason }`), with no caching. `sublayAuth(sublay)` (`src/middleware/sublayAuth.ts`, exported from the root) is the Express middleware built on it: sets `req.sublayUser` or answers `401 { error, reason }`; when Sublay can't answer it calls `next(new SublayAuthError(...))`, which keeps only Sublay's status and code (an axios error would carry the service key in `config`). It types its `req`/`res` structurally, so the package needs no `express` dependency.
 
 ### 13. Hosted Apps Module (1 function)
 

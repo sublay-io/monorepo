@@ -243,6 +243,13 @@ export type {
   RequestNewAccessTokenResponse,
 } from "./modules/auth/requestNewAccessToken";
 export type {
+  VerifyAccessTokenProps,
+  VerifyAccessTokenResponse,
+  VerifyAccessTokenInactiveReason,
+} from "./modules/auth/verifyAccessToken";
+export { sublayAuth, SublayAuthError } from "./middleware/sublayAuth";
+export type { SublayAuthRefusalReason } from "./middleware/sublayAuth";
+export type {
   SearchContentProps,
   ContentSearchResult,
   ContentSearchChatMessage,

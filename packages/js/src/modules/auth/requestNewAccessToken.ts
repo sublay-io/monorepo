@@ -19,15 +19,26 @@ export interface RequestNewAccessTokenResponse {
 }
 
 /**
- * Manually rotate the access token. In SDK-managed mode the SDK refreshes
- * automatically on a 401/403 with no error `code` (a missing or expired access
- * token), so this is rarely needed directly; it's exposed for parity and for
+ * Manually rotate the access token. In SDK-managed mode the SDK renews the
+ * access token itself before it expires (and again on a 401/403 with no error
+ * `code`), so this is rarely needed directly; it's exposed for parity and for
  * host-managed callers that own their own refresh flow.
+ *
+ * With no `refreshToken` passed, the stored one is used, through the same
+ * single refresh the SDK runs on its own, so a manual call and an automatic
+ * one never send the same refresh token twice. If the server refuses it (the
+ * session ended), the SDK clears its tokens and calls `onAuthChange(null)`.
  */
 export async function requestNewAccessToken(
   client: SublayHttpClient,
   data?: RequestNewAccessTokenProps
 ): Promise<RequestNewAccessTokenResponse> {
+  if (!data?.refreshToken && client.getRefreshToken()) {
+    const outcome = await client.refreshSession();
+    if (!outcome.ok) throw outcome.error;
+    return outcome.data as RequestNewAccessTokenResponse;
+  }
+
   const refreshToken = data?.refreshToken ?? client.getRefreshToken();
   if (!refreshToken) {
     throw new Error(

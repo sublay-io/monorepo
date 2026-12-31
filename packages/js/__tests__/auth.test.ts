@@ -1,3 +1,4 @@
+import axios from "axios";
 import { SublayHttpClient } from "../src/core/client";
 import {
   changePassword,
@@ -437,16 +438,50 @@ describe("js-sdk auth — request shaping", () => {
     );
   });
 
-  it("requestNewAccessToken falls back to the SDK's stored refresh token when none is provided", async () => {
+  it("requestNewAccessToken falls back to the SDK's stored refresh token, through the SDK's single refresh", async () => {
     const { client, projectInstance } = makeRealClient({
       accessToken: "at1",
       refreshToken: "rt-stored",
     });
+    const post = jest
+      .spyOn(axios, "post")
+      .mockResolvedValue({ data: { accessToken: "at2", refreshToken: "rt2" } });
     await requestNewAccessToken(client);
-    expect(projectInstance.post).toHaveBeenCalledWith(
-      "/auth/request-new-access-token",
+    expect(post).toHaveBeenCalledWith(
+      "https://api.sublay.io/v8/p1/auth/request-new-access-token",
       { refreshToken: "rt-stored" }
     );
+    expect(projectInstance.post).not.toHaveBeenCalled();
+  });
+
+  it("requestNewAccessToken shares one refresh with a refresh already in flight", async () => {
+    const { client } = makeRealClient({
+      accessToken: "at1",
+      refreshToken: "rt-stored",
+    });
+    const post = jest
+      .spyOn(axios, "post")
+      .mockResolvedValue({ data: { accessToken: "at2", refreshToken: "rt2" } });
+    const automatic = client.refreshSession();
+    await requestNewAccessToken(client);
+    await automatic;
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("requestNewAccessToken rejects with the refresh's error and signs out when the server refuses the session", async () => {
+    const onAuthChange = jest.fn();
+    const client = new SublayHttpClient({
+      projectId: "p1",
+      initialTokens: { accessToken: "at1", refreshToken: "rt-dead" },
+      onAuthChange,
+    });
+    const refusal = Object.assign(new Error("refused"), {
+      response: { status: 401, data: { code: "auth/token-reuse-detected" } },
+    });
+    jest.spyOn(axios, "post").mockRejectedValue(refusal);
+    await expect(requestNewAccessToken(client)).rejects.toBe(refusal);
+    expect(client.getRefreshToken()).toBeNull();
+    expect(onAuthChange).toHaveBeenCalledWith(null);
   });
 
   it("requestNewAccessToken throws when there is no refresh token available", async () => {
@@ -753,12 +788,12 @@ describe("js-sdk auth — response mapping", () => {
   });
 
   it("requestNewAccessToken returns response.data and persists the rotated refresh token", async () => {
-    const { client, projectInstance } = makeRealClient({
+    const { client } = makeRealClient({
       accessToken: "at-old",
       refreshToken: "rt-old",
     });
     const result = { accessToken: "at-new", refreshToken: "rt-new" };
-    projectInstance.post.mockResolvedValueOnce({ data: result });
+    jest.spyOn(axios, "post").mockResolvedValueOnce({ data: result });
 
     await expect(requestNewAccessToken(client)).resolves.toEqual(result);
     expect(client.getAccessToken()).toBe("at-new");
@@ -766,12 +801,12 @@ describe("js-sdk auth — response mapping", () => {
   });
 
   it("requestNewAccessToken updates only the access token when no rotated refresh token is returned", async () => {
-    const { client, projectInstance } = makeRealClient({
+    const { client } = makeRealClient({
       accessToken: "at-old",
       refreshToken: "rt-old",
     });
     const result = { accessToken: "at-new" };
-    projectInstance.post.mockResolvedValueOnce({ data: result });
+    jest.spyOn(axios, "post").mockResolvedValueOnce({ data: result });
 
     await expect(requestNewAccessToken(client)).resolves.toEqual(result);
     expect(client.getAccessToken()).toBe("at-new");

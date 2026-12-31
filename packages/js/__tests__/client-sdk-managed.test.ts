@@ -156,17 +156,40 @@ describe("SublayHttpClient — SDK-managed mode (default, no getToken)", () => {
     });
   });
 
-  it("rejects the original 403 when the refresh call fails", async () => {
+  it("rejects with the refresh's error, keeping the tokens, when the refresh fails without reaching the server", async () => {
+    const onAuthChange = jest.fn();
     const client = new SublayHttpClient({
       projectId: "proj1",
       initialTokens: { accessToken: "stale-token", refreshToken: "refresh-a" },
+      onAuthChange,
     });
     stubRefreshableAdapter(client);
-    jest.spyOn(axios, "post").mockRejectedValue(new Error("network fail"));
+    const networkError = new Error("network fail");
+    jest.spyOn(axios, "post").mockRejectedValue(networkError);
 
-    await expect(client.projectInstance.get("/a")).rejects.toMatchObject({
-      response: { status: 403 },
+    await expect(client.projectInstance.get("/a")).rejects.toBe(networkError);
+    expect(client.getRefreshToken()).toBe("refresh-a");
+    expect(onAuthChange).not.toHaveBeenCalled();
+  });
+
+  it("signs out and rejects with the refresh's error when the server refuses the session", async () => {
+    const onAuthChange = jest.fn();
+    const client = new SublayHttpClient({
+      projectId: "proj1",
+      initialTokens: { accessToken: "stale-token", refreshToken: "refresh-a" },
+      onAuthChange,
     });
+    stubRefreshableAdapter(client);
+    const refusal = axiosErrorWithStatus(403, {
+      error: "Refresh token mismatch",
+      code: "auth/refresh-token-mismatch",
+    });
+    jest.spyOn(axios, "post").mockRejectedValue(refusal);
+
+    await expect(client.projectInstance.get("/a")).rejects.toBe(refusal);
+    expect(client.getAccessToken()).toBeNull();
+    expect(client.getRefreshToken()).toBeNull();
+    expect(onAuthChange).toHaveBeenCalledWith(null);
   });
 
   it("rejects the original 403 without attempting a refresh when there is no refresh token", async () => {

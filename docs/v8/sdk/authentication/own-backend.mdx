@@ -48,7 +48,7 @@ export function SubmitScore({ score }: { score: number }) {
 
 ### Express
 
-The `sublayAuth` middleware from `@sublay/node` does the check for each request. With an active token it sets `req.sublayUser` and runs your handler; otherwise it answers `401 { "error": "Sign in required.", "reason": "<reason>" }` and your handler never runs. `reason` is `"missing"` when the request has no `Authorization: Bearer <token>` header, or the reason Sublay gave. When Sublay can't answer (no network, a wrong service key, a rate limit), a `SublayAuthError` goes to `next(err)`, so your Express error handler answers it (Express's default answers `500`). It carries only `sublayStatus` and `sublayCode`, never the request that failed, so logging it can't leak your service key or the user's token. `@sublay/node` doesn't depend on Express; with `@types/express` installed, `req.sublayUser` is typed as an `AuthUser`.
+The `sublayAuth` middleware from `@sublay/node` does the check for each request. With an active token it sets `req.sublayUser` and runs your handler; otherwise it answers `401 { "error": "Sign in required.", "reason": "<reason>" }` and your handler never runs. `reason` is `"missing"` when the request has no `Authorization: Bearer <token>` header, or the reason Sublay gave. When Sublay can't answer (no network, a wrong service key, a rate limit, or `429 project/quota-reached` for a user past the project's monthly active users limit), a `SublayAuthError` goes to `next(err)`, so your Express error handler answers it (Express's default answers `500`). It carries only `sublayStatus` and `sublayCode` (map `project/quota-reached` to your own answer there if you want the user to see it), never the request that failed, so logging it can't leak your service key or the user's token. `@sublay/node` doesn't depend on Express; with `@types/express` installed, `req.sublayUser` is typed as an `AuthUser`.
 
 ```typescript
 import express, { type Request, type Response } from "express";
@@ -106,8 +106,14 @@ export async function POST(request: Request) {
     return Response.json({ error: "Sign in required.", reason: "missing" }, { status: 401 });
   }
 
-  const sublay = await getSublay();
-  const result = await sublay.auth.verifyAccessToken({ accessToken });
+  let result;
+  try {
+    const sublay = await getSublay();
+    result = await sublay.auth.verifyAccessToken({ accessToken });
+  } catch {
+    // Don't log the error itself: an SDK error carries the request, service key included.
+    return Response.json({ error: "Couldn't check the sign-in. Try again." }, { status: 502 });
+  }
   if (!result.active) {
     return Response.json({ error: "Sign in required.", reason: result.reason }, { status: 401 });
   }

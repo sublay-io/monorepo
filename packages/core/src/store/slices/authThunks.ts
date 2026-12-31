@@ -860,8 +860,17 @@ export const renewSessionThunk = createAsyncThunk<
       ? (result.payload ?? sdkRejection("Failed to request a new access token"))
       : sdkRejection("Failed to request a new access token");
 
+    // Signing out a running session wants proof the SESSION was refused: every
+    // refusal the refresh route sends carries an `auth/...` code. A 403 that
+    // isn't about the session (a proxy page, a project-level gate) has another
+    // code or none, and leaves the user signed in.
+    const sessionRefused =
+      credentialRejected &&
+      typeof payload.code === "string" &&
+      payload.code.startsWith("auth/");
+
     const state = getState() as RootState;
-    if (credentialRejected && sent && state.sublay.auth.refreshToken === sent) {
+    if (sessionRefused && sent && state.sublay.auth.refreshToken === sent) {
       // Mark the account before the teardown clears the pointer to it, and
       // land signed-out with the account entries intact: the same ending as a
       // stored session refused at launch. `signedOut` stops a later launch
@@ -880,7 +889,7 @@ export const renewSessionThunk = createAsyncThunk<
       dispatch(setSignedOut(true));
     }
 
-    return rejectWithValue(payload, { credentialRejected });
+    return rejectWithValue(payload, { credentialRejected: sessionRefused });
   }
 );
 

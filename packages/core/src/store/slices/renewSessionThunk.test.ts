@@ -99,6 +99,21 @@ describe("renewSessionThunk", () => {
     expect(accounts.signedOut).toBe(false);
   });
 
+  it.each([
+    ["a 403 with no code (a proxy page)", 403, undefined],
+    ["a 403 with a non-auth code", 403, { code: "database/tables-not-available" }],
+  ])("keeps the session on %s", async (_label, status, data) => {
+    const store = seedSignedIn();
+    mockAxiosPublic().mockError("post", status, data);
+
+    const result = await store.dispatch(renewSessionThunk({ projectId: "project-1" }));
+
+    expect(renewSessionThunk.rejected.match(result)).toBe(true);
+    expect((result.meta as { credentialRejected?: boolean }).credentialRejected).toBe(false);
+    expect(store.getState().sublay.auth.user).toEqual({ id: "user-1" });
+    expect(store.getState().sublay.accounts.signedOut).toBe(false);
+  });
+
   it("signs nobody out when there is no refresh token to renew with", async () => {
     const store = makeSublayStore();
     store.dispatch(setUser({ id: "user-1" } as AuthUser));

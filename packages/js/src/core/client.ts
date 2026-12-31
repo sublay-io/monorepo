@@ -61,29 +61,44 @@ type RefreshOutcome =
 const EXPIRY_SKEW_MS = 60_000;
 
 /**
- * Requests that send the refresh token in their body. They read it before the
- * request goes out, so renewing the access token in between would rotate the
- * refresh token under them and they would send a spent one: a manual refresh
- * would race the SDK's own (reuse detection), and sign-out would spend a
- * rotation for nothing. Neither needs a valid access token.
+ * Requests the early renewal skips:
+ * - sign-out and request-new-access-token send the refresh token in their
+ *   body. They read it before the request goes out, so renewing in between
+ *   would rotate it under them and they would send a spent one;
+ * - the rest start a new session or work without one. Renewing the old
+ *   session first would spend a rotation (and count the old user as active
+ *   this month) for nothing, and a dead or unreachable old session would make
+ *   the new sign-in fail before it is sent.
  */
 const NO_EARLY_REFRESH_PATHS = [
   "/auth/request-new-access-token",
   "/auth/sign-out",
+  "/auth/sign-in",
+  "/auth/sign-up",
+  "/auth/verify-external-user",
+  "/auth/request-password-reset",
+  "/auth/reset-password",
+  "/auth/verify-email",
+  "/oauth/authorize",
 ];
 
 /**
  * A refresh the server refused: the refresh token is expired, revoked, reused,
- * or its user is gone. Anything else (no network, a 5xx, a 429) says nothing
- * about the session, so the tokens are kept.
+ * or its user is gone. Every such answer is a 401/403 (or a 404
+ * `auth/user-not-found`) with an `auth/...` code. Anything else (no network, a
+ * 5xx, a 429, a 403 from a proxy or a project-level gate) says nothing about
+ * the session, so the tokens are kept.
  */
 function isSessionRefusal(error: unknown): boolean {
   const response = (
     error as { response?: { status?: number; data?: { code?: unknown } } }
   )?.response;
   const status = response?.status;
-  if (status === 401 || status === 403) return true;
-  return status === 404 && response?.data?.code === "auth/user-not-found";
+  const code = response?.data?.code;
+  if (status === 401 || status === 403) {
+    return typeof code === "string" && code.startsWith("auth/");
+  }
+  return status === 404 && code === "auth/user-not-found";
 }
 
 function pathOf(url: string | undefined): string {

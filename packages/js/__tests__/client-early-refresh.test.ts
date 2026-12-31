@@ -378,6 +378,47 @@ describe("SublayHttpClient — renewing the access token before a request", () =
     });
   });
 
+  describe("requests that start a new session or need none", () => {
+    it.each([
+      "/auth/sign-in",
+      "/auth/sign-up",
+      "/auth/verify-external-user",
+      "/auth/request-password-reset",
+      "/auth/reset-password",
+      "/auth/verify-email",
+      "/oauth/authorize",
+    ])("%s goes out without renewing a dead old session first", async (path) => {
+      const { client, onAuthChange } = makeClient(jwt(-60));
+      const { adapter } = okAdapter(client);
+      const refresh = jest
+        .spyOn(axios, "post")
+        .mockRejectedValue(axiosErrorWithStatus(429, { code: "project/quota-reached" }));
+
+      await client.projectInstance.post(path, {});
+
+      expect(refresh).not.toHaveBeenCalled();
+      expect(adapter).toHaveBeenCalledTimes(1);
+      expect(onAuthChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("what counts as the server refusing the session", () => {
+    it.each([
+      ["a 403 with no code (a proxy page)", axiosErrorWithStatus(403, "<html>Forbidden</html>")],
+      ["a 403 with a non-auth code", axiosErrorWithStatus(403, { code: "database/tables-not-available" })],
+      ["a 401 with no code", axiosErrorWithStatus(401)],
+    ])("keeps the session on %s", async (_label, error) => {
+      const { client, onAuthChange } = makeClient(jwt(-60));
+      okAdapter(client);
+      jest.spyOn(axios, "post").mockRejectedValue(error);
+
+      await expect(client.projectInstance.get("/entities")).rejects.toBe(error);
+
+      expect(client.getRefreshToken()).toBe("refresh-a");
+      expect(onAuthChange).not.toHaveBeenCalled();
+    });
+  });
+
   describe("askContent (fetch, outside axios)", () => {
     it("renews an expired token before opening the stream", async () => {
       const fresh = jwt(1800, "fresh");

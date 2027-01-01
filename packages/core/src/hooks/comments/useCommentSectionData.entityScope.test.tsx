@@ -795,6 +795,8 @@ describe("C10 — the EntityProvider has nothing to show", () => {
     act(() => result.current.setContextEntity!(null));
     await waitFor(() => expect(result.current.section.entity).toBeFalsy());
     expect(result.current.section.comments).toEqual([]);
+    expect(result.current.section.loading).toBe(false);
+    expect(result.current.section.hasMore).toBe(false);
 
     // Then loading again (undefined): nothing comes back.
     act(() => result.current.setContextEntity!(undefined));

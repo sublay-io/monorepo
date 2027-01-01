@@ -1440,9 +1440,11 @@ export function useCommentSectionDataInternal(
     highlightedComment,
     highlightedCommentLoading,
 
-    loading: entityError ? false : loading,
+    // With no entity because the provider has none, nothing is loading
+    // and there is nothing more to load.
+    loading: entityError || contextSaysNothing ? false : loading,
     error: entityError ?? error,
-    hasMore,
+    hasMore: contextSaysNothing ? false : hasMore,
     submittingComment: submittingCommentState,
     createError,
 

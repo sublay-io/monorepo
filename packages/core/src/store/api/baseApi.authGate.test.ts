@@ -175,4 +175,24 @@ describe("baseApi prepareHeaders — auth gate", () => {
       error: "Network Error",
     });
   });
+
+  it("keeps an SDK-side code when a different user's session replaced the refused one", async () => {
+    armAuthGate();
+    setAuthGateRefresher(async () => {
+      const { SublayError } = await import("../../errors/SublayError");
+      throw new SublayError("The session ended.", { code: "sdk/session-user-changed" });
+    });
+    syncAuthGate({ accessToken: jwtExpiringIn(-60), initialized: true });
+
+    const result = await dispatchFetchUser();
+
+    const error = "error" in result ? result.error : undefined;
+    expect(error).toEqual({
+      status: "CUSTOM_ERROR",
+      error: "The session ended.",
+      data: { code: "sdk/session-user-changed" },
+    });
+    const { toSublayError } = await import("../../errors/SublayError");
+    expect(toSublayError(error).code).toBe("sdk/session-user-changed");
+  });
 });

@@ -260,7 +260,8 @@ export function sublayErrorFromResponse({
  * - an HTTP error response: `message` is the body's `error`, plus its `code`
  *   and `param` and the response `status`;
  * - anything else (a network error, a thrown `Error`, a string): `message` is
- *   taken from it, with no `code`. An aborted request keeps its `name`
+ *   taken from it, with no `code` (except an RTK Query `CUSTOM_ERROR` whose
+ *   `data.code` the SDK set). An aborted request keeps its `name`
  *   (`"AbortError"` or `"CanceledError"`).
  *
  * `cause` is set to `err`.
@@ -324,7 +325,14 @@ export function toSublayError(err: unknown): SublayError {
       nonEmptyString((err as { message?: unknown }).message) ??
       nonEmptyString((err as { error?: unknown }).error) ??
       UNKNOWN_ERROR_MESSAGE;
-    const error = new SublayError(message, { cause: err });
+    // RTK Query's `CUSTOM_ERROR` carries an SDK-side code in `data.code`
+    // (the base query puts it there).
+    const data = (err as { status?: unknown; data?: unknown }).status ===
+      "CUSTOM_ERROR"
+      ? (err as { data?: unknown }).data
+      : undefined;
+    const code = isPlainObject(data) ? nonEmptyString(data.code) : undefined;
+    const error = new SublayError(message, { cause: err, code });
     // An aborted request stays recognisable as one: `name` stays
     // `"AbortError"` (fetch, RTK Query) or `"CanceledError"` (axios).
     const name = (err as { name?: unknown }).name;

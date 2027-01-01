@@ -39,7 +39,7 @@ Users **earn** reputation from what they do and how others react. The amounts ar
 |---|---|---|
 | An entity is created or, for a draft, published | Its author | +5 |
 | A comment is created | Its author | +2 |
-| Someone [reacts](/v8/data-models/reaction#reactiontype) to an entity or comment | Its author | `love` +2; `upvote`, `like`, `wow` and `funny` +1; `sad` and `angry` 0; `downvote` −1 |
+| Someone else [reacts](/v8/data-models/reaction#reactiontype) to an entity or comment | Its author | `love` +2; `upvote`, `like`, `wow` and `funny` +1; `sad` and `angry` 0; `downvote` −1 |
 | A reaction is changed to another type | The author | The old amount is taken back and the new one applied |
 | A reaction is removed | The author | The amount is taken back |
 | An entity is deleted, in any [deletion mode](/v8/api-reference/entities/delete-entity#deletion-modes) | Its author | −5 (nothing for a draft) |
@@ -54,9 +54,8 @@ These change nobody's reputation:
 - Deleting an entity in soft or ghost mode leaves the points for its comments in place.
 - Deleting a user removes their reactions from the counts, but the authors keep what those reactions gave them.
 - A moderator removing an entity or comment, a block, a ban or a suspension.
+- A user's reaction to their own entity or comment, including one a service key adds as the author with `actingUserId`: added, changed or removed. It still counts in `reactionCounts`.
 - Reactions on chat messages.
-
-A user's reactions to their own content count like anyone else's.
 
 Reputation can also be **given**, by another user (a transfer out of their own bucket) or by your app (a mint, which can be negative). Each of those is recorded as a [ReputationGrant](/v8/data-models/reputation-grant), so the history of grants can be listed while earned reputation can't. The `reputation` bundle always includes grants. See the [Reputation grants guide](/v8/sdk/reputation/overview).
 

@@ -8,7 +8,6 @@ import * as Connections from "./modules/connections";
 import * as Entities from "./modules/entities";
 import * as Events from "./modules/events";
 import * as Follows from "./modules/follows";
-import * as HostedApps from "./modules/hosted-apps";
 import * as Push from "./modules/push";
 import * as Reports from "./modules/reports";
 import * as Reputation from "./modules/reputation";
@@ -42,7 +41,6 @@ export class SublayClient {
   public entities: BoundModule<typeof Entities>;
   public events: BoundModule<typeof Events>;
   public follows: BoundModule<typeof Follows>;
-  public hostedApps: BoundModule<typeof HostedApps>;
   public push: BoundModule<typeof Push>;
   public reports: BoundModule<typeof Reports>;
   public reputation: BoundModule<typeof Reputation>;
@@ -67,7 +65,6 @@ export class SublayClient {
     this.entities = bindModule(Entities, this.http);
     this.events = bindModule(Events, this.http);
     this.follows = bindModule(Follows, this.http);
-    this.hostedApps = bindModule(HostedApps, this.http);
     this.push = bindModule(Push, this.http);
     this.reports = bindModule(Reports, this.http);
     this.reputation = bindModule(Reputation, this.http);

@@ -1,24 +1,5 @@
-import { fetchHostedApp } from "../src/modules/hosted-apps";
 import { createReport, fetchModeratedReports } from "../src/modules/reports";
 import { makeClient } from "./helpers/mockClient";
-
-describe("node-sdk hostedApps — request shaping", () => {
-  it("fetchHostedApp hits the internal axios instance, not projectInstance", async () => {
-    const { client, internalInstance, projectInstance } = makeClient();
-    await fetchHostedApp(client, { appId: "app1" });
-    expect(internalInstance.get).toHaveBeenCalledWith("/hosted-apps/app1");
-    expect(projectInstance.get).not.toHaveBeenCalled();
-  });
-});
-
-describe("node-sdk hostedApps — response mapping", () => {
-  it("fetchHostedApp returns response.data", async () => {
-    const { client, internalInstance } = makeClient();
-    const app = { id: "app1", name: "My App" };
-    internalInstance.get.mockResolvedValueOnce({ data: app });
-    await expect(fetchHostedApp(client, { appId: "app1" })).resolves.toEqual(app);
-  });
-});
 
 describe("node-sdk reports — request shaping", () => {
   it("createReport posts the full body to /reports", async () => {

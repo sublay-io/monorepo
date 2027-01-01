@@ -80,6 +80,12 @@ const SIGNED_TOKEN_TIMEOUT_MS = 15_000;
 
 const SESSION_CHANGED_MESSAGE = "The session changed during the refresh.";
 
+/**
+ * The `code` of the error a request fails with when the session ended and
+ * `getSignedToken` signed in a different user.
+ */
+export const SESSION_USER_CHANGED_CODE = "sdk/session-user-changed";
+
 export const SESSION_USER_CHANGED_MESSAGE =
   "The session ended, and your app signed in a different user. The request was not sent.";
 
@@ -445,7 +451,9 @@ export class SublayHttpClient {
     if (refusedUserId && newUserId !== refusedUserId) {
       return {
         ok: false,
-        error: new Error(SESSION_USER_CHANGED_MESSAGE),
+        error: Object.assign(new Error(SESSION_USER_CHANGED_MESSAGE), {
+          code: SESSION_USER_CHANGED_CODE,
+        }),
         refused: true,
       };
     }

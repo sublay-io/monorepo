@@ -100,9 +100,10 @@ describe("SublayHttpClient — getSignedToken after a refused session", () => {
       }),
     });
 
-    await expect(client.projectInstance.post("/entities", {})).rejects.toThrow(
-      SESSION_USER_CHANGED_MESSAGE
-    );
+    await expect(client.projectInstance.post("/entities", {})).rejects.toMatchObject({
+      message: SESSION_USER_CHANGED_MESSAGE,
+      code: "sdk/session-user-changed",
+    });
     expect(sent).toEqual([]);
     expect(client.getRefreshToken()).toBe("refresh-user-2");
   });

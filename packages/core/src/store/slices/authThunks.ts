@@ -52,6 +52,7 @@ import type {
 } from "../../interfaces/EmailVerification";
 import { toSublayError } from "../../errors/SublayError";
 import { SublayError } from "../../errors/SublayError";
+import { SDK_ERROR_CODES } from "../../errors/sdkErrorCodes";
 
 // Account-management endpoints (change/set password, confirm account deletion)
 // run behind requireUserAuth on the server. The shared default axios instance
@@ -992,9 +993,13 @@ export const renewSessionThunk = createAsyncThunk<
             setAccountNeedsReauth({ userId: refusedAccountId, needsReauth: true })
           );
         }
-        return rejectWithValue(sdkRejection(SESSION_USER_CHANGED_MESSAGE), {
-          credentialRejected: true,
-        });
+        return rejectWithValue(
+          {
+            ...sdkRejection(SESSION_USER_CHANGED_MESSAGE),
+            code: SDK_ERROR_CODES.sessionUserChanged,
+          },
+          { credentialRejected: true }
+        );
       }
 
       // Something else took over the session while recovering: leave it be.

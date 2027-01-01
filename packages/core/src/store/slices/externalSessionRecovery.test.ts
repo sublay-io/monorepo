@@ -127,7 +127,10 @@ describe("renewSessionThunk with getSignedToken", () => {
     const result = await renew(store);
 
     expect(renewSessionThunk.rejected.match(result)).toBe(true);
-    expect(result.payload).toMatchObject({ message: SESSION_USER_CHANGED_MESSAGE });
+    expect(result.payload).toMatchObject({
+      message: SESSION_USER_CHANGED_MESSAGE,
+      code: "sdk/session-user-changed",
+    });
     const { auth, accounts } = store.getState().sublay;
     expect(auth.user).toEqual({ id: "user-2" });
     expect(auth.refreshToken).toBe("refresh-3");

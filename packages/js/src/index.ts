@@ -116,6 +116,7 @@ function bindModule<
 }
 
 export type { ClientConfig, AuthTokens } from "./core/client";
+export { SESSION_USER_CHANGED_CODE } from "./core/client";
 export type {
   FetchOrCreateEntityByForeignIdProps,
   FetchOrCreateEntityByForeignIdResult,

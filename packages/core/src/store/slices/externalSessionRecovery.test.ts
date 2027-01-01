@@ -174,6 +174,8 @@ describe("renewSessionThunk with getSignedToken", () => {
     expect(renewSessionThunk.rejected.match(result)).toBe(true);
     expect(store.getState().sublay.auth.user).toBeNull();
     expect(store.getState().sublay.accounts.signedOut).toBe(true);
+    // Not exchanged, so the provider may still try it.
+    expect(wasSignedTokenExchanged("expired-jwt")).toBe(false);
   });
 
   it("doesn't ask the app when the refresh failed for another reason", async () => {
@@ -279,6 +281,19 @@ describe("renewSessionThunk with getSignedToken", () => {
   });
 });
 
+function seedStoredOnly(extraAccounts: string[] = []) {
+  const store = makeSublayStore();
+  store.dispatch(setTokens({ accessToken: null as never, refreshToken: "refresh-1" }));
+  const accounts: Record<string, ReturnType<typeof accountEntry>> = {
+    "user-1": { ...accountEntry("user-1"), refreshToken: "refresh-1" },
+  };
+  for (const id of extraAccounts) accounts[id] = accountEntry(id);
+  store.dispatch(
+    setAccountMap({ activeAccountId: "user-1", accounts, deviceIdentifier: null }),
+  );
+  return store;
+}
+
 describe("initializeAuthThunk with getSignedToken", () => {
   it("replaces a refused stored session at launch", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -307,6 +322,55 @@ describe("initializeAuthThunk with getSignedToken", () => {
     expect(auth.initialized).toBe(true);
     expect(accounts.signedOut).toBe(false);
     expect(accounts.accounts["user-1"].needsReauth).not.toBe(true);
+  });
+
+  it.each([
+    ["a different user", () => session("user-2", 3)],
+    ["the fresh token refused", () => async () => {
+      throw axiosRefusal(401, "auth/invalid-token");
+    }],
+  ])("at launch with %s", async (label, verify) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = seedStoredOnly();
+    setSignedTokenSource(async () => "signed-jwt");
+    routePosts({
+      "/auth/request-new-access-token": refused,
+      "/auth/verify-external-user": verify(),
+    });
+
+    await store.dispatch(initializeAuthThunk({ projectId: "project-1" }));
+
+    const { auth, accounts } = store.getState().sublay;
+    expect(accounts.accounts["user-1"].needsReauth).toBe(true);
+    if (label === "a different user") {
+      expect(auth.user).toEqual({ id: "user-2" });
+      expect(accounts.signedOut).toBe(false);
+    } else {
+      expect(auth.user).toBeNull();
+      expect(accounts.signedOut).toBe(true);
+      expect(accounts.activeAccountId).toBeNull();
+    }
+    expect(auth.initialized).toBe(true);
+  });
+
+  it("at launch, a new user at the account limit: no sign-out recorded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = seedStoredOnly(["user-2", "user-3", "user-4", "user-5"]);
+    setSignedTokenSource(async () => "signed-jwt");
+    routePosts({
+      "/auth/request-new-access-token": refused,
+      "/auth/verify-external-user": session("user-6", 3),
+      "/auth/sign-out": async () => ({ success: true }),
+    });
+
+    await store.dispatch(initializeAuthThunk({ projectId: "project-1" }));
+
+    const { auth, accounts } = store.getState().sublay;
+    expect(auth.user).toBeNull();
+    expect(accounts.signedOut).toBe(false);
+    expect(accounts.activeAccountId).toBe("user-1");
+    expect(accounts.accountLimitReached).toBe(true);
+    expect(accounts.accounts["user-1"].needsReauth).toBe(true);
   });
 
   it("doesn't ask the app when nothing is stored", async () => {

@@ -880,7 +880,6 @@ function recoverExternalSession({
     }
     if (!token) return { kind: "none" };
 
-    markSignedTokenExchanged(token);
     const verified = await dispatch(
       verifyExternalUserThunk({
         projectId,
@@ -890,6 +889,7 @@ function recoverExternalSession({
     );
 
     if (verifyExternalUserThunk.fulfilled.match(verified)) {
+      markSignedTokenExchanged(token);
       const accessToken: string | undefined = verified.payload?.accessToken;
       const userId: string | undefined = verified.payload?.user?.id;
       if (!accessToken || !userId) return { kind: "none" };

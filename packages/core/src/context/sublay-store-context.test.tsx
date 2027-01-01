@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import axiosPublic from "../config/axios";
 import {
@@ -70,6 +70,14 @@ describe("SublayStoreProvider", () => {
 });
 
 describe("SublayStoreProvider getSignedToken", () => {
+  // An earlier test registered an AccountManager on the shared store, and
+  // nothing unregisters one: mark it ready so start-up isn't held.
+  beforeEach(() => {
+    act(() => {
+      sublayStore.dispatch(setAccountsReady(true));
+    });
+  });
+
   afterEach(() => {
     resetSignedTokenSource();
     vi.restoreAllMocks();
@@ -93,12 +101,17 @@ describe("SublayStoreProvider getSignedToken", () => {
     await expect(requestSignedToken()).resolves.toBe("jwt-2");
     expect(first).not.toHaveBeenCalled();
 
+    // Let this provider's own start-up finish, so it doesn't land in the next test.
+    await waitFor(() => expect(sublayStore.getState().sublay.auth.initialized).toBe(true));
     unmount();
     expect(hasSignedTokenSource()).toBe(false);
   });
 
-  it("doesn't exchange a signedToken the SDK already exchanged itself", async () => {
+  it("doesn't exchange a signedToken the SDK already exchanged into the current session", async () => {
     markSignedTokenExchanged("jwt-1");
+    act(() => {
+      sublayStore.dispatch(setInitialized(true));
+    });
     const post = vi.spyOn(axiosPublic, "post");
 
     const { result } = renderHook(() => useSublaySelector(selectInitialized), {
@@ -114,6 +127,26 @@ describe("SublayStoreProvider getSignedToken", () => {
       await Promise.resolve();
     });
     expect(post).not.toHaveBeenCalled();
-    expect(result.current).toBe(false);
+    expect(result.current).toBe(true);
+  });
+
+  it("still starts up with that token when nothing is initialized", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    markSignedTokenExchanged("jwt-1");
+    const post = vi
+      .spyOn(axiosPublic, "post")
+      .mockRejectedValue(Object.assign(new Error("offline"), { isAxiosError: true }));
+
+    renderHook(() => useSublaySelector(selectInitialized), {
+      wrapper: ({ children }) => (
+        <SublayStoreProvider projectId="test-project" signedToken="jwt-1">
+          {children}
+        </SublayStoreProvider>
+      ),
+    });
+
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][0]).toMatch(/verify-external-user$/);
+    await waitFor(() => expect(sublayStore.getState().sublay.auth.initialized).toBe(true));
   });
 });

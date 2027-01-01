@@ -11,10 +11,7 @@ import { SublayContext } from "./sublay-context";
 import useProjectData from "../hooks/projects/useProjectData";
 import useAuthGate from "../hooks/auth/useAuthGate";
 import useSignedTokenSource from "../hooks/auth/useSignedTokenSource";
-import {
-  wasSignedTokenExchanged,
-  type SignedTokenSource,
-} from "../config/signedTokenSource";
+import type { SignedTokenSource } from "../config/signedTokenSource";
 
 export interface SublayIntegrationProviderProps {
   children: ReactNode;
@@ -63,11 +60,6 @@ const AuthInitializer: React.FC<{
 
     // If an AccountManager registered, wait until it signals ready
     if (accountManagerRegistered && !accountsReady) return;
-
-    // A token the SDK already exchanged itself (the app passed what its
-    // `getSignedToken` returned back in as the prop): exchanging it again
-    // would start a second session for nothing.
-    if (wasSignedTokenExchanged(signedToken)) return;
 
     // Either: no AccountManager (core-only user) OR AccountManager is ready
     dispatch(initializeAuthThunk({ projectId, signedToken }));

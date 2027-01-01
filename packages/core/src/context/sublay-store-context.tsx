@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Provider } from "react-redux";
 import { sublayStore } from "../store";
 import type { ReactNode } from "react";
 import { useSublayDispatch, useSublaySelector } from "../store/hooks";
 import { initializeAuthThunk } from "../store/slices/authThunks";
+import { selectInitialized } from "../store/slices/authSlice";
 import {
   selectAccountsReady,
   selectAccountManagerRegistered,
@@ -41,6 +42,11 @@ const AuthInitializer: React.FC<{
   const accountsReady = useSublaySelector(selectAccountsReady);
   const accountManagerRegistered = useSublaySelector(selectAccountManagerRegistered);
   const [hasWaitedForManager, setHasWaitedForManager] = useState(false);
+  // Read inside the effect, not a dependency: flipping to true must not
+  // re-run the bootstrap.
+  const initialized = useSublaySelector(selectInitialized);
+  const initializedRef = useRef(initialized);
+  initializedRef.current = initialized;
 
   // Holds outbound requests until the bootstrap below settles. `children` still
   // render immediately — only the requests wait.
@@ -59,10 +65,10 @@ const AuthInitializer: React.FC<{
     // If an AccountManager registered, wait until it signals ready
     if (accountManagerRegistered && !accountsReady) return;
 
-    // A token the SDK already exchanged itself (the app passed what its
-    // `getSignedToken` returned back in as the prop): exchanging it again
-    // would start a second session for nothing.
-    if (wasSignedTokenExchanged(signedToken)) return;
+    // A token the SDK already exchanged itself, into the session it holds
+    // now (the app passed what its `getSignedToken` returned back in as the
+    // prop): exchanging it again would start a second session for nothing.
+    if (initializedRef.current && wasSignedTokenExchanged(signedToken)) return;
 
     // Either: no AccountManager (core-only user) OR AccountManager is ready
     dispatch(initializeAuthThunk({ projectId, signedToken }));

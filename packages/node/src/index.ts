@@ -426,3 +426,11 @@ export type {
   ImageListUpload,
   FileListUpload,
 } from "./core/formData";
+export type {
+  CheckSlugAvailabilityProps,
+  CheckSlugAvailabilityResponse,
+} from "./modules/spaces/checkSlugAvailability";
+export type {
+  CheckUsernameAvailabilityProps,
+  CheckUsernameAvailabilityResponse,
+} from "./modules/users/checkUsernameAvailability";

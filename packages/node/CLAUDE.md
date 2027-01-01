@@ -53,7 +53,6 @@ src/
 │   ├── spaces/             # client.spaces
 │   ├── search/             # client.search
 │   ├── auth/               # client.auth
-│   ├── hosted-apps/        # client.hostedApps
 │   ├── collections/        # client.collections      (service-key actingUserId)
 │   ├── connections/        # client.connections      (service-key actingUserId)
 │   ├── follows/            # client.follows          (service-key actingUserId)
@@ -189,11 +188,7 @@ Moderation/rules: `handleSpaceReport` (one handler for entity, comment and chat 
 
 `verifyAccessToken({ accessToken })` asks Sublay which user an access token belongs to (`{ active: true, user: AuthUser, sessionId, expiresAt }` or `{ active: false, reason }`), with no caching. `sublayAuth(sublay)` (`src/middleware/sublayAuth.ts`, exported from the root) is the Express middleware built on it: sets `req.sublayUser` or answers `401 { error, reason }`; when Sublay can't answer it calls `next(new SublayAuthError(...))`, which keeps only Sublay's status and code (an axios error would carry the service key in `config`). It types its `req`/`res` structurally, so the package needs no `express` dependency.
 
-### 13. Hosted Apps Module (1 function)
-
-`fetchHostedApp` — fetches hosted app configuration (uses the internal axios instance).
-
-### 14. Storage Module (5 functions)
+### 13. Storage Module (5 functions)
 
 File and image uploads, plus read/delete and fresh links. `uploadFile`, `uploadImage`, `fetchFile`,
 `deleteFile`, `refreshFileLinks`.
@@ -221,7 +216,7 @@ File and image uploads, plus read/delete and fresh links. `uploadFile`, `uploadI
   answers 404 like a missing one. **Delete follows "the owner acts"**: a file with an owner is deleted only as that owner (`actingUserId`
   required, 400 `storage/missing-user-id` without it), an app-owned file only by a key naming nobody.
 
-### 15. Chat Module (22 functions)
+### 14. Chat Module (22 functions)
 
 Conversations, messages, members, reactions, read state, and reporting.
 
@@ -249,7 +244,7 @@ Reactions: `toggleReaction`, `fetchReactions` · Read state: `markAsRead`
   `handleSpaceReport`. Both moderation routes require `actingUserId`, held to
   that user's moderator role in the space.
 
-### 16. Push Notifications Module (1 function)
+### 15. Push Notifications Module (1 function)
 
 `send` — `{ userIds: string[], title: string, body: string, data?: Record<string, any> }`
 plus optional rich-payload fields, each mapped to whichever platform(s) support

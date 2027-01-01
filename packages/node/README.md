@@ -7,7 +7,7 @@
 
 Server-side Node.js SDK for Sublay. For backends, server actions, webhook handlers, scheduled jobs, and any other server-side code that needs to talk to the Sublay API with admin-level scope.
 
-Exposes a single `SublayClient` with module namespaces for `auth`, `comments`, `entities`, `hostedApps`, `search`, `spaces`, and `users`.
+Exposes a single `SublayClient` with module namespaces for `auth`, `comments`, `entities`, `search`, `spaces`, and `users`.
 
 ```bash
 npm install @sublay/node

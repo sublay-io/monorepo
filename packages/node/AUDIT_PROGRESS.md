@@ -133,7 +133,7 @@ All endpoints require user identity. Files kept in place for future re-enablemen
 - `entities` — all remaining functions valid
 - `search` — all functions valid (all `no key needed`)
 - `collections` — unmounted (all endpoints user-scoped)
-- `hostedApps` — valid
+- `hostedApps` — removed (called an internal route outside the v8 API)
 - `oauth` — unmounted (browser-only flow)
 - `spaces` — done (getSpaceConversation removed; userId wired up across 5 functions; server service-key support added)
 - `storage` — unmounted (all endpoints user-scoped)

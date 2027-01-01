@@ -32,8 +32,6 @@ import {
 } from "@sublay/react-js";
 
 // The username rules, checked before asking the server.
-const USERNAME_RULE = /^[\p{L}0-9_-]{3,30}$/u;
-
 export function EditProfilePage() {
   const { user } = useUser();
   if (!user) return <p>Sign in to edit your profile.</p>;
@@ -56,15 +54,14 @@ function EditProfileForm({ user }: { user: AuthUser }) {
   useEffect(() => {
     setUsernameNote(null);
     if (!usernameChanged || typed === "") return;
-    if (!USERNAME_RULE.test(typed)) {
-      setUsernameNote("Use 3 to 30 letters, numbers, _ or -.");
-      return;
-    }
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const available = await checkUsername({ username: typed });
-        if (!cancelled) setUsernameNote(available ? "Available" : "Already taken");
+        const result = await checkUsername({ username: typed });
+        if (cancelled) return;
+        if (result.available) setUsernameNote("Available");
+        else if (result.reason === "taken") setUsernameNote("Already taken");
+        else setUsernameNote(result.message); // The rule the name breaks
       } catch {
         if (!cancelled) setUsernameNote("Couldn't check the name right now.");
       }

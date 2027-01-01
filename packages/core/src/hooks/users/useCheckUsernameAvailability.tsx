@@ -8,7 +8,17 @@ export interface CheckUsernameAvailabilityProps {
   username: string;
 }
 
-function useCheckUsernameAvailability(): (props: CheckUsernameAvailabilityProps) => Promise<boolean> {
+/**
+ * The answer from `GET /users/check-username`: `available: true`, or why not. `"invalid"`
+ * means saving would refuse the name, and `message` says which rule it breaks
+ * (the same text saving gives; decide by `reason`, not by the wording).
+ */
+export type CheckUsernameAvailabilityResponse =
+  | { available: true }
+  | { available: false; reason: "taken" }
+  | { available: false; reason: "invalid"; message: string };
+
+function useCheckUsernameAvailability(): (props: CheckUsernameAvailabilityProps) => Promise<CheckUsernameAvailabilityResponse> {
   const { projectId } = useProject();
 
   const checkUsernameAvailability = useCallback(
@@ -21,11 +31,11 @@ function useCheckUsernameAvailability(): (props: CheckUsernameAvailabilityProps)
         throw new SublayError("Please specify a username");
       }
 
-      const response = await axios.get<{ available: boolean }>(`/${projectId}/users/check-username`, {
+      const response = await axios.get<CheckUsernameAvailabilityResponse>(`/${projectId}/users/check-username`, {
         params: { username },
       });
 
-      return response.data.available;
+      return response.data;
     },
     [projectId]
   );

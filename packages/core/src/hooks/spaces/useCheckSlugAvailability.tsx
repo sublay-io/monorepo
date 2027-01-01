@@ -7,7 +7,17 @@ export interface CheckSlugAvailabilityProps {
   slug: string;
 }
 
-function useCheckSlugAvailability(): (props: CheckSlugAvailabilityProps) => Promise<boolean> {
+/**
+ * The answer from `GET /spaces/check-slug`: `available: true`, or why not. `"invalid"`
+ * means saving would refuse the name, and `message` says which rule it breaks
+ * (the same text saving gives; decide by `reason`, not by the wording).
+ */
+export type CheckSlugAvailabilityResponse =
+  | { available: true }
+  | { available: false; reason: "taken" }
+  | { available: false; reason: "invalid"; message: string };
+
+function useCheckSlugAvailability(): (props: CheckSlugAvailabilityProps) => Promise<CheckSlugAvailabilityResponse> {
   const { projectId } = useProject();
   const axios = useAxiosPrivate();
 
@@ -21,12 +31,12 @@ function useCheckSlugAvailability(): (props: CheckSlugAvailabilityProps) => Prom
         throw new SublayError("Please specify a slug");
       }
 
-      const response = await axios.get<{ available: boolean }>(
+      const response = await axios.get<CheckSlugAvailabilityResponse>(
         `/${projectId}/spaces/check-slug`,
         { params: { slug } }
       );
 
-      return response.data.available;
+      return response.data;
     },
     [projectId, axios]
   );

@@ -1,7 +1,7 @@
 ---
 title: "Check Slug Availability"
 api: "GET /v8/:projectId/spaces/check-slug"
-description: "Check whether a space slug is available in the project"
+description: "Check whether a space slug can be used: allowed by the slug rules and not taken in the project"
 ---
 
 | Request | `GET /v8/:projectId/spaces/check-slug` |
@@ -10,17 +10,17 @@ description: "Check whether a space slug is available in the project"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Tells whether a space in the project already uses a slug, for live feedback in a form that creates or renames a space. It answers for the slug as it would be stored: trimmed and in lowercase, so `Design` and `design` are the same slug. Every space counts, private ones included.
+Tells whether a slug can be used, for live feedback in a form that creates or renames a space. It reads the slug as it would be stored: trimmed and in lowercase, so `Design` and `design` are the same slug. A slug can't be used when:
 
-It checks only that the slug is free, not that it's a valid one. [Create Space](/v8/api-reference/spaces/create-space) and [Update Space](/v8/api-reference/spaces/update-space) can still refuse a slug that is `available` here:
+- **It breaks the [slug rules](/v8/data-models/space#slugs-and-short-ids)** (3–50 letters and numbers, with single hyphens or underscores between them). The answer says `reason: "invalid"`, with the rule in `message`: the same one [Create Space](/v8/api-reference/spaces/create-space) and [Update Space](/v8/api-reference/spaces/update-space) would refuse it with.
+- **A space in the project uses it.** The answer says `reason: "taken"`. Every space counts, private ones included, at any level.
 
-- with `400 space/invalid-body`, when it breaks the [slug rules](/v8/data-models/space#slugs-and-short-ids) (3–50 letters and numbers, with single hyphens or underscores between them);
-- with `409 space/slug-taken`, when another space took it in the meantime. Nothing reserves it.
+Nothing reserves a slug: another space can take it in the meantime, and saving then answers `409 space/slug-taken`.
 
 ## Query Parameters
 
 <ParamField query="slug" type="string" required>
-  The slug to check. A missing or blank value is refused with `400 space/invalid-query`; any other text is accepted.
+  The slug to check. A missing or blank value is refused with `400 space/invalid-query`; any other text gets an answer.
 </ParamField>
 
 ## Response
@@ -30,8 +30,26 @@ It checks only that the slug is free, not that it's a valid one. [Create Space](
 ```
 
 <ResponseField name="available" type="boolean">
-  `true` when no space in the project has this slug, `false` when one does. When a space is being edited, its own current slug is reported as taken.
+  `true` when the slug follows the slug rules and no space in the project has it; `false` otherwise. When a space is being edited, its own current slug is reported as taken.
 </ResponseField>
+
+<ResponseField name="reason" type="string">
+  Only when `available` is `false`: `"invalid"` when the slug breaks the slug rules, `"taken"` when a space has it. A slug that breaks the rules is `"invalid"` even if a space has it.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Only when `reason` is `"invalid"`: the rule the slug breaks, such as `"Slug must be at least 3 characters"`. Show it to the user as is; the wording can change, so decide what to do by `reason`.
+</ResponseField>
+
+**Example — taken:**
+```json
+{ "available": false, "reason": "taken" }
+```
+
+**Example — breaks the rules:**
+```json
+{ "available": false, "reason": "invalid", "message": "Slug must be at least 3 characters" }
+```
 
 ## Error Responses
 

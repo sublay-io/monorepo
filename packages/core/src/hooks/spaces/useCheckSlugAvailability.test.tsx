@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { act } from "@testing-library/react";
 
 import { renderHookWithAxios, resetAxiosMocks } from "../../test-utils";
+import type { CheckSlugAvailabilityResponse } from "./useCheckSlugAvailability";
 import useCheckSlugAvailability from "./useCheckSlugAvailability";
 
 afterEach(() => {
@@ -16,16 +17,36 @@ describe("useCheckSlugAvailability", () => {
 
     axiosPrivate.mockResponse("get", { available: true });
 
-    let returned: boolean | undefined;
+    let returned: CheckSlugAvailabilityResponse | undefined;
     await act(async () => {
       returned = await result.current({ slug: "design" });
     });
 
-    expect(returned).toBe(true);
+    expect(returned).toEqual({ available: true });
 
     const [call] = axiosPrivate.calls("get");
     expect(call.url).toBe("/test-project/spaces/check-slug");
     expect(call.config?.params).toEqual({ slug: "design" });
+  });
+
+  it("returns why a name isn't available, as the server sends it", async () => {
+    const { result, axiosPrivate } = renderHookWithAxios(() =>
+      useCheckSlugAvailability(),
+    );
+
+    const answer = {
+      available: false,
+      reason: "invalid",
+      message: "At least 3 characters",
+    } as const;
+    axiosPrivate.mockResponse("get", answer);
+
+    let returned: CheckSlugAvailabilityResponse | undefined;
+    await act(async () => {
+      returned = await result.current({ slug: "ab" });
+    });
+
+    expect(returned).toEqual(answer);
   });
 
   it("rejects when the server returns an error response", async () => {

@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { act } from "@testing-library/react";
 
 import { renderHookWithAxios, resetAxiosMocks } from "../../test-utils";
+import type { CheckUsernameAvailabilityResponse } from "./useCheckUsernameAvailability";
 import useCheckUsernameAvailability from "./useCheckUsernameAvailability";
 
 afterEach(() => {
@@ -16,16 +17,36 @@ describe("useCheckUsernameAvailability", () => {
 
     axiosPublic.mockResponse("get", { available: true });
 
-    let returned: boolean | undefined;
+    let returned: CheckUsernameAvailabilityResponse | undefined;
     await act(async () => {
       returned = await result.current({ username: "newuser" });
     });
 
-    expect(returned).toBe(true);
+    expect(returned).toEqual({ available: true });
 
     const [call] = axiosPublic.calls("get");
     expect(call.url).toBe("/test-project/users/check-username");
     expect(call.config?.params).toEqual({ username: "newuser" });
+  });
+
+  it("returns why a name isn't available, as the server sends it", async () => {
+    const { result, axiosPublic } = renderHookWithAxios(() =>
+      useCheckUsernameAvailability(),
+    );
+
+    const answer = {
+      available: false,
+      reason: "invalid",
+      message: "At least 3 characters",
+    } as const;
+    axiosPublic.mockResponse("get", answer);
+
+    let returned: CheckUsernameAvailabilityResponse | undefined;
+    await act(async () => {
+      returned = await result.current({ username: "ab" });
+    });
+
+    expect(returned).toEqual(answer);
   });
 
   it("rejects when the server returns an error response", async () => {

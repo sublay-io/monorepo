@@ -55,7 +55,7 @@ A stored account can stop working while it sits in the switcher. The two markers
 | Marker | Kind | What it catches |
 |--------|------|-----------------|
 | `tokenExpiresAt` | Proactive — decoded from the stored refresh token's `exp` claim, no network call | The token simply aged out. `0` means the expiry could not be read from the token, and sorts as already-expired |
-| `needsReauth` | Reactive — set when the server actually refuses that account's session: on a switch, at the restore at app launch, or on a refresh while it is the active account (the user is then signed out) | Everything expiry cannot see: reuse detection, a password change, a remote sign-out-all, an admin revocation. All of those kill the token family while `exp` is still far in the future. It is also set without a network call when the stored entry carries no usable credential at all |
+| `needsReauth` | Reactive — set when the server actually refuses that account's session: on a switch, at the restore at app launch, or on a refresh while it is the active account (the user is then signed out; with external auth and `getSignedToken`, see [When the Session Ends](/v8/sdk/authentication/external#when-the-session-ends)) | Everything expiry cannot see: reuse detection, a password change, a remote sign-out-all, an admin revocation. All of those kill the token family while `exp` is still far in the future. It is also set without a network call when the stored entry carries no usable credential at all |
 
 So treat an account as needing a new sign-in when `account.needsReauth || account.tokenExpiresAt <= Date.now()`, as the [account switcher](#a-complete-account-switcher) does.
 
@@ -397,7 +397,7 @@ So: on `accountNotFound`, re-render from `useAccounts()` (nothing happened); on 
 
 **At app launch**, the two failures part company:
 
-- **The server refused the stored credential.** The app lands **signed out with the account entries intact** — never silently switched into a different account — and that account is marked `needsReauth`, so the switcher can label it without the user having to discover it by tapping.
+- **The server refused the stored credential.** The app lands **signed out with the account entries intact** — never silently switched into a different account — and that account is marked `needsReauth`, so the switcher can label it without the user having to discover it by tapping. With external auth and `getSignedToken`, the SDK first asks your app for a fresh signed token: see [When the Session Ends](/v8/sdk/authentication/external#when-the-session-ends).
 - **The server was never reached.** Nothing is torn down, nothing is marked, and the account stays selected. Opening the app on a train does not sign anyone out; the session is restored on the next launch, or sooner by the automatic refresh on the first request that takes a `401`/`403`.
 
 See [Durable signed-out state](#durable-signed-out-state).
@@ -409,7 +409,7 @@ See [Durable signed-out state](#durable-signed-out-state).
 | Situation | `activeAccount` | `signedOut` | What happens on the next launch |
 |-----------|-----------------|-------------|---------------------------------|
 | Nothing has ever been selected | `null` | `false` | The first stored account is selected and restored |
-| The user deliberately signed out, removed the active account, deleted it, or a stored credential was **refused** at launch or while the app was running | `null` | `true` | **Nothing is auto-selected.** The app renders signed-out, and the user picks from the switcher |
+| The user deliberately signed out, removed the active account, deleted it, or a stored credential was **refused** at launch or while the app was running (unless `getSignedToken` replaced the session: [When the Session Ends](/v8/sdk/authentication/external#when-the-session-ends)) | `null` | `true` | **Nothing is auto-selected.** The app renders signed-out, and the user picks from the switcher |
 | A launch could not reach the server | unchanged | unchanged | The stored account stays selected and its session is restored |
 
 `signedOut` is read from `useAccounts()` and is persisted alongside the account map, so it survives a relaunch. It clears the moment any account is successfully activated.

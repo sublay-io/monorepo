@@ -75,7 +75,10 @@ export type {
   UseSpacePermissionsValues,
 } from "./useSpacePermissions";
 export { default as useCheckSlugAvailability } from "./useCheckSlugAvailability";
-export type { CheckSlugAvailabilityProps } from "./useCheckSlugAvailability";
+export type {
+  CheckSlugAvailabilityProps,
+  CheckSlugAvailabilityResponse,
+} from "./useCheckSlugAvailability";
 
 // Rule management hooks
 export {

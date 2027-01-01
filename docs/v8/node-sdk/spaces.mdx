@@ -579,23 +579,23 @@ await sublay.spaces.deleteSpace({
 
 ### checkSlugAvailability
 
-Checks whether a space in the project already uses a slug, for live feedback in a form. Private spaces count, and so does the space being edited: its own current slug is reported as taken.
+Checks whether a slug can be used, for live feedback in a form: it must follow the [slug rules](/v8/data-models/space#slugs-and-short-ids) and no space in the project may have it. Private spaces count, and so does the space being edited: its own current slug is reported as taken.
 
-It doesn't check that the slug is a valid one, and reserves nothing: creating or updating can still be refused with `400 space/invalid-body` or `409 space/slug-taken`.
+It reserves nothing: creating or updating can still be refused with `409 space/slug-taken`.
 
 **Endpoint:** [`GET /spaces/check-slug`](/v8/api-reference/spaces/check-slug)
 
 ```typescript
-const { available } = await sublay.spaces.checkSlugAvailability({
+const result = await sublay.spaces.checkSlugAvailability({
   slug: "photography",
 });
 ```
 
 <ParamField body="slug" type="string" required>
-  The slug to check. It is compared trimmed and in lowercase, as it would be stored. A blank one is refused with `400 space/invalid-query`.
+  The slug to check. It is compared trimmed and in lowercase, as it would be stored. An empty one is refused with `400 space/invalid-query`; one of only spaces is answered `reason: "invalid"`.
 </ParamField>
 
-**Returns:** `Promise<{ available: boolean }>`
+**Returns:** `Promise<CheckSlugAvailabilityResponse>`: `{ available: true }`, `{ available: false, reason: "taken" }`, or `{ available: false, reason: "invalid", message }` when the slug breaks the slug rules (`message` names the rule; decide by `reason`, the wording can change).
 
 ---
 

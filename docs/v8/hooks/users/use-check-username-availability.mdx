@@ -1,6 +1,6 @@
 ---
 title: "Check username availability"
-description: "Check whether a username is available before setting it"
+description: "Check whether a username can be used before setting it"
 icon: "plug"
 ---
 
@@ -12,24 +12,18 @@ icon: "plug"
 
 ## Overview
 
-`useCheckUsernameAvailability` returns a function that asks whether a user in the project already holds a username. It sends no token and works signed in or out. Use it for live feedback while a user picks a username, then save with [`useUser`](/v8/hooks/user/use-user)'s `updateUser`.
+`useCheckUsernameAvailability` returns a function that asks whether a username can be used: it must follow the username rules (3 to 30 characters, only letters, numbers, `_` and `-`) and no user in the project may hold it. It sends no token and works signed in or out. Use it for live feedback while a user picks a username, then save with [`useUser`](/v8/hooks/user/use-user)'s `updateUser`.
 
-It checks only whether the name is taken, so:
+The name is read as saving reads it: trimmed, and letter case doesn't matter, so `Ada` is taken when `ada` is.
 
-- **Check the format yourself.** A name that breaks the username rules (3 to 30 characters, only letters, numbers, `_` and `-`) can come back `true`, and saving it then fails with `user/invalid-body`.
-- **Send the name trimmed**, as it will be saved: the check doesn't trim it.
-- **The user's own current username comes back `false`.** Compare with it first.
+- **The user's own current username comes back taken.** Compare with it first.
 - **It reserves nothing.** Someone can take the name before you save; the save then rejects with `user/username-taken`.
-
-Letter case doesn't matter: `Ada` is taken when `ada` is.
 
 ## Usage Example
 
 ```tsx
 import { useEffect, useState } from "react";
 import { useCheckUsernameAvailability, useUser } from "@sublay/react-js";
-
-const USERNAME_RULE = /^[\p{L}0-9_-]{3,30}$/u;
 
 export function UsernameField() {
   const { user } = useUser();
@@ -43,14 +37,15 @@ export function UsernameField() {
   useEffect(() => {
     setNote(null);
     if (typed === "" || isOwn) return;
-    if (!USERNAME_RULE.test(typed)) {
-      setNote("Use 3 to 30 letters, numbers, _ or -.");
-      return;
-    }
     let cancelled = false;
     const timer = setTimeout(() => {
       checkAvailability({ username: typed })
-        .then((available) => !cancelled && setNote(available ? "Available" : "Already taken"))
+        .then((result) => {
+          if (cancelled) return;
+          if (result.available) setNote("Available");
+          else if (result.reason === "taken") setNote("Already taken");
+          else setNote(result.message); // The rule the name breaks
+        })
         .catch(() => !cancelled && setNote("Couldn't check the name right now."));
     }, 400);
     return () => {
@@ -78,7 +73,15 @@ The hook returns a function. That function accepts:
 
 ## Returns
 
-The function resolves to a `boolean`: `true` when no user holds the name, `false` when one does. It rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails.
+The function resolves to the endpoint's answer:
+
+| Answer | When |
+|---|---|
+| `{ available: true }` | The name follows the username rules and no user holds it |
+| `{ available: false, reason: "taken" }` | A user in the project holds it |
+| `{ available: false, reason: "invalid", message }` | It breaks the username rules; `message` names the rule, such as `"Username must be at least 3 characters"`. The wording can change, so decide by `reason` |
+
+The type is `CheckUsernameAvailabilityResponse`. The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails.
 
 ## See Also
 

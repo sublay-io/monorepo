@@ -13,6 +13,7 @@ export {
 export {
   default as useCheckUsernameAvailability,
   type CheckUsernameAvailabilityProps,
+  type CheckUsernameAvailabilityResponse,
 } from "./useCheckUsernameAvailability";
 export {
   default as useFetchUserSuggestions,

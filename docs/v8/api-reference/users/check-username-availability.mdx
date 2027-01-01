@@ -1,7 +1,7 @@
 ---
 title: "Check Username Availability"
 api: "GET /v8/:projectId/users/check-username"
-description: "Check whether a username is already taken in this project"
+description: "Check whether a username can be used: allowed by the username rules and not taken in this project"
 ---
 
 | Request | `GET /v8/:projectId/users/check-username` |
@@ -10,19 +10,19 @@ description: "Check whether a username is already taken in this project"
 | **Bundle** | None |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Checks whether a user in the project already holds a username. Anyone may call it, with or without a token; it reads nothing else and changes nothing. Use it for instant feedback while a user picks a username.
+Tells whether a username can be used, for instant feedback while a user picks one. Anyone may call it, with or without a token; it reads nothing else and changes nothing.
 
-It checks only whether the name is taken:
+It reads the name as saving does: surrounding spaces are trimmed and letter case doesn't matter, so `" Alice"` is taken when `alice` is. A name can't be used when:
 
-- **No format check.** A name that breaks the username rules (3 to 30 characters, only letters, numbers, `_` and `-`) can come back `available: true`, and saving it is then refused with `400 user/invalid-body`. Check the rules in your form too.
-- **No trimming.** Send the name as you will save it: saving trims surrounding spaces, this check doesn't, so `" ada"` can read as available while `ada` is taken.
-- **Not a reservation.** Another user can take the name before you save it; [Update User](/v8/api-reference/users/update-user) then answers `409 user/username-taken`.
-- **Your own name reads as taken.** The signed-in user's current username returns `available: false`; compare with their own before showing "taken".
+- **It breaks the username rules** (3 to 30 characters, only letters, numbers, `_` and `-`). The answer says `reason: "invalid"`, with the rule in `message`: the same one [Sign Up](/v8/api-reference/auth/sign-up) and [Update User](/v8/api-reference/users/update-user) would refuse it with.
+- **A user in the project holds it.** The answer says `reason: "taken"`. The signed-in user's own current username is taken too; compare with their own before showing it.
+
+The check reserves nothing: another user can take the name before you save it, and [Update User](/v8/api-reference/users/update-user) then answers `409 user/username-taken`.
 
 ## Query Parameters
 
 <ParamField query="username" type="string" required>
-  The username to check, without a leading `@`. Capitalization doesn't matter: usernames are stored lowercase, so `Alice` is unavailable when `alice` is taken. A missing or empty value is refused with `400 user/invalid-query`.
+  The username to check, without a leading `@`. Capitalization doesn't matter: usernames are stored lowercase, so `Alice` is unavailable when `alice` is taken. A missing or empty value is refused with `400 user/invalid-query`; a value of only spaces is answered `reason: "invalid"`.
 </ParamField>
 
 ## Response
@@ -30,7 +30,15 @@ It checks only whether the name is taken:
 On success, returns HTTP `200` with:
 
 <ResponseField name="available" type="boolean">
-  `true` if the username is not yet taken; `false` if it is already in use.
+  `true` when the name follows the username rules and no user holds it; `false` otherwise.
+</ResponseField>
+
+<ResponseField name="reason" type="string">
+  Only when `available` is `false`: `"invalid"` when the name breaks the username rules, `"taken"` when a user holds it. A name that breaks the rules is `"invalid"` even if someone holds it.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Only when `reason` is `"invalid"`: the rule the name breaks, such as `"Username must be at least 3 characters"`. Show it to the user as is; the wording can change, so decide what to do by `reason`.
 </ResponseField>
 
 **Example — available:**
@@ -40,7 +48,12 @@ On success, returns HTTP `200` with:
 
 **Example — taken:**
 ```json
-{ "available": false }
+{ "available": false, "reason": "taken" }
+```
+
+**Example — breaks the rules:**
+```json
+{ "available": false, "reason": "invalid", "message": "Username can only contain letters, numbers, underscores, and hyphens" }
 ```
 
 ## Error Responses

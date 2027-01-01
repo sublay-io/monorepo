@@ -1,6 +1,6 @@
 ---
 title: "Check slug availability"
-description: "Check whether a space slug is free to use"
+description: "Check whether a space slug can be used"
 icon: "plug"
 ---
 
@@ -12,14 +12,9 @@ icon: "plug"
 
 ## Overview
 
-`useCheckSlugAvailability` returns a function that tells whether a space in the project already uses a slug, for live feedback in a form that creates or edits a space. It works signed in or signed out.
+`useCheckSlugAvailability` returns a function that tells whether a slug can be used, for live feedback in a form that creates or edits a space. The slug must follow the [slug rules](/v8/data-models/space#slugs-and-short-ids) (3–50 letters and numbers of any alphabet, with single hyphens or underscores between them), and no space in the project may have it. It works signed in or signed out.
 
-It checks only that the slug is free, not that it is a valid one. [`useCreateSpace`](/v8/hooks/spaces/use-create-space) and [`useUpdateSpace`](/v8/hooks/spaces/use-update-space) can still refuse a slug that is free here:
-
-- with `space/invalid-body`, when it breaks the [slug rules](/v8/data-models/space#slugs-and-short-ids): 3–50 letters and numbers of any alphabet, with single hyphens or underscores between them;
-- with `space/slug-taken`, when another space took it in the meantime. Nothing reserves it.
-
-So handle both when you save, whatever this check said.
+Nothing reserves the slug: [`useCreateSpace`](/v8/hooks/spaces/use-create-space) and [`useUpdateSpace`](/v8/hooks/spaces/use-update-space) can still refuse one that was free here with `space/slug-taken`, when another space took it in the meantime. So handle that when you save, whatever this check said.
 
 ## Usage Example
 
@@ -35,17 +30,20 @@ function SlugInput({
   onChange: (slug: string) => void;
 }) {
   const checkSlugAvailability = useCheckSlugAvailability();
-  const [available, setAvailable] = useState<boolean | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const latest = useRef("");
 
   const handleBlur = async (value: string) => {
     const slug = value.trim().toLowerCase();
     latest.current = slug;
-    setAvailable(null);
+    setNote(null);
     if (!slug || slug === currentSlug) return;
     try {
       const result = await checkSlugAvailability({ slug });
-      if (latest.current === slug) setAvailable(result); // Ignore an older answer.
+      if (latest.current !== slug) return; // Ignore an older answer.
+      if (result.available) setNote("This slug is free.");
+      else if (result.reason === "taken") setNote("This slug is taken.");
+      else setNote(result.message); // The rule the slug breaks
     } catch {
       // Say nothing: saving the space checks the slug again.
     }
@@ -56,13 +54,12 @@ function SlugInput({
       <input
         defaultValue={currentSlug ?? ""}
         onChange={(e) => {
-          setAvailable(null);
+          setNote(null);
           onChange(e.target.value);
         }}
         onBlur={(e) => handleBlur(e.target.value)}
       />
-      {available === false && <p>This slug is taken.</p>}
-      {available === true && <p>This slug is free.</p>}
+      {note && <p>{note}</p>}
     </>
   );
 }
@@ -78,17 +75,19 @@ Passed to the returned function, as one object.
 
 ## Returns
 
-The function resolves to a `boolean`: `true` when no space in the project has this slug, `false` when one does. Every space counts, private ones included. When a space is being edited, its own current slug comes back as `false`, so don't check it.
+The function resolves to the endpoint's answer:
+
+| Answer | When |
+|---|---|
+| `{ available: true }` | The slug follows the slug rules and no space in the project has it |
+| `{ available: false, reason: "taken" }` | A space has it. Every space counts, private ones included. When a space is being edited, its own current slug comes back taken, so don't check it |
+| `{ available: false, reason: "invalid", message }` | It breaks the slug rules; `message` names the rule, such as `"Slug must be at least 3 characters"`. The wording can change, so decide by `reason` |
+
+The type is `CheckSlugAvailabilityResponse`.
 
 ## Error Codes
 
-The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It has no `code` when the SDK stopped the call before sending it, such as with no `slug`.
-
-| Code | Meaning |
-|---|---|
-| `space/invalid-query` | `slug` holds only whitespace |
-
-See [Check Slug Availability](/v8/api-reference/spaces/check-slug#error-responses) for the full list.
+The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror) when the request fails. An empty `slug` throws one with no `code` before anything is sent; a slug of only spaces is answered `reason: "invalid"`. See [Check Slug Availability](/v8/api-reference/spaces/check-slug#error-responses) for the endpoint's errors.
 
 ## See Also
 

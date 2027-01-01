@@ -137,21 +137,21 @@ const { data: users } = await sublay.users.fetchUserSuggestions({ query: "ali" }
 
 ### checkUsernameAvailability
 
-Checks whether a username is free: `available` is `false` when a user holds it in any case, the signed-in user included. The username is checked as sent: it isn't trimmed or checked against the username rules, so check those yourself. It reserves nothing: the update can still fail with `409 user/username-taken`.
+Checks whether a username can be used: it must follow the username rules (3 to 30 characters, only letters, numbers, `_` and `-`) and no user may hold it in any case, the signed-in user included. The name is read as saving reads it, trimmed. It reserves nothing: the update can still fail with `409 user/username-taken`.
 
 **Endpoint:** [`GET /users/check-username`](/v8/api-reference/users/check-username-availability)
 
 ```typescript
-const { available } = await sublay.users.checkUsernameAvailability({
+const result = await sublay.users.checkUsernameAvailability({
   username: "alice",
 });
 ```
 
 <ParamField body="username" type="string" required>
-  The username to check, at least 1 character.
+  The username to check, at least 1 character. Only spaces answers `reason: "invalid"`.
 </ParamField>
 
-**Returns:** `Promise<{ available: boolean }>`
+**Returns:** `Promise<CheckUsernameAvailabilityResponse>`: `{ available: true }`, `{ available: false, reason: "taken" }`, or `{ available: false, reason: "invalid", message }` when the name breaks the username rules (`message` names the rule; decide by `reason`, the wording can change).
 
 **Errors:** `400 user/invalid-query` for an empty `username`.
 

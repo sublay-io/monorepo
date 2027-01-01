@@ -18,9 +18,11 @@ import {
   WithdrawRsvpResponse,
 } from "../../interfaces/models/Event";
 import { handleError } from "../../utils/handleError";
-import { toSublayError } from "../../errors/SublayError";
+import { SublayError, toSublayError } from "../../errors/SublayError";
 import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 import { keepHeldAvatar } from "../../utils/heldAvatar";
+import { useSublaySelector } from "../../store/hooks";
+import { selectUser as selectAuthUser } from "../../store/slices/authSlice";
 
 // A short body (`{ id, status }`, `{ id, userRsvp }`) answers a caller who
 // can no longer see the event; a full event always carries its `shortId`.
@@ -75,8 +77,25 @@ export type UseEventDataProps =
     };
 
 export interface UseEventDataValues {
+  /**
+   * The event. `undefined` before the first load, `null` when there is
+   * nothing to show: a load failed (see `error`), or the event was deleted or
+   * is no longer visible to the user. While another event loads, the
+   * previous one stays until it arrives; a failed load never leaves it in
+   * place.
+   */
   event: Event | null | undefined;
   setEvent: React.Dispatch<React.SetStateAction<Event | null | undefined>>;
+  /** `true` while the event is being fetched. */
+  loading: boolean;
+  /**
+   * Why the last load failed (`event/not-found` for an event that doesn't
+   * exist or the user can't see), `null` otherwise. Only loads set it: an
+   * action that fails rejects instead. A failed reload of the event held
+   * (a new `include`) keeps it, with `error` set; any other failed load
+   * leaves `event` `null`.
+   */
+  error: SublayError | null;
   // Each action rejects with a `SublayError` when it fails:
   // `"sdk/not-loaded"` (before sending) when no event is held yet, otherwise
   // the server's error, with the event left as it was. When the provider
@@ -124,9 +143,32 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
   const includeKey = Array.isArray(include) ? include.join(",") : include;
 
   const [event, setEvent] = useState<Event | undefined | null>(eventProp);
+  // Loading from the first render when there is an id to fetch, so there's
+  // no frame that looks like neither loading nor loaded.
+  const [loading, setLoading] = useState<boolean>(!eventProp && !!eventId);
+  const [error, setError] = useState<SublayError | null>(null);
 
-  // Cache fetched events keyed by id.
-  const eventCache = useRef<Record<string, Event>>({});
+  // Cache of fetched events by id, then by the `include` they were fetched
+  // with, so going back to an `include` used before needs no request.
+  const eventCache = useRef<Record<string, Record<string, Event>>>({});
+
+  // The event carries the signed-in user's own RSVP (`userRsvp`), so it is
+  // fetched again, and the cache dropped, when the user signs in, signs out
+  // or switches accounts. An event passed in as a prop is used as given.
+  const userId = useSublaySelector(selectAuthUser)?.id ?? null;
+  const fetchedForUserRef = useRef(userId);
+  // The user and the `include` the held event was loaded with. The fetch
+  // effect loads again when either differs; a failed load keeps the held
+  // event only while it is the one asked for and this same user's.
+  const heldForUserRef = useRef(userId);
+  const heldIncludeKeyRef = useRef(includeKey ?? "");
+  // The held event, read by the fetch effect without being one of its
+  // dependencies, so a local change doesn't start another request.
+  const eventRef = useRef(event);
+  eventRef.current = event;
+  // Every run of the fetch effect bumps this, and a response only lands if
+  // no later run has happened.
+  const requestSeqRef = useRef(0);
   // Ids of events deleted here, or answered with a short body (the caller
   // can no longer see them). The fetch effect shows `null` for them instead of
   // refilling them from the cache or the server.
@@ -144,12 +186,16 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
   // now (never the one captured when the action started, so an RSVP that
   // landed meanwhile stays), and only while the hook holds that event.
   const applyEvent = useCallback((response: Event) => {
-    const cached = eventCache.current[response.id];
-    if (cached) eventCache.current[response.id] = mergeEventResponse(cached, response);
+    const byInclude = eventCache.current[response.id];
+    if (byInclude) {
+      for (const key of Object.keys(byInclude)) {
+        byInclude[key] = mergeEventResponse(byInclude[key], response);
+      }
+    }
     setEvent((current) => {
       if (!current || current.id !== response.id) return current;
       const merged = mergeEventResponse(current, response);
-      eventCache.current[response.id] = merged;
+      (eventCache.current[response.id] ??= {})[heldIncludeKeyRef.current] = merged;
       return merged;
     });
   }, []);
@@ -159,6 +205,8 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
   const markGone = useCallback((id: string) => {
     delete eventCache.current[id];
     goneIds.current.add(id);
+    // Gone is no load failure: `error` is cleared with it.
+    if (eventRef.current?.id === id) setError(null);
     setEvent((current) => (current && current.id === id ? null : current));
   }, []);
 
@@ -238,52 +286,105 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
 
   useEffect(() => {
     const handleFetchEvent = async () => {
-      if (!eventId) return;
-      if (event && event.id === eventId) return;
+      const requestSeq = ++requestSeqRef.current;
+      const include = includeKey ?? "";
+
+      if (!eventId) {
+        // An event prop (or nothing): nothing to load.
+        setLoading(false);
+        setError(null);
+        return;
+      }
+
+      const userChanged = fetchedForUserRef.current !== userId;
+      fetchedForUserRef.current = userId;
+      if (userChanged) {
+        // Loaded for the previous user: their RSVP, and what they could see.
+        eventCache.current = {};
+        goneIds.current.clear();
+      } else {
+        // Already holding this event, loaded with this `include`.
+        const held = eventRef.current;
+        if (
+          held &&
+          held.id === eventId &&
+          heldForUserRef.current === userId &&
+          heldIncludeKeyRef.current === include
+        ) {
+          setLoading(false);
+          setError(null);
+          return;
+        }
+      }
 
       // Gone (deleted or no longer visible): show nothing, never a refetch or
       // the previous id's event.
       if (goneIds.current.has(eventId)) {
-        if (event !== null) setEvent(null);
+        setEvent(null);
+        setLoading(false);
+        setError(null);
         return;
       }
 
-      if (eventCache.current[eventId]) {
-        setEvent(eventCache.current[eventId]);
+      const showLoaded = (loaded: Event) => {
+        heldForUserRef.current = userId;
+        heldIncludeKeyRef.current = include;
+        setEvent(loaded);
+        setLoading(false);
+        setError(null);
+      };
+
+      const cached = eventCache.current[eventId]?.[include];
+      if (cached) {
+        showLoaded(cached);
         return;
       }
 
+      setLoading(true);
+      setError(null);
       try {
         const fetchedEvent = await fetchEvent({
           eventId,
-          include: includeKey
-            ? (includeKey.split(",") as EventInclude[])
-            : undefined,
+          include: include ? (include.split(",") as EventInclude[]) : undefined,
         });
-        if (fetchedEvent) {
-          eventCache.current[eventId] = fetchedEvent;
-          setEvent(fetchedEvent);
-        } else {
-          setEvent(null);
-        }
+        if (requestSeq !== requestSeqRef.current) return;
+        (eventCache.current[eventId] ??= {})[include] = fetchedEvent;
+        showLoaded(fetchedEvent);
       } catch (err) {
         handleError(err, "Failed to fetch event");
+        if (requestSeq !== requestSeqRef.current) return;
+        setError(toSublayError(err));
+        setLoading(false);
+        // The held event stays only when it is the one asked for, loaded for
+        // this same user (a reload with another `include`). Anything else
+        // (another event, or one the previous account loaded) is cleared.
+        const held = eventRef.current;
+        if (!(held && held.id === eventId && heldForUserRef.current === userId)) {
+          setEvent(null);
+        }
       }
     };
 
     handleFetchEvent();
-  }, [fetchEvent, eventId, includeKey, event]);
+  }, [fetchEvent, eventId, includeKey, userId]);
 
   // Stable while its content is the same, so an object created again on every
   // render (an inline `event={{ ... }}`) isn't a change.
   const stableEventProp = useStableObject(eventProp);
   useEffect(() => {
-    if (stableEventProp) setEvent(stableEventProp);
+    if (stableEventProp) {
+      heldForUserRef.current = userId;
+      setEvent(stableEventProp);
+    }
+    // Only a new prop: the user it's held for is read when it arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stableEventProp]);
 
   return {
     event,
     setEvent,
+    loading,
+    error,
     updateEvent: handleUpdateEvent,
     deleteEvent: handleDeleteEvent,
     cancelEvent: handleCancelEvent,

@@ -1,7 +1,14 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 
-import { renderHookWithAxios, resetAxiosMocks, makeEvent, makeUser } from "../../test-utils";
+import {
+  renderHookWithAxios,
+  resetAxiosMocks,
+  makeEvent,
+  makeUser,
+  makeAuthUser,
+} from "../../test-utils";
+import { setUser } from "../../store/slices/authSlice";
 import useEventData, { type UseEventDataProps } from "./useEventData";
 
 afterEach(() => {
@@ -44,16 +51,107 @@ describe("useEventData", () => {
     expect(axiosPrivate.calls("get")).toHaveLength(0);
   });
 
-  it("does not throw and leaves event unset when the fetch fails", async () => {
+  it("is loading from the first render, and not once loaded", async () => {
+    const event = makeEvent({ id: "event-1" });
+    const { result } = renderHookWithAxios(
+      () => useEventData({ eventId: "event-1" }),
+      { beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", event) },
+    );
+    expect(result.current.loading).toBe(true);
+
+    await waitFor(() => expect(result.current.event).toEqual(event));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("an event that isn't found: null, with the not-found error", async () => {
     const { result } = renderHookWithAxios(
       () => useEventData({ eventId: "event-1" }),
       {
         beforeRender: ({ axiosPrivate }) =>
-          axiosPrivate.mockError("get", 500, { message: "Internal error" }),
+          axiosPrivate.mockError("get", 404, { code: "event/not-found" }),
       },
     );
 
-    await waitFor(() => expect(result.current.event).toBeUndefined());
+    await waitFor(() => expect(result.current.event).toBeNull());
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error?.code).toBe("event/not-found");
+  });
+
+  it("switching to an event that fails to load never leaves the previous one", async () => {
+    const eventOne = makeEvent({ id: "event-1" });
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      (props: UseEventDataProps) => useEventData(props),
+      {
+        initialProps: { eventId: "event-1" } as UseEventDataProps,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", eventOne),
+      },
+    );
+    await waitFor(() => expect(result.current.event).toEqual(eventOne));
+
+    axiosPrivate.mockNetworkError("get");
+    rerender({ eventId: "event-2" } as UseEventDataProps);
+    await waitFor(() => expect(result.current.event).toBeNull());
+    expect(result.current.error).not.toBeNull();
+
+    rerender({ eventId: "event-1" } as UseEventDataProps);
+    await waitFor(() => expect(result.current.event).toEqual(eventOne));
+    expect(result.current.error).toBeNull();
+  });
+
+  it("fetches again when include changes; a failure keeps the event held, with the error", async () => {
+    const event = makeEvent({ id: "event-1" });
+    const withRsvp = makeEvent({ id: "event-1", userRsvp: "going" });
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      (props: UseEventDataProps) => useEventData(props),
+      {
+        initialProps: { eventId: "event-1" } as UseEventDataProps,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", event),
+      },
+    );
+    await waitFor(() => expect(result.current.event).toEqual(event));
+
+    axiosPrivate.mockResponse("get", withRsvp);
+    rerender({ eventId: "event-1", include: "userRsvp" } as UseEventDataProps);
+    await waitFor(() => expect(result.current.event?.userRsvp).toBe("going"));
+    expect(axiosPrivate.calls("get")[1].config?.params).toMatchObject({ include: "userRsvp" });
+
+    axiosPrivate.mockNetworkError("get");
+    rerender({ eventId: "event-1", include: ["userRsvp", "space"] } as UseEventDataProps);
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.event).toEqual(withRsvp);
+
+    // Back to an include loaded before: from the cache.
+    rerender({ eventId: "event-1", include: "userRsvp" } as UseEventDataProps);
+    await waitFor(() => expect(result.current.error).toBeNull());
+    expect(result.current.event).toEqual(withRsvp);
+    expect(axiosPrivate.calls("get")).toHaveLength(3);
+  });
+
+  it("fetches again when the user changes; a failure clears the previous account's event", async () => {
+    const asA = makeEvent({ id: "event-1", userRsvp: "going" });
+    const asB = makeEvent({ id: "event-1", userRsvp: null });
+    const { result, axiosPrivate, store } = renderHookWithAxios(
+      () => useEventData({ eventId: "event-1", include: "userRsvp" }),
+      {
+        user: makeAuthUser({ id: "user-a" }),
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", asA),
+      },
+    );
+    await waitFor(() => expect(result.current.event).toEqual(asA));
+
+    axiosPrivate.mockResponse("get", asB);
+    act(() => {
+      store.dispatch(setUser(makeAuthUser({ id: "user-b" })));
+    });
+    await waitFor(() => expect(result.current.event).toEqual(asB));
+
+    axiosPrivate.mockError("get", 404, { code: "event/not-found" });
+    act(() => {
+      store.dispatch(setUser(null));
+    });
+    await waitFor(() => expect(result.current.event).toBeNull());
+    expect(result.current.error?.code).toBe("event/not-found");
   });
 
   it("updates the event via updateEvent", async () => {

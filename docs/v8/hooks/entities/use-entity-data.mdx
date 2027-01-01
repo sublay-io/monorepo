@@ -18,7 +18,7 @@ Prefer `EntityProvider` with [`useEntity`](/v8/hooks/entities/use-entity) when m
 
 Reading works signed in or signed out. A signed-in user can update and delete only their own entities.
 
-The entity is fetched again when its identifier or any of the options changes, and when the user signs in, signs out or switches accounts. The previous entity stays until the new one arrives, or for good if that fetch fails. Going back to an identifier and options already used shows that entity without a request. An `include` array written inline isn't a change on each render. Nothing updates live: changes by other users show at the next fetch, and so do edits made with [`useUpdateEntity`](/v8/hooks/entities/use-update-entity) instead of this hook's own `updateEntity`. Every fetch counts as a view.
+The entity is fetched again when its identifier or any of the options changes, and when the user signs in, signs out or switches accounts. The previous entity stays until the new one arrives (`loading` is `true` meanwhile). If that fetch fails, `entity` is `null` and `error` says why, except for a failed reload of the same entity with other options, which keeps it on screen. Going back to an identifier and options already used shows that entity without a request. An `include` array written inline isn't a change on each render. Nothing updates live: changes by other users show at the next fetch, and so do edits made with [`useUpdateEntity`](/v8/hooks/entities/use-update-entity) instead of this hook's own `updateEntity`. Every fetch counts as a view.
 
 ## Usage Example
 
@@ -27,7 +27,7 @@ import { useState } from "react";
 import { isSublayError, useEntityData } from "@sublay/react-js";
 
 function EntityCard({ entityId }: { entityId: string }) {
-  const { entity, updateEntity, deleteEntity } = useEntityData({
+  const { entity, loading, error, updateEntity, deleteEntity } = useEntityData({
     entityId,
     include: "user",
   });
@@ -42,8 +42,12 @@ function EntityCard({ entityId }: { entityId: string }) {
     }
   };
 
-  if (entity === null) return <p>This entity was deleted.</p>;
-  if (!entity) return <p>Loading...</p>;
+  if (loading || entity === undefined) return <p>Loading...</p>;
+  if (entity === null) {
+    return error && error.code !== "entity/not-found"
+      ? <p>The entity couldn't be loaded.</p>
+      : <p>This entity doesn't exist or was deleted.</p>;
+  }
 
   return (
     <div>
@@ -103,7 +107,15 @@ Pass exactly one of `entityId`, `foreignId`, `shortId` and `entity`.
 ## Returns
 
 <ResponseField name="entity" type="Entity | null | undefined">
-  The loaded [entity](/v8/data-models/entity). `undefined` while it loads, and also when it isn't found or the fetch fails: the failure is logged, not reported. `null` after `deleteEntity` removed it. To tell "not found" from "loading", fetch the entity with [`useFetchEntity`](/v8/hooks/entities/use-fetch-entity), which rejects, and pass the result as `entity`.
+  The loaded [entity](/v8/data-models/entity). `undefined` before the first load. `null` when there is nothing to show: after a failed load (`error` says why), or after `deleteEntity` removed it. While another entity loads, the previous one stays in `entity` until the new one arrives; a failed load never leaves it there.
+</ResponseField>
+
+<ResponseField name="loading" type="boolean">
+  `true` while the entity is being fetched, from the first render when there is an identifier to load, and while `deleteEntity` reads it again. `false` with an `entity` prop.
+</ResponseField>
+
+<ResponseField name="error" type="SublayError | null">
+  Why the last load failed, as a [`SublayError`](/v8/hooks/overview#sublayerror): `entity/not-found` for an entity that doesn't exist or that the user can't see, otherwise the request's error. `null` while loading, after a load that worked, and after `deleteEntity`. Only loads set it: an action that fails rejects instead. A failed reload of the entity on screen with other `include` or top-comment options keeps it, with `error` set; any other failed load, including one after the user signed in, signed out or switched accounts, leaves `entity` `null`.
 </ResponseField>
 
 <ResponseField name="setEntity" type="React.Dispatch<React.SetStateAction<Entity | null | undefined>>">
@@ -117,7 +129,7 @@ Pass exactly one of `entityId`, `foreignId`, `shortId` and `entity`.
 </ResponseField>
 
 <ResponseField name="deleteEntity" type="() => Promise<void>">
-  Deletes the entity, then reads it again: `entity` is `undefined` meanwhile. It is then `null`, or, when the project deletes in ghost mode, the [deleted entity](/v8/data-models/entity#deleted-entities) that stays in place (`userDeletedAt` set, no author or content). See [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes).
+  Deletes the entity, then reads it again: `entity` is `undefined` and `loading` is `true` meanwhile. It is then `null`, or, when the project deletes in ghost mode, the [deleted entity](/v8/data-models/entity#deleted-entities) that stays in place (`userDeletedAt` set, no author or content). See [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes).
 
   Resolves once the server has deleted it. The read that follows is a load: if it fails, the delete still resolves and `entity` is `null`. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and the entity stays: `sdk/not-loaded` before sending when no entity is loaded yet, otherwise the server's error ([Delete Entity](/v8/api-reference/entities/delete-entity#error-responses) lists the codes).
 </ResponseField>

@@ -101,16 +101,129 @@ describe("useEntityData", () => {
     expect(axiosPrivate.calls("get")).toHaveLength(0);
   });
 
-  it("does not throw and leaves entity unset when the fetch fails", async () => {
+  it("is loading from the first render, and not once loaded", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const { result } = renderHookWithAxios(
+      () => useEntityData({ entityId: "entity-1" }),
+      { beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", entity) },
+    );
+    expect(result.current.loading).toBe(true);
+    expect(result.current.entity).toBeUndefined();
+
+    await waitFor(() => expect(result.current.entity).toEqual(entity));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("isn't loading with an entity prop", () => {
+    const { result } = renderHookWithAxios(() =>
+      useEntityData({ entity: makeEntity({ id: "entity-1" }) }),
+    );
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("an entity that isn't found: null, with the not-found error", async () => {
     const { result } = renderHookWithAxios(
       () => useEntityData({ entityId: "entity-1" }),
       {
         beforeRender: ({ axiosPrivate }) =>
-          axiosPrivate.mockError("get", 500, { message: "Internal error" }),
+          axiosPrivate.mockError("get", 404, {
+            error: "Entity not found",
+            code: "entity/not-found",
+          }),
       },
     );
 
-    await waitFor(() => expect(result.current.entity).toBeUndefined());
+    await waitFor(() => expect(result.current.entity).toBeNull());
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error?.code).toBe("entity/not-found");
+  });
+
+  it("a failed request (network): null, with the error", async () => {
+    const { result } = renderHookWithAxios(
+      () => useEntityData({ shortId: "short-1" }),
+      { beforeRender: ({ axiosPrivate }) => axiosPrivate.mockNetworkError("get") },
+    );
+
+    await waitFor(() => expect(result.current.entity).toBeNull());
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).not.toBeNull();
+  });
+
+  it("switching to an entity that fails to load never leaves the previous one", async () => {
+    const entityOne = makeEntity({ id: "entity-1" });
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      (props: UseEntityDataProps) => useEntityData(props),
+      {
+        initialProps: { entityId: "entity-1" } as UseEntityDataProps,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", entityOne),
+      },
+    );
+    await waitFor(() => expect(result.current.entity).toEqual(entityOne));
+
+    axiosPrivate.mockError("get", 404, { code: "entity/not-found" });
+    rerender({ entityId: "entity-2" } as UseEntityDataProps);
+    await waitFor(() => expect(result.current.entity).toBeNull());
+    expect(result.current.error?.code).toBe("entity/not-found");
+    expect(result.current.loading).toBe(false);
+
+    // Back to the first: from the cache, the error cleared.
+    rerender({ entityId: "entity-1" } as UseEntityDataProps);
+    await waitFor(() => expect(result.current.entity).toEqual(entityOne));
+    expect(result.current.error).toBeNull();
+  });
+
+  it("a failed reload with new options keeps the entity held, with the error", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      (props: UseEntityDataProps) => useEntityData(props),
+      {
+        initialProps: { entityId: "entity-1" } as UseEntityDataProps,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", entity),
+      },
+    );
+    await waitFor(() => expect(result.current.entity).toEqual(entity));
+
+    axiosPrivate.mockNetworkError("get");
+    rerender({ entityId: "entity-1", include: "space" } as UseEntityDataProps);
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.entity).toEqual(entity);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("a failed load after the user changes clears the previous account's entity", async () => {
+    const entity = makeEntity({ id: "entity-1", userReaction: "upvote" });
+    const { result, axiosPrivate, store } = renderHookWithAxios(
+      () => useEntityData({ entityId: "entity-1" }),
+      {
+        user: makeAuthUser({ id: "user-a" }),
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", entity),
+      },
+    );
+    await waitFor(() => expect(result.current.entity).toEqual(entity));
+
+    axiosPrivate.mockError("get", 404, { code: "entity/not-found" });
+    act(() => {
+      store.dispatch(setUser(makeAuthUser({ id: "user-b" })));
+    });
+    await waitFor(() => expect(result.current.entity).toBeNull());
+    expect(result.current.error?.code).toBe("entity/not-found");
+  });
+
+  it("a failed update rejects without setting error", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const { result, axiosPrivate } = renderHookWithAxios(
+      () => useEntityData({ entityId: "entity-1" }),
+      { beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", entity) },
+    );
+    await waitFor(() => expect(result.current.entity).toEqual(entity));
+
+    axiosPrivate.mockError("patch", 403, { code: "entity/forbidden" });
+    await act(async () => {
+      await result.current.updateEntity({ title: "x" }).catch(() => undefined);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.entity).toEqual(entity);
   });
 
   it("updates the entity via updateEntity", async () => {

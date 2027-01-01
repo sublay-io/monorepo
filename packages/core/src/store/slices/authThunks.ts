@@ -34,6 +34,11 @@ import { baseApi } from "../api/baseApi";
 import { resetAccountScopedState } from "../actions";
 import { readJwtSub } from "../../utils/jwt";
 import {
+  hasSignedTokenSource,
+  markSignedTokenExchanged,
+  requestSignedToken,
+} from "../../config/signedTokenSource";
+import {
   appendFields,
   appendImageSlot,
   withoutNulls,
@@ -816,6 +821,97 @@ export const requestNewAccessTokenThunk = createAsyncThunk<
   }
 );
 
+/** The session changed while the SDK was recovering the old one. */
+const SESSION_CHANGED_MESSAGE =
+  "The session changed while it was being renewed.";
+
+/** The refused session came back as a different user of the app. */
+export const SESSION_USER_CHANGED_MESSAGE =
+  "The session ended, and your app signed in a different user. The request was not sent.";
+
+type RecoveryOutcome =
+  /** A new session for the same user: requests carry on with it. */
+  | { kind: "same"; accessToken: string }
+  /** A new session for another user (the app's login says so). */
+  | { kind: "different"; userId: string }
+  /** The new user was refused at the account limit. */
+  | { kind: "limit" }
+  /** The credential changed while recovering: the refusal is stale. */
+  | { kind: "stale" }
+  /** No fresh token, or it was refused: sign out as before. */
+  | { kind: "none" };
+
+let recoveryInFlight: {
+  sent: string;
+  promise: Promise<RecoveryOutcome>;
+} | null = null;
+
+/**
+ * After the server refused the session, asks the app's `getSignedToken` for a
+ * fresh signed token and exchanges it for a new session.
+ *
+ * Shared by every caller that found the same refusal (keyed on the refused
+ * refresh token), so one refusal asks the app once and starts one session,
+ * even for callers outside the single-flight refresh lock.
+ */
+function recoverExternalSession({
+  dispatch,
+  getState,
+  projectId,
+  sent,
+  refusedUserId,
+}: {
+  dispatch: (action: any) => any;
+  getState: () => unknown;
+  projectId: string;
+  sent: string;
+  refusedUserId: string | null;
+}): Promise<RecoveryOutcome> {
+  if (!hasSignedTokenSource()) return Promise.resolve({ kind: "none" });
+  if (recoveryInFlight?.sent === sent) return recoveryInFlight.promise;
+
+  const run = async (): Promise<RecoveryOutcome> => {
+    const token = await requestSignedToken();
+
+    // A sign-in, sign-out or switch while the app fetched the token: the
+    // refusal is about a session that is no longer the current one.
+    if ((getState() as RootState).sublay.auth.refreshToken !== sent) {
+      return { kind: "stale" };
+    }
+    if (!token) return { kind: "none" };
+
+    markSignedTokenExchanged(token);
+    const verified = await dispatch(
+      verifyExternalUserThunk({
+        projectId,
+        userJwt: token,
+        expectRefreshToken: sent,
+      })
+    );
+
+    if (verifyExternalUserThunk.fulfilled.match(verified)) {
+      const accessToken: string | undefined = verified.payload?.accessToken;
+      const userId: string | undefined = verified.payload?.user?.id;
+      if (!accessToken || !userId) return { kind: "none" };
+      if (refusedUserId && userId !== refusedUserId) {
+        return { kind: "different", userId };
+      }
+      return { kind: "same", accessToken };
+    }
+
+    const message = rejectionMessage(verified.payload);
+    if (message === ACCOUNT_LIMIT_MESSAGE) return { kind: "limit" };
+    if (message === SESSION_CHANGED_MESSAGE) return { kind: "stale" };
+    return { kind: "none" };
+  };
+
+  const promise = run().finally(() => {
+    if (recoveryInFlight?.promise === promise) recoveryInFlight = null;
+  });
+  recoveryInFlight = { sent, promise };
+  return promise;
+}
+
 /**
  * The refresh every request path uses while the app is running: the auth
  * gate's early renewal, the axios interceptor's 401/403 fallback, the AI-answer
@@ -871,11 +967,45 @@ export const renewSessionThunk = createAsyncThunk<
 
     const state = getState() as RootState;
     if (sessionRefused && sent && state.sublay.auth.refreshToken === sent) {
+      const refusedAccountId = state.sublay.accounts.activeAccountId;
+
+      // An app with its own login may have a fresh signed token for the user:
+      // then the session is replaced instead of ended.
+      const recovery = await recoverExternalSession({
+        dispatch,
+        getState,
+        projectId: data.projectId,
+        sent,
+        refusedUserId:
+          refusedAccountId ?? state.sublay.auth.user?.id ?? readJwtSub(sent),
+      });
+
+      if (recovery.kind === "same") return recovery.accessToken;
+
+      if (recovery.kind === "different") {
+        // The app's login now names someone else, and the new session stands.
+        // The waiting request was made as the old user, so it fails rather
+        // than going out as another person. `useAccountSync` adds and selects
+        // the new account; the old one is marked, as any refused account is.
+        if (refusedAccountId && refusedAccountId !== recovery.userId) {
+          dispatch(
+            setAccountNeedsReauth({ userId: refusedAccountId, needsReauth: true })
+          );
+        }
+        return rejectWithValue(sdkRejection(SESSION_USER_CHANGED_MESSAGE), {
+          credentialRejected: true,
+        });
+      }
+
+      // Something else took over the session while recovering: leave it be.
+      if (recovery.kind === "stale") {
+        return rejectWithValue(payload, { credentialRejected: false });
+      }
+
       // Mark the account before the teardown clears the pointer to it, and
       // land signed-out with the account entries intact: the same ending as a
       // stored session refused at launch. `signedOut` stops a later launch
       // from quietly restoring this account.
-      const refusedAccountId = state.sublay.accounts.activeAccountId;
       if (refusedAccountId) {
         dispatch(
           setAccountNeedsReauth({ userId: refusedAccountId, needsReauth: true })
@@ -885,6 +1015,14 @@ export const renewSessionThunk = createAsyncThunk<
       dispatch(clearUserInUserSlice());
       dispatch(baseApi.util.resetApiState());
       dispatch(resetAccountScopedState());
+
+      // Refused at the account limit: the new user couldn't be added. Same
+      // ending as at launch: the selection and `signedOut` are left alone
+      // (nobody signed out) and `accountLimitReached` stays raised.
+      if (recovery.kind === "limit") {
+        return rejectWithValue(limitRejection(), { credentialRejected: true });
+      }
+
       dispatch(setActiveAccount(null));
       dispatch(setSignedOut(true));
     }
@@ -896,7 +1034,17 @@ export const renewSessionThunk = createAsyncThunk<
 export const verifyExternalUserThunk = createAsyncThunk(
   "auth/verifyExternalUser",
   async (
-    data: { projectId: string; userJwt: string },
+    data: {
+      projectId: string;
+      userJwt: string;
+      /**
+       * Set by the recovery after a refused session: the refresh token held
+       * when the exchange started. If it changed while the exchange was in
+       * flight (a sign-in, a sign-out, an account switch), the new session is
+       * discarded rather than written over the one the user just chose.
+       */
+      expectRefreshToken?: string | null;
+    },
     { dispatch, getState, rejectWithValue }
   ) => {
     try {
@@ -904,6 +1052,21 @@ export const verifyExternalUserThunk = createAsyncThunk(
         data.projectId,
         data.userJwt
       );
+
+      if (
+        data.expectRefreshToken !== undefined &&
+        (getState() as RootState).sublay.auth.refreshToken !==
+          data.expectRefreshToken
+      ) {
+        if (result?.refreshToken) {
+          try {
+            await authService.signOut(data.projectId, result.refreshToken);
+          } catch (error) {
+            handleError(error, "Failed to sign out a discarded session:");
+          }
+        }
+        return rejectWithValue(sdkRejection(SESSION_CHANGED_MESSAGE));
+      }
 
       // GATE 2. No pre-flight is possible: the identity inside the signed token
       // is the server's to resolve, not the client's. Runs before the state
@@ -1302,9 +1465,10 @@ export const initializeAuthThunk = createAsyncThunk(
         // silently restoring the previous account. Exactly the swallow this
         // branch exists to prevent.
         //
-        // Safe to key on the payload: `verifyExternalUserThunk` has no caller
-        // outside this thunk and is not exported from `index.ts`, so nothing
-        // downstream rethrows its payload as a user-facing message.
+        // Safe to key on the payload: `verifyExternalUserThunk` is called only
+        // here and by `recoverExternalSession`, and is not exported from
+        // `index.ts`, so nothing downstream rethrows its payload as a
+        // user-facing message.
         if (rejectionMessage(verified.payload) === ACCOUNT_LIMIT_MESSAGE) {
           throw new SublayError(ACCOUNT_LIMIT_MESSAGE);
         }
@@ -1338,6 +1502,52 @@ export const initializeAuthThunk = createAsyncThunk(
         !requestNewAccessTokenThunk.fulfilled.match(result) ||
         !result.payload
       ) {
+        // The server refused the stored session. An app with its own login
+        // may still have its user signed in: ask it for a fresh signed token
+        // before giving up. Only for a refused STORED session — with nothing
+        // stored (the return above) the SDK never signs anyone in by itself.
+        const sent = bootState.sublay.auth.refreshToken;
+        const refusalCode = requestNewAccessTokenThunk.rejected.match(result)
+          ? result.payload?.code
+          : undefined;
+        if (
+          requestNewAccessTokenThunk.rejected.match(result) &&
+          result.meta.credentialRejected &&
+          typeof refusalCode === "string" &&
+          refusalCode.startsWith("auth/") &&
+          sent &&
+          (getState() as RootState).sublay.auth.refreshToken === sent
+        ) {
+          const refusedAccountId = bootState.sublay.accounts.activeAccountId;
+          const recovery = await recoverExternalSession({
+            dispatch,
+            getState,
+            projectId: data.projectId,
+            sent,
+            refusedUserId: refusedAccountId ?? readJwtSub(sent),
+          });
+
+          if (recovery.kind === "same" || recovery.kind === "stale") return;
+
+          if (
+            (recovery.kind === "different" || recovery.kind === "limit") &&
+            refusedAccountId &&
+            (recovery.kind === "limit" || refusedAccountId !== recovery.userId)
+          ) {
+            dispatch(
+              setAccountNeedsReauth({
+                userId: refusedAccountId,
+                needsReauth: true,
+              })
+            );
+          }
+          if (recovery.kind === "different") return;
+          // Same ending as a signed token refused at the limit in step 1.
+          if (recovery.kind === "limit") {
+            throw new SublayError(ACCOUNT_LIMIT_MESSAGE);
+          }
+        }
+
         throw new StoredSessionRestoreError(
           rejectionMessage(result.payload) ||
             "Could not restore the stored session.",

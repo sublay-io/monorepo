@@ -1,5 +1,12 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
+import axiosPublic from "../config/axios";
+import {
+  hasSignedTokenSource,
+  markSignedTokenExchanged,
+  requestSignedToken,
+  resetSignedTokenSource,
+} from "../config/signedTokenSource";
 
 import { SublayStoreProvider } from "./sublay-store-context";
 import { sublayStore } from "../store";
@@ -59,5 +66,54 @@ describe("SublayStoreProvider", () => {
     });
 
     await waitFor(() => expect(result.current).toBe(true));
+  });
+});
+
+describe("SublayStoreProvider getSignedToken", () => {
+  afterEach(() => {
+    resetSignedTokenSource();
+    vi.restoreAllMocks();
+  });
+
+  it("registers the latest getSignedToken while mounted, and clears it on unmount", async () => {
+    const first = vi.fn(async () => "jwt-1");
+    const second = vi.fn(async () => "jwt-2");
+    const { rerender, unmount } = render(
+      <SublayStoreProvider projectId="test-project" getSignedToken={first}>
+        <span />
+      </SublayStoreProvider>,
+    );
+    expect(hasSignedTokenSource()).toBe(true);
+
+    rerender(
+      <SublayStoreProvider projectId="test-project" getSignedToken={second}>
+        <span />
+      </SublayStoreProvider>,
+    );
+    await expect(requestSignedToken()).resolves.toBe("jwt-2");
+    expect(first).not.toHaveBeenCalled();
+
+    unmount();
+    expect(hasSignedTokenSource()).toBe(false);
+  });
+
+  it("doesn't exchange a signedToken the SDK already exchanged itself", async () => {
+    markSignedTokenExchanged("jwt-1");
+    const post = vi.spyOn(axiosPublic, "post");
+
+    const { result } = renderHook(() => useSublaySelector(selectInitialized), {
+      wrapper: ({ children }) => (
+        <SublayStoreProvider projectId="test-project" signedToken="jwt-1">
+          {children}
+        </SublayStoreProvider>
+      ),
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(result.current).toBe(false);
   });
 });

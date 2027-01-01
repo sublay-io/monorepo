@@ -56,6 +56,15 @@ const sublay = await SublayClient.init({
   "signed out".
 </ParamField>
 
+<ParamField body="getSignedToken" type="() => string | null | undefined | Promise<string | null | undefined>">
+  For apps that sign users in with their own login and
+  [`auth.verifyExternalUser`](/v8/js-sdk/auth#verifyexternaluser) (SDK-managed
+  mode only). Called when the server refuses the session: return a fresh
+  signed JWT for the user your login has signed in, or `null` when nobody is.
+  The SDK exchanges it for a new session instead of signing the user out (see
+  below). Ignored in host-managed mode.
+</ParamField>
+
 ## Authentication
 
 The SDK runs in one of two auth modes, chosen by whether you pass `getToken`.
@@ -136,6 +145,17 @@ When the refresh itself fails, the request rejects with the refresh's error:
   The errors are listed under [`auth.requestNewAccessToken`](/v8/js-sdk/auth#requestnewaccesstoken).
   Treat `onAuthChange(null)` as "signed out"; whether you then show a sign-in
   screen or carry on signed out is up to your app.
+
+  With `getSignedToken`, the SDK first asks your app for a fresh signed token,
+  once per refused session, and waits up to 15 seconds for it. It exchanges the
+  token with `POST /auth/verify-external-user` and stores the new pair (passed
+  to `onAuthChange`). If the same user comes back, the request is sent with the
+  new session. If a different user comes back, the new session stands but the
+  request fails with `The session ended, and your app signed in a different
+  user. The request was not sent.`, so it isn't sent as someone else. If
+  `getSignedToken` returns `null`, throws or times out, or the token is
+  refused, the user is signed out as above. Nothing is exchanged if the tokens
+  changed while it ran (a sign-in or sign-out).
 - **Anything else** (no network, a server error, `429 project/quota-reached`, a
   `403` that isn't about the session, such as a proxy's):
   the tokens are kept. A token that still has a few seconds left is sent as it

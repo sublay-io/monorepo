@@ -555,7 +555,8 @@
               "fields": [
                 { "name": "children", "optional": false, "type": "ReactNode" },
                 { "name": "projectId", "optional": false, "type": "string" },
-                { "name": "signedToken", "optional": true, "type": "string | null" }
+                { "name": "signedToken", "optional": true, "type": "string | null" },
+                { "name": "getSignedToken", "optional": true, "type": "SignedTokenSource" }
               ]
             }
           ],
@@ -579,9 +580,10 @@
               "optional": false,
               "type": "SublayContextProps",
               "fields": [
-                { "name": "projectId", "optional": false, "type": "string | null | undefined" },
                 { "name": "signedToken", "optional": true, "type": "string | null" },
-                { "name": "children", "optional": false, "type": "ReactNode" }
+                { "name": "getSignedToken", "optional": true, "type": "SignedTokenSource" },
+                { "name": "children", "optional": false, "type": "ReactNode" },
+                { "name": "projectId", "optional": false, "type": "string | null | undefined" }
               ]
             }
           ],
@@ -7186,7 +7188,8 @@
               { "method": "POST", "path": "/v8/:projectId/auth/set-password" },
               { "method": "POST", "path": "/v8/:projectId/auth/sign-in" },
               { "method": "POST", "path": "/v8/:projectId/auth/sign-out" },
-              { "method": "POST", "path": "/v8/:projectId/auth/sign-up" }
+              { "method": "POST", "path": "/v8/:projectId/auth/sign-up" },
+              { "method": "POST", "path": "/v8/:projectId/auth/verify-external-user" }
             ]
           }
         },
@@ -21869,6 +21872,7 @@
         "SignInWithEmailAndPasswordProps",
         "SignTestingJwtProps",
         "SignUpWithEmailAndPasswordProps",
+        "SignedTokenSource",
         "SkippedWorkspace",
         "SocketChatMessage",
         "SocketConversationMember",
@@ -22122,10 +22126,11 @@
             {
               "name": "props",
               "optional": false,
-              "type": "{ projectId: string; signedToken?: string | null | undefined; children: ReactNode; }",
+              "type": "{ projectId: string; signedToken?: string | null | undefined; getSignedToken?: SignedTokenSource | undefined; children: ReactNode; }",
               "fields": [
                 { "name": "projectId", "optional": false, "type": "string" },
                 { "name": "signedToken", "optional": true, "type": "string | null" },
+                { "name": "getSignedToken", "optional": true, "type": "SignedTokenSource" },
                 { "name": "children", "optional": false, "type": "ReactNode" }
               ]
             }
@@ -22175,10 +22180,11 @@
             {
               "name": "props",
               "optional": false,
-              "type": "{ projectId: string; signedToken?: string | null | undefined; children: ReactNode; }",
+              "type": "{ projectId: string; signedToken?: string | null | undefined; getSignedToken?: SignedTokenSource | undefined; children: ReactNode; }",
               "fields": [
                 { "name": "projectId", "optional": false, "type": "string" },
                 { "name": "signedToken", "optional": true, "type": "string | null" },
+                { "name": "getSignedToken", "optional": true, "type": "SignedTokenSource" },
                 { "name": "children", "optional": false, "type": "ReactNode" }
               ]
             }
@@ -22338,10 +22344,11 @@
             {
               "name": "props",
               "optional": false,
-              "type": "{ projectId: string; signedToken?: string | null | undefined; children: ReactNode; }",
+              "type": "{ projectId: string; signedToken?: string | null | undefined; getSignedToken?: SignedTokenSource | undefined; children: ReactNode; }",
               "fields": [
                 { "name": "projectId", "optional": false, "type": "string" },
                 { "name": "signedToken", "optional": true, "type": "string | null" },
+                { "name": "getSignedToken", "optional": true, "type": "SignedTokenSource" },
                 { "name": "children", "optional": false, "type": "ReactNode" }
               ]
             }
@@ -22391,10 +22398,11 @@
             {
               "name": "props",
               "optional": false,
-              "type": "{ projectId: string; signedToken?: string | null | undefined; children: ReactNode; }",
+              "type": "{ projectId: string; signedToken?: string | null | undefined; getSignedToken?: SignedTokenSource | undefined; children: ReactNode; }",
               "fields": [
                 { "name": "projectId", "optional": false, "type": "string" },
                 { "name": "signedToken", "optional": true, "type": "string | null" },
+                { "name": "getSignedToken", "optional": true, "type": "SignedTokenSource" },
                 { "name": "children", "optional": false, "type": "ReactNode" }
               ]
             }
@@ -22468,10 +22476,11 @@
             {
               "name": "props",
               "optional": false,
-              "type": "{ projectId: string; signedToken?: string | null | undefined; children: ReactNode; }",
+              "type": "{ projectId: string; signedToken?: string | null | undefined; getSignedToken?: SignedTokenSource | undefined; children: ReactNode; }",
               "fields": [
                 { "name": "projectId", "optional": false, "type": "string" },
                 { "name": "signedToken", "optional": true, "type": "string | null" },
+                { "name": "getSignedToken", "optional": true, "type": "SignedTokenSource" },
                 { "name": "children", "optional": false, "type": "ReactNode" }
               ]
             }
@@ -22521,10 +22530,11 @@
             {
               "name": "props",
               "optional": false,
-              "type": "{ projectId: string; signedToken?: string | null | undefined; children: ReactNode; }",
+              "type": "{ projectId: string; signedToken?: string | null | undefined; getSignedToken?: SignedTokenSource | undefined; children: ReactNode; }",
               "fields": [
                 { "name": "projectId", "optional": false, "type": "string" },
                 { "name": "signedToken", "optional": true, "type": "string | null" },
+                { "name": "getSignedToken", "optional": true, "type": "SignedTokenSource" },
                 { "name": "children", "optional": false, "type": "ReactNode" }
               ]
             }
@@ -30802,6 +30812,11 @@
                   "name": "onAuthChange",
                   "optional": true,
                   "type": "((tokens: AuthTokens | null) => void)"
+                },
+                {
+                  "name": "getSignedToken",
+                  "optional": true,
+                  "type": "(() => string | Promise<string | null | undefined> | null | undefined)"
                 }
               ]
             }
@@ -30836,7 +30851,11 @@
           "static": true,
           "endpoints": {
             "status": "resolved",
-            "calls": [{ "method": "POST", "path": "/v8/:projectId/auth/request-new-access-token" }]
+            "calls": [
+              { "method": "POST", "path": "/v8/:projectId/auth/request-new-access-token" },
+              { "method": "POST", "path": "/v8/:projectId/auth/sign-out" },
+              { "method": "POST", "path": "/v8/:projectId/auth/verify-external-user" }
+            ]
           }
         },
         {

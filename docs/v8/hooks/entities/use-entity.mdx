@@ -37,7 +37,7 @@ export function EntityPage({ entityId }: { entityId: string }) {
 }
 
 function EntityDetail() {
-  const { entity, updateEntity, deleteEntity } = useEntity();
+  const { entity, loading, error, updateEntity, deleteEntity } = useEntity();
   const [message, setMessage] = useState<string | null>(null);
 
   const run = async (action: () => Promise<unknown> | undefined) => {
@@ -49,8 +49,12 @@ function EntityDetail() {
     }
   };
 
-  if (entity === null) return <p>This entity was deleted.</p>;
-  if (!entity) return <p>Loading...</p>;
+  if (entity === undefined || (entity === null && loading)) return <p>Loading...</p>;
+  if (entity === null) {
+    return error && error.code !== "entity/not-found"
+      ? <p>The entity couldn't be loaded.</p>
+      : <p>This entity doesn't exist or was deleted.</p>;
+  }
 
   return (
     <div>
@@ -69,7 +73,15 @@ function EntityDetail() {
 Outside an `EntityProvider` the hook returns an empty object, so in TypeScript every field may be `undefined`.
 
 <ResponseField name="entity" type="Entity | null | undefined">
-  The loaded [entity](/v8/data-models/entity). `undefined` while it loads, and also when it isn't found or the fetch fails: the failure is logged, not reported. `null` after `deleteEntity` removed it. To tell "not found" from "loading", fetch the entity with [`useFetchEntity`](/v8/hooks/entities/use-fetch-entity), which rejects, and pass the result as `entity`.
+  The loaded [entity](/v8/data-models/entity). `undefined` before the first load. `null` when there is nothing to show: after a failed load (`error` says why), or after `deleteEntity` removed it. While another entity loads, the previous one stays in `entity` until the new one arrives; a failed load never leaves it there.
+</ResponseField>
+
+<ResponseField name="loading" type="boolean">
+  `true` while the entity is being fetched, from the first render when there is an identifier to load, and while `deleteEntity` reads it again. `false` with an `entity` prop.
+</ResponseField>
+
+<ResponseField name="error" type="SublayError | null">
+  Why the last load failed, as a [`SublayError`](/v8/hooks/overview#sublayerror): `entity/not-found` for an entity that doesn't exist or that the user can't see, otherwise the request's error. `null` while loading, after a load that worked, and after `deleteEntity`. Only loads set it: an action that fails rejects instead. A failed reload of the entity on screen with other `include` or top-comment options keeps it, with `error` set; any other failed load, including one after the user signed in, signed out or switched accounts, leaves `entity` `null`.
 </ResponseField>
 
 <ResponseField name="setEntity" type="React.Dispatch<React.SetStateAction<Entity | null | undefined>>">
@@ -83,7 +95,7 @@ Outside an `EntityProvider` the hook returns an empty object, so in TypeScript e
 </ResponseField>
 
 <ResponseField name="deleteEntity" type="() => Promise<void>">
-  Deletes the entity, then reads it again: `entity` is `undefined` meanwhile. It is then `null`, or, when the project deletes in ghost mode, the [deleted entity](/v8/data-models/entity#deleted-entities) that stays in place (`userDeletedAt` set, no author or content). See [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes).
+  Deletes the entity, then reads it again: `entity` is `undefined` and `loading` is `true` meanwhile. It is then `null`, or, when the project deletes in ghost mode, the [deleted entity](/v8/data-models/entity#deleted-entities) that stays in place (`userDeletedAt` set, no author or content). See [Deletion modes](/v8/api-reference/entities/delete-entity#deletion-modes).
 
   Resolves once the server has deleted it. The read that follows is a load: if it fails, the delete still resolves and `entity` is `null`. Rejects with a [`SublayError`](/v8/hooks/overview#sublayerror), and the entity stays: `sdk/not-loaded` before sending when no entity is loaded yet, otherwise the server's error ([Delete Entity](/v8/api-reference/entities/delete-entity#error-responses) lists the codes).
 </ResponseField>

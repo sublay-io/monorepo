@@ -774,6 +774,37 @@ describe("C7 — no render shows one entity over another entity's comments", () 
   });
 });
 
+describe("C10 — the EntityProvider has nothing to show", () => {
+  it("while the provider's entity is undefined (loading), the section keeps the last one", async () => {
+    const api = mockApi();
+    api.lists["entity-A"] = page([makeComment({ id: A1, entityId: "entity-A" })]);
+    const { result } = renderSection({ props: {}, contextEntity: makeEntity({ id: "entity-A" }) });
+    await waitFor(() => expect(result.current.section.comments.map((c) => c.id)).toEqual([A1]));
+
+    act(() => result.current.setContextEntity!(undefined));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(result.current.section.entity?.id).toBe("entity-A");
+  });
+
+  it("once the provider's entity is null (failed load, deleted), the section lets go of it", async () => {
+    const api = mockApi();
+    api.lists["entity-A"] = page([makeComment({ id: A1, entityId: "entity-A" })]);
+    const { result } = renderSection({ props: {}, contextEntity: makeEntity({ id: "entity-A" }) });
+    await waitFor(() => expect(result.current.section.comments.map((c) => c.id)).toEqual([A1]));
+
+    act(() => result.current.setContextEntity!(null));
+    await waitFor(() => expect(result.current.section.entity).toBeFalsy());
+    expect(result.current.section.comments).toEqual([]);
+    expect(result.current.section.loading).toBe(false);
+    expect(result.current.section.hasMore).toBe(false);
+
+    // Then loading again (undefined): nothing comes back.
+    act(() => result.current.setContextEntity!(undefined));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(result.current.section.entity).toBeFalsy();
+  });
+});
+
 describe("C8 — an optimistic delete survives the comment being re-delivered", () => {
   it("a page that re-delivers the comment mid-delete doesn't bring its content back once the delete succeeds", async () => {
     const api = mockApi();

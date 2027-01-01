@@ -396,10 +396,19 @@ export function useCommentSectionDataInternal(
     followedEntity,
   );
   const followedEntityRef = useRef(followedEntity);
+  // A section that takes its entity from the `EntityProvider` alone (no
+  // `entity` prop, no id props) keeps the last one only while the provider
+  // has none yet (`undefined`, a load under way). Once the provider says
+  // there is nothing (`null`: its load failed, or the entity was deleted),
+  // the section lets go of it too, so it never lists or posts to an entity
+  // the page no longer shows.
+  const contextSaysNothing =
+    !entityProp && !wantedEntityKey && entityFromContext === null;
   useEffect(() => {
     followedEntityRef.current = followedEntity;
     if (followedEntity) setEntity(followedEntity);
-  }, [followedEntity]);
+    else if (contextSaysNothing) setEntity(undefined);
+  }, [followedEntity, contextSaysNothing]);
   // A supplied entity is followed as it changes. A new object for the same
   // entity, such as an updated `commentsCount`, only replaces the entity the
   // section exposes: the list, the store and the highlight are keyed on the
@@ -408,7 +417,8 @@ export function useCommentSectionDataInternal(
   // name: once they name another one, the section has no entity until that
   // one is fetched (it doesn't keep showing, or posting to, the previous one).
   const baseEntity =
-    followedEntity ?? (ownEntity && isWantedEntity(ownEntity) ? ownEntity : undefined);
+    followedEntity ??
+    (ownEntity && !contextSaysNothing && isWantedEntity(ownEntity) ? ownEntity : undefined);
   const baseEntityRef = useRef(baseEntity);
   baseEntityRef.current = baseEntity;
   const overlaysCountRef = useRef(entityHome.overlay);
@@ -1430,9 +1440,11 @@ export function useCommentSectionDataInternal(
     highlightedComment,
     highlightedCommentLoading,
 
-    loading: entityError ? false : loading,
+    // With no entity because the provider has none, nothing is loading
+    // and there is nothing more to load.
+    loading: entityError || contextSaysNothing ? false : loading,
     error: entityError ?? error,
-    hasMore,
+    hasMore: contextSaysNothing ? false : hasMore,
     submittingComment: submittingCommentState,
     createError,
 

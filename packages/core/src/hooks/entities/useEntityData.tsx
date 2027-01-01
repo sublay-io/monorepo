@@ -18,7 +18,7 @@ import {
   TopCommentsParams,
 } from "../../interfaces/models/Entity";
 import { handleError } from "../../utils/handleError";
-import { toSublayError } from "../../errors/SublayError";
+import { SublayError, toSublayError } from "../../errors/SublayError";
 import { SDK_ERROR_CODES, sdkError } from "../../errors/sdkErrorCodes";
 import { sendableTopCommentsParams } from "../../utils/topCommentsParams";
 import { useSublaySelector } from "../../store/hooks";
@@ -102,8 +102,24 @@ type HeldKey = { id: string; options: string; entityId: string | null };
 const NOT_LOADED = Symbol("not loaded");
 
 export interface UseEntityDataValues {
+  /**
+   * The entity. `undefined` before the first load, `null` when there is
+   * nothing to show: a load failed (see `error`) or the entity was deleted.
+   * While another entity loads, the previous one stays until it arrives; a
+   * failed load never leaves it in place.
+   */
   entity: Entity | null | undefined;
   setEntity: React.Dispatch<React.SetStateAction<Entity | null | undefined>>;
+  /** `true` while the entity is being fetched. */
+  loading: boolean;
+  /**
+   * Why the last load failed (`entity/not-found` for an entity that doesn't
+   * exist or the viewer can't see), `null` otherwise. Only loads set it: an
+   * action that fails rejects instead. A failed reload of the entity held
+   * (new `include` or top-comment options) keeps it, with `error` set; any
+   * other failed load leaves `entity` `null`.
+   */
+  error: SublayError | null;
   /**
    * Update the entity this provider holds; pass the changes alone. Resolves
    * with the updated entity, which the provider also shows (unless it moved
@@ -140,6 +156,12 @@ function useEntityData({
   topCommentsSortByReaction,
 }: UseEntityDataProps): UseEntityDataValues {
   const [entity, setEntity] = useState<Entity | undefined | null>(entityProp);
+  // Loading from the first render when there is an identifier to fetch, so
+  // there's no frame that looks like neither loading nor loaded.
+  const [loading, setLoading] = useState<boolean>(
+    !entityProp && !!(entityId || foreignId || shortId),
+  );
+  const [error, setError] = useState<SublayError | null>(null);
 
   // Stable while their content is the same, so an inline
   // `include={["user", "space"]}` isn't a change on every render.
@@ -180,12 +202,17 @@ function useEntityData({
   // no later run has happened: whatever a run decides (a fetch, the cache,
   // keeping the held entity, an entity prop) supersedes what was in flight.
   const requestSeqRef = useRef(0);
+  // True while `deleteEntity` reads the deleted entity again.
+  const readingAfterDeleteRef = useRef(false);
 
   // The entity carries the signed-in user's own reaction (`userReaction`), so
   // it is fetched again, and the cache dropped, when the user signs in, signs
   // out or switches accounts. An entity passed in as a prop is used as given.
   const userId = useSublaySelector(selectAuthUser)?.id ?? null;
   const fetchedForUserRef = useRef(userId);
+  // The user the held entity was loaded for. A failed load keeps the held
+  // entity only while it is this user's (never the previous account's).
+  const heldForUserRef = useRef(userId);
 
   const fetchEntity = useFetchEntity();
   const fetchEntityByForeignId = useFetchEntityByForeignId();
@@ -252,8 +279,15 @@ function useEntityData({
       }
     }
     // Loading while the entity is read again (this also cancels a fetch of it
-    // still in flight).
+    // still in flight). What a delete leaves is no load failure: `error` is
+    // cleared.
+    const heldDeleted = entityRef.current?.id === deletedId;
     setEntity((current) => (current?.id === deletedId ? undefined : current));
+    if (heldDeleted) {
+      setLoading(true);
+      setError(null);
+    }
+    readingAfterDeleteRef.current = true;
 
     // The project's deletion mode decides what a delete did, and the delete
     // answers the same in every mode: read the entity again. A ghost (the
@@ -266,6 +300,8 @@ function useEntityData({
       if ((err as { status?: number })?.status !== 404) {
         handleError(err, "Failed to fetch entity after delete");
       }
+    } finally {
+      readingAfterDeleteRef.current = false;
     }
 
     // Only while the provider still shows nothing and still targets the
@@ -278,12 +314,16 @@ function useEntityData({
       (!!target.shortId && target.shortId === deleted.shortId);
     if (!stillTargeted) return;
     setEntity((current) => (current === undefined ? after : current));
+    setLoading(false);
   }, [entity, deleteEntity, fetchEntity]);
 
   const showLoaded = (value: Entity | null, key: HeldKey) => {
     heldCacheKeyRef.current = key;
     loadedValueRef.current = value;
+    heldForUserRef.current = userId;
     setEntity(value);
+    setLoading(false);
+    setError(null);
   };
 
   // A change to the held entity made from outside this hook's loading (an
@@ -302,7 +342,11 @@ function useEntityData({
     if (entity === undefined || entity === null) {
       delete entityCache.current[held.id];
       heldCacheKeyRef.current = null;
-      if (inFlightIdKeyRef.current === held.id) requestSeqRef.current += 1;
+      if (inFlightIdKeyRef.current === held.id) {
+        requestSeqRef.current += 1;
+        // Not loading any more, unless a delete is reading the entity again.
+        if (!readingAfterDeleteRef.current) setLoading(false);
+      }
       return;
     }
     if (entity.id !== held.entityId) return;
@@ -317,6 +361,8 @@ function useEntityData({
         // An entity prop (or nothing): the options don't apply.
         heldCacheKeyRef.current = null;
         heldOptionsKeyRef.current = NO_OPTIONS_KEY;
+        setLoading(false);
+        setError(null);
         return;
       }
 
@@ -338,11 +384,14 @@ function useEntityData({
         const held = entityRef.current;
         if (
           held &&
+          heldForUserRef.current === userId &&
           ((entityId && held.id === entityId) ||
             (foreignId && held.foreignId === foreignId) ||
             (shortId && held.shortId === shortId))
         ) {
           heldCacheKeyRef.current = keyFor(held);
+          setLoading(false);
+          setError(null);
           return;
         }
       }
@@ -356,6 +405,8 @@ function useEntityData({
       }
 
       inFlightIdKeyRef.current = idKey;
+      setLoading(true);
+      setError(null);
       try {
         let fetchedEntity: Entity | null = null;
         const options = fetchOptions;
@@ -382,8 +433,25 @@ function useEntityData({
         }
         showLoaded(fetchedEntity, keyFor(fetchedEntity));
       } catch (err) {
-        // The held entity (if any) stays.
         handleError(err, "Failed to fetch entity");
+        if (requestSeq !== requestSeqRef.current) return;
+        setError(toSublayError(err));
+        setLoading(false);
+        // The held entity stays only when it is the one asked for, loaded
+        // for this same user (a reload with other options). Anything else
+        // (another entity, or one the previous account loaded) is cleared.
+        const held = entityRef.current;
+        const keep =
+          !!held &&
+          heldForUserRef.current === userId &&
+          ((!!entityId && held.id === entityId) ||
+            (!!foreignId && held.foreignId === foreignId) ||
+            (!!shortId && held.shortId === shortId));
+        if (!keep) {
+          heldCacheKeyRef.current = null;
+          loadedValueRef.current = null;
+          setEntity(null);
+        }
       } finally {
         if (requestSeq === requestSeqRef.current) inFlightIdKeyRef.current = null;
       }
@@ -408,12 +476,19 @@ function useEntityData({
   // render (an inline `entity={{ ... }}`) isn't a change.
   const stableEntityProp = useStableObject(entityProp);
   useEffect(() => {
-    if (stableEntityProp) setEntity(stableEntityProp);
+    if (stableEntityProp) {
+      heldForUserRef.current = userId;
+      setEntity(stableEntityProp);
+    }
+    // Only a new prop: the user it's held for is read when it arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stableEntityProp]);
 
   return {
     entity,
     setEntity,
+    loading,
+    error,
     updateEntity: handleUpdateEntity,
     deleteEntity: handleDeleteEntity,
   };

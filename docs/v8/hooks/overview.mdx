@@ -72,7 +72,7 @@ Loads and searches never reject: their promise resolves, so a `catch` never runs
 
 One load works differently: the follow and block status that [`useFollowManager`](/v8/hooks/follows/use-follow-manager) and [`useBlockManager`](/v8/hooks/blocks/use-block-manager) load for themselves reads a failure as `false` (not following, not blocking) and only logs it; neither hook has an `error`.
 
-A load that an action runs after its change (a space reloaded after a join, for example) follows the same rule: its failure sets `error` and doesn't reject the action, which did happen.
+A load that an action runs after its change (a space reloaded after a join, for example) follows the same rule: its failure sets `error` and doesn't reject the action, which did happen. One exception: the read [`useEntity`](/v8/hooks/entities/use-entity)'s `deleteEntity` makes after the delete sets no `error` when it fails, and `entity` is `null`, since the entity is deleted either way.
 
 ### SublayError
 
@@ -106,7 +106,7 @@ A load that an action runs after its change (a space reloaded after a join, for 
   The original thrown value, such as the HTTP client's error.
 </ResponseField>
 
-Branch on `code`, which stays the same when the server rewords a message. A provider's action rejects, and also sets the provider's `error` where it has one:
+Branch on `code`, which stays the same when the server rewords a message. A provider's action rejects, and also sets the provider's `error` where it has one, as [`useSpace`](/v8/hooks/spaces/use-space)'s does. The `error` of [`useEntity`](/v8/hooks/entities/use-entity) and [`useEvent`](/v8/hooks/events/use-event) is for loads only: their actions reject and leave it as it is.
 
 ```tsx
 import { useState } from "react";

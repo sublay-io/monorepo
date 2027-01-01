@@ -14,15 +14,15 @@ icon: "plug"
 
 `useEvent` reads the event loaded by [`EventProvider`](/v8/sdk/events/provider-and-hook), with actions bound to it: `updateEvent`, `deleteEvent`, `cancelEvent`, `setRsvp` and `withdrawRsvp`. Each action calls its endpoint as the signed-in user and updates the held event from the response. `useEventData` is the hook the provider uses: call it directly for the same state without a provider. Outside a provider, `useEvent` returns an empty object, so its fields are typed as possibly `undefined`; give the actions a fallback (`?.()`) as the example does.
 
-**What it keeps.** The provider loads the event once per `eventId` and keeps it, in memory, for as long as it is mounted: it doesn't fetch again when the signed-in user changes, so the event keeps the old user's `userRsvp` and visibility. Mount `EventProvider` with `key={user?.id}` so a new user gets a fresh load. Changes made elsewhere (another hook, another user) don't reach it; to reload, remount it with a new `key`.
+**What it keeps.** The provider loads the event for its `eventId` and `include`, and keeps each event it loaded in memory for as long as it is mounted, so going back to an `eventId` and `include` used before needs no request. It loads again, past that memory, when the user signs in, signs out or switches accounts, since the event carries that user's `userRsvp` and what they may see. Changes made elsewhere (another hook, another user) don't reach it; to reload, remount it with a new `key`.
 
 **When something fails.** Each action resolves only when it happened:
 
-- **Failure:** it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), and the event stays as it was. There is no `error` field: the rejection is the report.
+- **Failure:** it rejects with the server's error as a [`SublayError`](/v8/hooks/overview#sublayerror), and the event stays as it was. `error` isn't set: the rejection is the report.
 - **Refused before sending:** with no event loaded yet, it rejects with `sdk/not-loaded` (see [SDK Error Codes](/v8/hooks/overview#sdk-error-codes)) and nothing is sent.
 - **The provider moved on:** if it switched to another event while the request was out, the action still resolves with its result (the change happened), and nothing is written to the event it shows now.
 
-A failed load leaves `event` `undefined`, the same as loading. To show why a load failed, fetch with [`useFetchEvent`](/v8/hooks/events/use-fetch-event) and pass its result to `setEvent`.
+A failed load sets `error` to its `SublayError`: `event/not-found` when the event doesn't exist or the user can't see it, otherwise the request's error. `event` is then `null`, except after a failed reload of the event on screen with another `include`, which keeps it.
 
 ## Usage Example
 
@@ -31,11 +31,15 @@ import { useState } from "react";
 import { EventProvider, isSublayError, useEvent, useUser } from "@sublay/react-js";
 
 function RsvpBar() {
-  const { event, setRsvp, withdrawRsvp } = useEvent();
+  const { event, loading, error, setRsvp, withdrawRsvp } = useEvent();
   const [message, setMessage] = useState<string | null>(null);
 
-  if (event === undefined) return <p>Loading…</p>;
-  if (event === null) return <p>This event is gone.</p>;
+  if (event === undefined || (event === null && loading)) return <p>Loading…</p>;
+  if (event === null) {
+    return error && error.code !== "event/not-found"
+      ? <p>The event couldn't be loaded.</p>
+      : <p>This event is gone.</p>;
+  }
   if (event.status === "cancelled") return <p>This event was cancelled.</p>;
 
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -66,7 +70,7 @@ export function EventRsvp({ eventId }: { eventId: string }) {
   const { user } = useUser();
   if (!user) return <p>Sign in to RSVP.</p>;
   return (
-    <EventProvider key={user.id} eventId={eventId} include="userRsvp">
+    <EventProvider eventId={eventId} include="userRsvp">
       <RsvpBar />
     </EventProvider>
   );
@@ -75,7 +79,9 @@ export function EventRsvp({ eventId }: { eventId: string }) {
 
 ## Returns
 
-<ResponseField name="event" type="Event | null | undefined">The event. `undefined` while loading, and also after a failed load (the event doesn't exist, the user can't see it, or the request failed): the hook doesn't tell these apart. `null` after `deleteEvent`, and after a cancel or withdraw answers with a short body because the user can no longer see the event; it then stays `null` for that `eventId` and isn't fetched again.</ResponseField>
+<ResponseField name="event" type="Event | null | undefined">The event. `undefined` before the first load. `null` when there is nothing to show: after a failed load (`error` says why), after `deleteEvent`, and after a cancel or withdraw answers with a short body because the user can no longer see the event. A deleted or no-longer-visible event stays `null` for that `eventId` and isn't fetched again until the user changes. While another event loads, the previous one stays in `event` until the new one arrives; a failed load never leaves it there.</ResponseField>
+<ResponseField name="loading" type="boolean">`true` while the event is being fetched, from the first render when there is an `eventId` to load. `false` with an `event` prop.</ResponseField>
+<ResponseField name="error" type="SublayError | null">Why the last load failed, as a [`SublayError`](/v8/hooks/overview#sublayerror): `event/not-found` for an event that doesn't exist or the user can't see, otherwise the request's error. `null` while loading and after a load that worked. Only loads set it: an action that fails rejects instead, and a delete or a short cancel or withdraw body clears it. A failed reload with another `include` keeps the event on screen, with `error` set.</ResponseField>
 <ResponseField name="setEvent" type="React.Dispatch<React.SetStateAction<Event | null | undefined>>">Sets the held event directly, for example to apply the result of a single hook.</ResponseField>
 <ResponseField name="updateEvent" type='(changes: Omit<UpdateEventProps, "eventId">) => Promise<Event>'>Updates the event: takes the changes alone, e.g. `updateEvent({ capacity: 150 })`, the fields of [`useUpdateEvent`](/v8/hooks/events/use-update-event) without `eventId` (an `update` wrapper rejects with `sdk/invalid-input` before sending). Hosts only, with standing in the event's space. Resolves with the updated event as the server sent it, which is merged into the held one (an RSVP that landed meanwhile stays).</ResponseField>
 <ResponseField name="deleteEvent" type="() => Promise<void>">Deletes the event (its [owner](/v8/data-models/event#owner-and-hosts), or the admins and moderators of its space or of a space above it). Resolves once it's deleted and sets `event` to `null`; on failure it rejects and `event` is unchanged.</ResponseField>
@@ -103,8 +109,8 @@ export function EventTitle({ eventId }: { eventId: string }) {
 One object, the same as the provider's props: `event` or `eventId`. `useEvent` takes none.
 
 <ParamField body="event" type="Event">A pre-fetched event: no fetch is made. When a different object is passed later (by content, not reference), it replaces the held event. Use this or `eventId`.</ParamField>
-<ParamField body="eventId" type="string">The UUID of an event to fetch. Changing it shows that event, from memory if it was loaded before. The previous event stays in `event` until the new one loads, and stays there if the load fails, so check `event.id` against the new id, or give the provider `key={eventId}` to start empty. Use this or `event`.</ParamField>
-<ParamField body="include" type="EventIncludeParam">Associations to expand when fetching by `eventId`, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`. Without `"userRsvp"` the loaded event's `userRsvp` is `null` until an RSVP action returns it.</ParamField>
+<ParamField body="eventId" type="string">The UUID of an event to fetch. Changing it shows that event, from memory if it was loaded before. The previous event stays in `event` until the new one loads (`loading` is `true` once that load starts); if that load fails, `event` is `null`. To start empty instead, give the provider `key={eventId}`. Use this or `event`.</ParamField>
+<ParamField body="include" type="EventIncludeParam">Associations to expand when fetching by `eventId`, as a single value or an array: `"user"`, `"space"`, `"files"`, `"userRsvp"`. Without `"userRsvp"` the loaded event's `userRsvp` is `null` until an RSVP action returns it. Changing it loads the event again; an array written inline isn't a change on each render.</ParamField>
 
 ### Returns
 
@@ -112,6 +118,8 @@ The same values as [`useEvent`](#returns), always defined:
 
 <ResponseField name="event" type="Event | null | undefined">As on `useEvent`.</ResponseField>
 <ResponseField name="setEvent" type="React.Dispatch<React.SetStateAction<Event | null | undefined>>">As on `useEvent`.</ResponseField>
+<ResponseField name="loading" type="boolean">As on `useEvent`.</ResponseField>
+<ResponseField name="error" type="SublayError | null">As on `useEvent`.</ResponseField>
 <ResponseField name="updateEvent" type='(changes: Omit<UpdateEventProps, "eventId">) => Promise<Event>'>As on `useEvent`.</ResponseField>
 <ResponseField name="deleteEvent" type="() => Promise<void>">As on `useEvent`.</ResponseField>
 <ResponseField name="cancelEvent" type="() => Promise<CancelEventResponse>">As on `useEvent`.</ResponseField>

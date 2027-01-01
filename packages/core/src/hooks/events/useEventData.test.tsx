@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { act, waitFor } from "@testing-library/react";
 
 import {
@@ -126,6 +126,37 @@ describe("useEventData", () => {
     await waitFor(() => expect(result.current.error).toBeNull());
     expect(result.current.event).toEqual(withRsvp);
     expect(axiosPrivate.calls("get")).toHaveLength(3);
+  });
+
+  it("a delete while an include reload is out isn't undone by that reload", async () => {
+    const event = makeEvent({ id: "event-1" });
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      (props: UseEventDataProps) => useEventData(props),
+      {
+        initialProps: { eventId: "event-1" } as UseEventDataProps,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", event),
+      },
+    );
+    await waitFor(() => expect(result.current.event).toEqual(event));
+
+    let release!: (data: unknown) => void;
+    vi.mocked(axiosPrivate.instance.get as () => Promise<unknown>).mockImplementationOnce(
+      (() => new Promise((resolve) => { release = (data) => resolve({ data, status: 200 }); })) as never,
+    );
+    rerender({ eventId: "event-1", include: "space" } as UseEventDataProps);
+    await waitFor(() => expect(result.current.loading).toBe(true));
+
+    axiosPrivate.mockResponse("delete", null, 204);
+    await act(async () => {
+      await result.current.deleteEvent();
+    });
+    await act(async () => {
+      release(event);
+    });
+
+    expect(result.current.event).toBeNull();
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
   });
 
   it("fetches again when the user changes; a failure clears the previous account's event", async () => {

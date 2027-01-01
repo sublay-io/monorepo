@@ -202,6 +202,8 @@ function useEntityData({
   // no later run has happened: whatever a run decides (a fetch, the cache,
   // keeping the held entity, an entity prop) supersedes what was in flight.
   const requestSeqRef = useRef(0);
+  // True while `deleteEntity` reads the deleted entity again.
+  const readingAfterDeleteRef = useRef(false);
 
   // The entity carries the signed-in user's own reaction (`userReaction`), so
   // it is fetched again, and the cache dropped, when the user signs in, signs
@@ -285,6 +287,7 @@ function useEntityData({
       setLoading(true);
       setError(null);
     }
+    readingAfterDeleteRef.current = true;
 
     // The project's deletion mode decides what a delete did, and the delete
     // answers the same in every mode: read the entity again. A ghost (the
@@ -297,6 +300,8 @@ function useEntityData({
       if ((err as { status?: number })?.status !== 404) {
         handleError(err, "Failed to fetch entity after delete");
       }
+    } finally {
+      readingAfterDeleteRef.current = false;
     }
 
     // Only while the provider still shows nothing and still targets the
@@ -337,7 +342,11 @@ function useEntityData({
     if (entity === undefined || entity === null) {
       delete entityCache.current[held.id];
       heldCacheKeyRef.current = null;
-      if (inFlightIdKeyRef.current === held.id) requestSeqRef.current += 1;
+      if (inFlightIdKeyRef.current === held.id) {
+        requestSeqRef.current += 1;
+        // Not loading any more, unless a delete is reading the entity again.
+        if (!readingAfterDeleteRef.current) setLoading(false);
+      }
       return;
     }
     if (entity.id !== held.entityId) return;
@@ -375,6 +384,7 @@ function useEntityData({
         const held = entityRef.current;
         if (
           held &&
+          heldForUserRef.current === userId &&
           ((entityId && held.id === entityId) ||
             (foreignId && held.foreignId === foreignId) ||
             (shortId && held.shortId === shortId))

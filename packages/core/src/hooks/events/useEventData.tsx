@@ -205,8 +205,13 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
   const markGone = useCallback((id: string) => {
     delete eventCache.current[id];
     goneIds.current.add(id);
-    // Gone is no load failure: `error` is cleared with it.
-    if (eventRef.current?.id === id) setError(null);
+    // Gone is no load failure: `error` is cleared with it, and a load of
+    // this event still in flight is dropped, so it doesn't bring it back.
+    if (eventRef.current?.id === id) {
+      requestSeqRef.current += 1;
+      setError(null);
+      setLoading(false);
+    }
     setEvent((current) => (current && current.id === id ? null : current));
   }, []);
 

@@ -210,6 +210,35 @@ describe("useEntityData", () => {
     expect(result.current.error?.code).toBe("entity/not-found");
   });
 
+  it("clearing the entity during a reload stops loading", async () => {
+    const entity = makeEntity({ id: "entity-1" });
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      (props: UseEntityDataProps) => useEntityData(props),
+      {
+        initialProps: { entityId: "entity-1" } as UseEntityDataProps,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", entity),
+      },
+    );
+    await waitFor(() => expect(result.current.entity).toEqual(entity));
+
+    let release!: (data: unknown) => void;
+    vi.mocked(axiosPrivate.instance.get as () => Promise<unknown>).mockImplementationOnce(
+      (() => new Promise((resolve) => { release = (data) => resolve({ data, status: 200 }); })) as never,
+    );
+    rerender({ entityId: "entity-1", include: "space" } as UseEntityDataProps);
+    await waitFor(() => expect(result.current.loading).toBe(true));
+
+    act(() => {
+      result.current.setEntity(null);
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      release(entity);
+    });
+    expect(result.current.entity).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
   it("a failed update rejects without setting error", async () => {
     const entity = makeEntity({ id: "entity-1" });
     const { result, axiosPrivate } = renderHookWithAxios(

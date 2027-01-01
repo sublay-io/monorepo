@@ -12,6 +12,7 @@ export {
   isSuspendedError,
   SUSPENDED_ERROR_CODE,
 } from "./errors/SuspendedError";
+export type { SignedTokenSource } from "./config/signedTokenSource";
 export { keywordHelpers } from "./utils/keywordHelpers";
 export { safeMergeStyleProps } from "./helpers/safeMergeStyleProps";
 export { getUserName } from "./helpers/getUserName";

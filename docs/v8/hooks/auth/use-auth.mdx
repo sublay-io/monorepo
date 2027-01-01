@@ -8,7 +8,7 @@ icon: "cube"
 |---|---|
 | **Also in** | `@sublay/react-native`, `@sublay/expo` |
 | **Bundle** | None |
-| **Endpoint** | [`POST /auth/change-password`](/v8/api-reference/auth/change-password), [`POST /auth/request-new-access-token`](/v8/api-reference/auth/request-access-token), [`POST /auth/set-password`](/v8/api-reference/auth/set-password), [`POST /auth/sign-in`](/v8/api-reference/auth/sign-in), [`POST /auth/sign-out`](/v8/api-reference/auth/sign-out), [`POST /auth/sign-up`](/v8/api-reference/auth/sign-up) |
+| **Endpoint** | [`POST /auth/change-password`](/v8/api-reference/auth/change-password), [`POST /auth/request-new-access-token`](/v8/api-reference/auth/request-access-token), [`POST /auth/set-password`](/v8/api-reference/auth/set-password), [`POST /auth/sign-in`](/v8/api-reference/auth/sign-in), [`POST /auth/sign-out`](/v8/api-reference/auth/sign-out), [`POST /auth/sign-up`](/v8/api-reference/auth/sign-up), [`POST /auth/verify-external-user`](/v8/api-reference/auth/verify-external-user) |
 
 ## Overview
 
@@ -292,7 +292,11 @@ export function SignInForm() {
   success it stores the new tokens and updates the user on `useUser`. When the
   server refuses the refresh token (the session ended), the user is signed out:
   `accessToken` and the user become `null` and the account is marked as needing
-  sign-in. On any other failure (no network, a server error) nothing changes
+  sign-in. With [external auth](/v8/sdk/authentication/external#when-the-session-ends),
+  the provider's `getSignedToken` is asked for a fresh signed token first: the
+  same user comes back and it resolves with the new session's access token, or
+  a different user comes back and it rejects while that user's session stands.
+  On any other failure (no network, a server error) nothing changes
   locally.
   Declared `() => Promise<string>`: it resolves with the new access token and
   **rejects** on every path that cannot produce one — a failed refresh, no

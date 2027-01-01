@@ -58,7 +58,9 @@ function base64UrlDecode(value: string): string | null {
  * readable, finite numeric `exp`. Null means "don't know", and the caller
  * treats it as "don't renew early" (the 401/403 fallback still covers it).
  */
-export function readJwtExp(token: string | null | undefined): number | null {
+function readJwtPayload(
+  token: string | null | undefined
+): Record<string, unknown> | null {
   if (!token) return null;
   try {
     const segment = token.split(".")[1];
@@ -69,6 +71,22 @@ export function readJwtExp(token: string | null | undefined): number | null {
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
       return null;
     }
+    return payload as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** The token's `sub` (the Sublay user id), or null when it has none. */
+export function readJwtSub(token: string | null | undefined): string | null {
+  const sub = readJwtPayload(token)?.sub;
+  return typeof sub === "string" && sub ? sub : null;
+}
+
+export function readJwtExp(token: string | null | undefined): number | null {
+  const payload = readJwtPayload(token);
+  if (!payload) return null;
+  try {
     const exp = (payload as { exp?: unknown }).exp;
     // `JSON.parse('{"exp":1e400}')` is Infinity, which is a number.
     if (typeof exp !== "number" || !Number.isFinite(exp)) return null;

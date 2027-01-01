@@ -10,11 +10,19 @@ import { selectInitialized } from "../store/slices/authSlice";
 import { SublayContext } from "./sublay-context";
 import useProjectData from "../hooks/projects/useProjectData";
 import useAuthGate from "../hooks/auth/useAuthGate";
+import useSignedTokenSource from "../hooks/auth/useSignedTokenSource";
+import type { SignedTokenSource } from "../config/signedTokenSource";
 
 export interface SublayIntegrationProviderProps {
   children: ReactNode;
   projectId: string;
   signedToken?: string | null;
+  /**
+   * Called when the Sublay session ends while the app is running (the server
+   * refused it): return a fresh signed token for the user your own login has
+   * signed in, or null if nobody is. The SDK exchanges it for a new session.
+   */
+  getSignedToken?: SignedTokenSource;
 }
 
 /**
@@ -25,7 +33,8 @@ const AuthInitializer: React.FC<{
   children: ReactNode;
   projectId: string;
   signedToken?: string | null;
-}> = ({ children, projectId, signedToken }) => {
+  getSignedToken?: SignedTokenSource;
+}> = ({ children, projectId, signedToken, getSignedToken }) => {
   const dispatch = useSublayDispatch();
   const accountsReady = useSublaySelector(selectAccountsReady);
   const accountManagerRegistered = useSublaySelector(selectAccountManagerRegistered);
@@ -35,6 +44,7 @@ const AuthInitializer: React.FC<{
   // Holds outbound requests until the bootstrap below settles. `children` still
   // render immediately — only the requests wait.
   useAuthGate(projectId);
+  useSignedTokenSource(getSignedToken);
 
   // Give AccountManager one microtask to register itself
   useEffect(() => {
@@ -105,6 +115,7 @@ export const SublayIntegrationProvider: React.FC<SublayIntegrationProviderProps>
   children,
   projectId,
   signedToken,
+  getSignedToken,
 }) => {
   // Provide projectId via context so hooks can access it
   const data = useProjectData({ projectId });
@@ -112,7 +123,11 @@ export const SublayIntegrationProvider: React.FC<SublayIntegrationProviderProps>
   // No Redux Provider here - user provides their own
   return (
     <SublayContext.Provider value={data}>
-      <AuthInitializer projectId={projectId} signedToken={signedToken}>
+      <AuthInitializer
+        projectId={projectId}
+        signedToken={signedToken}
+        getSignedToken={getSignedToken}
+      >
         {children}
       </AuthInitializer>
     </SublayContext.Provider>

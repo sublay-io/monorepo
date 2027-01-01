@@ -37,6 +37,7 @@ describe("SDK_ERROR_CODES", () => {
       invalidInput: "sdk/invalid-input",
       inProgress: "sdk/in-progress",
       canceled: "sdk/canceled",
+      sessionUserChanged: "sdk/session-user-changed",
     });
   });
 });

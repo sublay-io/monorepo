@@ -190,7 +190,7 @@ Prefer `isSublayError(err)` to `err instanceof SublayError`: it also recognises 
 
 ### SDK Error Codes
 
-Most `sdk/` codes mean a call was refused before anything was sent: when an [action](#actions), or the `update`-object check of any update hook, refuses a call, it rejects with a `SublayError` whose `code` starts with `sdk/` and that has no `status`, except a call made with no project, which has no `code`. The exception is `sdk/canceled` (and `sdk/in-progress` for an Expo `locked` result): an Expo OAuth sign-in that had already opened the browser. The other checks of the single-action hooks (`useCreateComment`, `useJoinSpace` and the like) reject with a `message` and no `code`. `SDK_ERROR_CODES` (exported next to `SublayError`) holds them, so you can compare without typing the strings: `err.code === SDK_ERROR_CODES.notSignedIn`. The type `SdkErrorCode` is their union.
+Most `sdk/` codes mean a call was refused before anything was sent: when an [action](#actions), or the `update`-object check of any update hook, refuses a call, it rejects with a `SublayError` whose `code` starts with `sdk/` and that has no `status`, except a call made with no project, which has no `code`. The exceptions are `sdk/session-user-changed`, raised after the session ended, and `sdk/canceled` (and `sdk/in-progress` for an Expo `locked` result): an Expo OAuth sign-in that had already opened the browser. The other checks of the single-action hooks (`useCreateComment`, `useJoinSpace` and the like) reject with a `message` and no `code`. `SDK_ERROR_CODES` (exported next to `SublayError`) holds them, so you can compare without typing the strings: `err.code === SDK_ERROR_CODES.notSignedIn`. The type `SdkErrorCode` is their union.
 
 | Code | Key | When |
 |---|---|---|
@@ -200,6 +200,7 @@ Most `sdk/` codes mean a call was refused before anything was sent: when an [act
 | `sdk/invalid-input` | `invalidInput` | The input is refused before sending: a comment that's too short, an id that isn't a UUID, a missing argument, or changes wrapped in an `update` object. |
 | `sdk/in-progress` | `inProgress` | The same action is already running on this hook, such as a second `createComment` while one is being posted or a second tap on a reaction, or (Expo OAuth) another sign-in session is already open. |
 | `sdk/canceled` | `canceled` | The user canceled: an Expo OAuth sign-in or link whose browser was closed or dismissed. |
+| `sdk/session-user-changed` | `sessionUserChanged` | The session ended, and the provider's `getSignedToken` signed in a different user: the request, made as the previous user, wasn't sent. See [When the Session Ends](/v8/sdk/authentication/external#when-the-session-ends). |
 
 When several apply, the first in this order wins: `sdk/not-signed-in`, `sdk/invalid-state`, `sdk/not-loaded`, `sdk/invalid-input`, `sdk/in-progress`. The exception is [`useConnectionManager`](/v8/hooks/connections/use-connection-manager#error-codes), whose order is on its page.
 

@@ -49,7 +49,15 @@ const createBaseQuery = (): BaseQueryFn<
           error: { status, data: body ?? { error: message, ...(code ? { code } : {}) } },
         };
       }
-      return { error: { status: "CUSTOM_ERROR", error: message } };
+      // No HTTP status (the SDK raised it, e.g. `sdk/session-user-changed`):
+      // the code travels in `data`, where `toSublayError` reads it.
+      return {
+        error: {
+          status: "CUSTOM_ERROR",
+          error: message,
+          ...(code ? { data: { code } } : {}),
+        },
+      };
     }
   };
 };

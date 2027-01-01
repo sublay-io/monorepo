@@ -112,6 +112,16 @@ import { SublayProvider, useAuth, useUser } from "@sublay/react-js";
 
 const PROJECT_ID = "5b8f0c1e-3a2d-4f6b-9c7e-1d2a3b4c5d6e";
 
+// A fresh signed token for the user your own session says is signed in, or
+// null when nobody is.
+async function fetchSublayToken(): Promise<string | null> {
+  const res = await fetch("/api/sublay-token", { credentials: "include" });
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data: { token: string } = await res.json();
+  return data.token;
+}
+
 export function App({ appUserId }: { appUserId: string | null }) {
   const [signedToken, setSignedToken] = useState<string | null>(null);
 
@@ -120,10 +130,9 @@ export function App({ appUserId }: { appUserId: string | null }) {
     setSignedToken(null);
     if (!appUserId) return;
     let cancelled = false;
-    fetch("/api/sublay-token", { credentials: "include" })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
-      .then((data: { token: string }) => {
-        if (!cancelled) setSignedToken(data.token);
+    fetchSublayToken()
+      .then((token) => {
+        if (!cancelled) setSignedToken(token);
       })
       .catch((err) => console.error("Couldn't get a Sublay token:", err));
     return () => {
@@ -132,7 +141,11 @@ export function App({ appUserId }: { appUserId: string | null }) {
   }, [appUserId]);
 
   return (
-    <SublayProvider projectId={PROJECT_ID} signedToken={signedToken}>
+    <SublayProvider
+      projectId={PROJECT_ID}
+      signedToken={signedToken}
+      getSignedToken={fetchSublayToken}
+    >
       <Profile />
     </SublayProvider>
   );
@@ -147,6 +160,21 @@ function Profile() {
   return <p>Signed in to Sublay as {user.name ?? user.id}</p>;
 }
 ```
+
+### When the Session Ends
+
+A Sublay session lasts until the server refuses it: the session was ended elsewhere (a sign-out on all devices, a password change), the refresh token was reused, or the user was deleted. By then the signed token you passed has usually expired, so the SDK can't use it again. Pass `getSignedToken`, a function that returns a fresh signed token for the user your login has signed in, or `null` when nobody is, and the SDK asks for one instead of signing the user out:
+
+- **The same user comes back.** The SDK exchanges the token for a new session and sends the request that was waiting with it. Your app sees no change.
+- **A different user comes back.** The new session stands, because your login decides who is signed in, and `useUser().user` becomes that user. The request that was waiting was made as the previous user, so it fails with a `SublayError` with `code` `sdk/session-user-changed` (`SDK_ERROR_CODES.sessionUserChanged`) instead of going out as someone else. The previous account stays on [`useAccounts`](/v8/hooks/auth/use-accounts), marked as needing sign-in. A user who was deleted comes back this way: the exchange creates a new Sublay user for the same `sub`, with an empty profile apart from `userData`.
+- **No token, or it's refused.** `getSignedToken` returns `null`, throws, takes longer than 15 seconds, or the new token is refused: the user is signed out, as [Automatic Refresh](/v8/sdk/authentication/overview#automatic-refresh) describes.
+- **A new user at the account limit** is refused as [below](#the-account-limit): the session ends, the previous account is marked as needing sign-in, and the selection and `signedOut` are left as they were.
+
+The SDK calls `getSignedToken` once per refused session, while the app is running and at start-up when the stored session is refused. While the app is running, requests that need the session wait for it. At start-up they wait at most 5 seconds for the session to be restored, and go out without it after that, so keep `getSignedToken` quick. It isn't called when no session is stored (the SDK never signs anyone in by itself) or when the refresh fails for another reason (no network, a server error). If someone signs in or out while it runs, what it returns isn't used. It speaks for the user your login has signed in, whichever sign-in method the refused session came from.
+
+Pass `getSignedToken` only when your users sign in through signed tokens. An app that also signs users in with Sublay's own sign-in (email and password, OAuth) would have a refused Sublay sign-in answered by your auth system's user.
+
+You can pass what `getSignedToken` returned back in as `signedToken`: the provider doesn't exchange a token the SDK already exchanged.
 
 ### Signing Out
 
@@ -189,7 +217,7 @@ If the token is refused (expired, signed with the wrong key, or refused by your 
 
 ### With Your Own Redux Store
 
-[`SublayIntegrationProvider`](/v8/sdk/redux-integration) takes the same `signedToken` prop, but exchanges only the value it has when it first initializes, and never again: a token that arrives later, or a new one for another user, is ignored. Remounting the provider doesn't help, because the sign-in state lives in your own Redux store. Render the provider only once the token is ready. To sign in a different user of your app, reload the app, or use `SublayProvider`, which exchanges each new token.
+[`SublayIntegrationProvider`](/v8/sdk/redux-integration) takes the same `signedToken` and `getSignedToken` props. `getSignedToken` works as it does on `SublayProvider`. Of `signedToken`, only the value the provider has when it first initializes is exchanged, and never again: a token that arrives later, or a new one for another user, is ignored. Remounting the provider doesn't help, because the sign-in state lives in your own Redux store. Render the provider only once the token is ready. To sign in a different user of your app, reload the app, or use `SublayProvider`, which exchanges each new token.
 
 ## The Account Limit
 

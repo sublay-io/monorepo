@@ -2,7 +2,7 @@ import axios, {
   AxiosInstance,
   InternalAxiosRequestConfig,
 } from "axios";
-import { readJwtExp } from "./jwt";
+import { readJwtExp, readJwtSub } from "./jwt";
 
 const BASE_URL = "https://api.sublay.io/v8";
 
@@ -34,6 +34,18 @@ export interface ClientConfig {
    * survives a reload.
    */
   onAuthChange?: (tokens: AuthTokens | null) => void;
+  /**
+   * For apps that sign users in with their own login (SDK-managed mode only).
+   * Called when the server refuses the session while the app is running:
+   * return a fresh signed token for the user your login has signed in, or
+   * null if nobody is. The SDK exchanges it for a new session instead of
+   * signing the user out.
+   */
+  getSignedToken?: () =>
+    | string
+    | null
+    | undefined
+    | Promise<string | null | undefined>;
 }
 
 type RetryableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
@@ -59,6 +71,23 @@ type RefreshOutcome =
  * ahead of a request (the same margin `@sublay/core` uses).
  */
 const EXPIRY_SKEW_MS = 60_000;
+
+/**
+ * How long the SDK waits for `getSignedToken`. Every request that needs the
+ * session waits on it, so one that never settles counts as "no token".
+ */
+const SIGNED_TOKEN_TIMEOUT_MS = 15_000;
+
+const SESSION_CHANGED_MESSAGE = "The session changed during the refresh.";
+
+/**
+ * The `code` of the error a request fails with when the session ended and
+ * `getSignedToken` signed in a different user.
+ */
+export const SESSION_USER_CHANGED_CODE = "sdk/session-user-changed";
+
+export const SESSION_USER_CHANGED_MESSAGE =
+  "The session ended, and your app signed in a different user. The request was not sent.";
 
 /**
  * Requests the early renewal skips:
@@ -112,6 +141,7 @@ export class SublayHttpClient {
   private readonly hostManaged: boolean;
   private readonly getToken?: ClientConfig["getToken"];
   private readonly onAuthChange?: ClientConfig["onAuthChange"];
+  private readonly getSignedToken?: ClientConfig["getSignedToken"];
 
   private accessToken: string | null;
   private refreshToken: string | null;
@@ -139,10 +169,12 @@ export class SublayHttpClient {
     initialTokens,
     getToken,
     onAuthChange,
+    getSignedToken,
   }: ClientConfig) {
     this.baseURL = `${BASE_URL}/${projectId}`;
     this.getToken = getToken;
     this.onAuthChange = onAuthChange;
+    this.getSignedToken = getSignedToken;
     this.hostManaged = Boolean(getToken);
     this.accessToken = initialTokens?.accessToken ?? null;
     this.refreshToken = initialTokens?.refreshToken ?? null;
@@ -282,8 +314,10 @@ export class SublayHttpClient {
    * interceptors.
    *
    * When the server refuses the refresh token (the session ended), the SDK
-   * clears its tokens, which calls `onAuthChange(null)`: the user is signed
-   * out. Any other failure keeps the tokens.
+   * first asks `getSignedToken` for a fresh signed token, when one is
+   * configured (`recoverWithSignedToken`). Without one, it clears its tokens,
+   * which calls `onAuthChange(null)`: the user is signed out. Any other
+   * failure keeps the tokens.
    */
   refreshSession(): Promise<RefreshOutcome> {
     if (!this.refreshToken) {
@@ -306,7 +340,7 @@ export class SublayHttpClient {
           if (this.refreshToken !== sent) {
             return {
               ok: false,
-              error: new Error("The session changed during the refresh."),
+              error: new Error(SESSION_CHANGED_MESSAGE),
               refused: false,
             };
           }
@@ -319,9 +353,16 @@ export class SublayHttpClient {
           else this.setAccessToken(accessToken);
           return { ok: true, data: res.data };
         })
-        .catch((error: unknown): RefreshOutcome => {
+        .catch(async (error: unknown): Promise<RefreshOutcome> => {
           const refused = isSessionRefusal(error);
-          if (refused && this.refreshToken === sent) this.clearTokens();
+          if (!refused || this.refreshToken !== sent) {
+            return { ok: false, error, refused };
+          }
+          // An app with its own login may have a fresh signed token for the
+          // user: then the session is replaced instead of ended.
+          const recovered = await this.recoverWithSignedToken(sent);
+          if (recovered) return recovered;
+          if (this.refreshToken === sent) this.clearTokens();
           return { ok: false, error, refused };
         })
         .finally(() => {
@@ -329,6 +370,94 @@ export class SublayHttpClient {
         });
     }
     return this.refreshPromise;
+  }
+
+  /**
+   * After the server refused the session: asks `getSignedToken` for a fresh
+   * signed token and exchanges it for a new session. Null means "no recovery"
+   * (no hook, no token, or the token was refused), and the caller signs out.
+   *
+   * - The same user comes back: the new session is stored and the refresh
+   *   succeeds.
+   * - Another user comes back: the new session is stored (the app's login
+   *   says who is signed in), but the refresh fails, so a request made as the
+   *   old user isn't sent as someone else.
+   * - The tokens changed meanwhile (a sign-in, a sign-out): nothing is
+   *   written, and a session minted in between is signed back out.
+   */
+  private async recoverWithSignedToken(
+    sent: string
+  ): Promise<RefreshOutcome | null> {
+    const hook = this.getSignedToken;
+    if (!hook) return null;
+
+    const stale = (): RefreshOutcome => ({
+      ok: false,
+      error: new Error(SESSION_CHANGED_MESSAGE),
+      refused: false,
+    });
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let signedToken: string | null | undefined;
+    try {
+      signedToken = await Promise.race([
+        Promise.resolve()
+          .then(() => hook())
+          .catch((error: unknown) => {
+            console.error("Sublay: getSignedToken failed:", error);
+            return null;
+          }),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), SIGNED_TOKEN_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+
+    if (this.refreshToken !== sent) return stale();
+    if (typeof signedToken !== "string" || !signedToken.trim()) return null;
+
+    let data: RefreshSessionResponse;
+    try {
+      const res = await axios.post<RefreshSessionResponse>(
+        `${this.baseURL}/auth/verify-external-user`,
+        { userJwt: signedToken }
+      );
+      data = res.data;
+    } catch {
+      return null;
+    }
+
+    if (this.refreshToken !== sent) {
+      if (data?.refreshToken) {
+        axios
+          .post(`${this.baseURL}/auth/sign-out`, {
+            refreshToken: data.refreshToken,
+          })
+          .catch(() => {});
+      }
+      return stale();
+    }
+    if (!data?.accessToken || !data.refreshToken) return null;
+
+    this.setTokens({
+      accessToken: data.accessToken,
+      refreshToken: data.refreshToken,
+    });
+
+    const refusedUserId = readJwtSub(sent);
+    const newUserId = (data.user as { id?: unknown } | null | undefined)?.id;
+    if (refusedUserId && newUserId !== refusedUserId) {
+      return {
+        ok: false,
+        error: Object.assign(new Error(SESSION_USER_CHANGED_MESSAGE), {
+          code: SESSION_USER_CHANGED_CODE,
+        }),
+        refused: true,
+      };
+    }
+    return { ok: true, data };
   }
 
   /**

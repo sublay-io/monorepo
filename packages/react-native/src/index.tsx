@@ -3,6 +3,7 @@ import {
   SublayProvider as OriginalSublayProvider,
   SublayIntegrationProvider as CoreSublayIntegrationProvider,
 } from "@sublay/core";
+import type { SignedTokenSource } from "@sublay/core";
 
 // Re-export all exports from @sublay/core
 export * from "@sublay/core";
@@ -16,10 +17,11 @@ import AccountManager from "./AccountManager";
 export const SublayProvider: React.FC<{
   projectId: string;
   signedToken?: string | null | undefined;
+  getSignedToken?: SignedTokenSource;
   children: React.ReactNode;
-}> = ({ projectId, signedToken, children }) => {
+}> = ({ projectId, signedToken, getSignedToken, children }) => {
   return (
-    <OriginalSublayProvider projectId={projectId} signedToken={signedToken}>
+    <OriginalSublayProvider projectId={projectId} signedToken={signedToken} getSignedToken={getSignedToken}>
       <>
         <AccountManager />
         {children}
@@ -44,12 +46,14 @@ export const SublayProvider: React.FC<{
 export const SublayIntegrationProvider: React.FC<{
   projectId: string;
   signedToken?: string | null;
+  getSignedToken?: SignedTokenSource;
   children: React.ReactNode;
-}> = ({ projectId, signedToken, children }) => {
+}> = ({ projectId, signedToken, getSignedToken, children }) => {
   return (
     <CoreSublayIntegrationProvider
       projectId={projectId}
       signedToken={signedToken}
+      getSignedToken={getSignedToken}
     >
       <>
         <AccountManager />

@@ -3,6 +3,7 @@ import {
   SublayProvider as CoreSublayProvider,
   SublayIntegrationProvider as CoreSublayIntegrationProvider,
 } from "@sublay/core";
+import type { SignedTokenSource } from "@sublay/core";
 import AccountManager from "./AccountManager";
 
 // Re-export all exports from @sublay/core
@@ -18,10 +19,11 @@ export { webPushTokenAdapter } from "./PushTokenAdapter";
 export const SublayProvider: React.FC<{
   projectId: string;
   signedToken?: string | null | undefined;
+  getSignedToken?: SignedTokenSource;
   children: React.ReactNode;
-}> = ({ projectId, signedToken, children }) => {
+}> = ({ projectId, signedToken, getSignedToken, children }) => {
   return (
-    <CoreSublayProvider projectId={projectId} signedToken={signedToken}>
+    <CoreSublayProvider projectId={projectId} signedToken={signedToken} getSignedToken={getSignedToken}>
       <>
         <AccountManager />
         {children}
@@ -46,12 +48,14 @@ export const SublayProvider: React.FC<{
 export const SublayIntegrationProvider: React.FC<{
   projectId: string;
   signedToken?: string | null;
+  getSignedToken?: SignedTokenSource;
   children: React.ReactNode;
-}> = ({ projectId, signedToken, children }) => {
+}> = ({ projectId, signedToken, getSignedToken, children }) => {
   return (
     <CoreSublayIntegrationProvider
       projectId={projectId}
       signedToken={signedToken}
+      getSignedToken={getSignedToken}
     >
       <>
         <AccountManager />

@@ -23,6 +23,9 @@ import { SublayError } from "./SublayError";
  *   this hook (or, for Expo OAuth, another sign-in session is already open).
  * - `canceled` (`"sdk/canceled"`): the user canceled (Expo OAuth: the browser
  *   was closed or dismissed).
+ * - `sessionUserChanged` (`"sdk/session-user-changed"`): the session ended and
+ *   the provider's `getSignedToken` signed in a different user, so a request
+ *   made as the previous user wasn't sent.
  */
 export const SDK_ERROR_CODES = {
   notSignedIn: "sdk/not-signed-in",
@@ -31,6 +34,7 @@ export const SDK_ERROR_CODES = {
   invalidInput: "sdk/invalid-input",
   inProgress: "sdk/in-progress",
   canceled: "sdk/canceled",
+  sessionUserChanged: "sdk/session-user-changed",
 } as const;
 
 /** One of the {@link SDK_ERROR_CODES} values. */

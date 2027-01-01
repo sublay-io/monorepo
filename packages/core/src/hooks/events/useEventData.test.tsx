@@ -159,6 +159,45 @@ describe("useEventData", () => {
     expect(result.current.error).toBeNull();
   });
 
+  it("a delete that resolves after switching to another event leaves that event's load alone", async () => {
+    const eventOne = makeEvent({ id: "event-1" });
+    const eventTwo = makeEvent({ id: "event-2" });
+    const { result, rerender, axiosPrivate } = renderHookWithAxios(
+      (props: UseEventDataProps) => useEventData(props),
+      {
+        initialProps: { eventId: "event-1" } as UseEventDataProps,
+        beforeRender: ({ axiosPrivate }) => axiosPrivate.mockResponse("get", eventOne),
+      },
+    );
+    await waitFor(() => expect(result.current.event).toEqual(eventOne));
+
+    let releaseDelete!: () => void;
+    vi.mocked(axiosPrivate.instance.delete as () => Promise<unknown>).mockImplementationOnce(
+      (() => new Promise((resolve) => { releaseDelete = () => resolve({ data: null, status: 204 }); })) as never,
+    );
+    let releaseGet!: (data: unknown) => void;
+    vi.mocked(axiosPrivate.instance.get as () => Promise<unknown>).mockImplementationOnce(
+      (() => new Promise((resolve) => { releaseGet = (data) => resolve({ data, status: 200 }); })) as never,
+    );
+
+    let deleting!: Promise<void>;
+    act(() => {
+      deleting = result.current.deleteEvent();
+    });
+    rerender({ eventId: "event-2" } as UseEventDataProps);
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    await act(async () => {
+      releaseDelete();
+      await deleting;
+    });
+    await act(async () => {
+      releaseGet(eventTwo);
+    });
+
+    expect(result.current.event).toEqual(eventTwo);
+    expect(result.current.loading).toBe(false);
+  });
+
   it("fetches again when the user changes; a failure clears the previous account's event", async () => {
     const asA = makeEvent({ id: "event-1", userRsvp: "going" });
     const asB = makeEvent({ id: "event-1", userRsvp: null });

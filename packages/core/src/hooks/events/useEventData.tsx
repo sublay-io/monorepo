@@ -169,6 +169,9 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
   // Every run of the fetch effect bumps this, and a response only lands if
   // no later run has happened.
   const requestSeqRef = useRef(0);
+  // The event id the load in flight is for (null when none), so a delete
+  // cancels only a load of that same event.
+  const inFlightIdRef = useRef<string | null>(null);
   // Ids of events deleted here, or answered with a short body (the caller
   // can no longer see them). The fetch effect shows `null` for them instead of
   // refilling them from the cache or the server.
@@ -205,13 +208,15 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
   const markGone = useCallback((id: string) => {
     delete eventCache.current[id];
     goneIds.current.add(id);
-    // Gone is no load failure: `error` is cleared with it, and a load of
-    // this event still in flight is dropped, so it doesn't bring it back.
-    if (eventRef.current?.id === id) {
+    // Gone is no load failure: `error` is cleared with it. A load of this
+    // same event still in flight is dropped, so it doesn't bring it back; a
+    // load of another event (the provider moved on) goes ahead.
+    if (inFlightIdRef.current === id) {
       requestSeqRef.current += 1;
-      setError(null);
+      inFlightIdRef.current = null;
       setLoading(false);
     }
+    if (eventRef.current?.id === id) setError(null);
     setEvent((current) => (current && current.id === id ? null : current));
   }, []);
 
@@ -347,6 +352,7 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
 
       setLoading(true);
       setError(null);
+      inFlightIdRef.current = eventId;
       try {
         const fetchedEvent = await fetchEvent({
           eventId,
@@ -367,6 +373,8 @@ function useEventData(props: UseEventDataProps): UseEventDataValues {
         if (!(held && held.id === eventId && heldForUserRef.current === userId)) {
           setEvent(null);
         }
+      } finally {
+        if (requestSeq === requestSeqRef.current) inFlightIdRef.current = null;
       }
     };
 

@@ -16,7 +16,7 @@ The `workspace.invite.*` [webhooks](/v8/sdk/workspaces/webhooks) carry this reco
 | `id` | `string` | Unique invitation identifier (UUID). **Non-secret** — knowing it does not let a non-target accept. |
 | `workspaceId` | `string` | The target workspace. |
 | `invitedById` | `string` | User id of the inviter. |
-| `userId` | `string \| null` | The invitee's user id. Set at invite time for an invite by `userId` or `username`, and for one by email whose address belongs to an account; set later when someone signs up with that address (see [Binding to `userId`](#binding-to-userid)). `null` until then. On accept it is the accepting user. |
+| `userId` | `string \| null` | The invitee's user id. Set at invite time for an invite by `userId` or `username`, and for one by email whose address belongs to an account; set later when an account gets that address (see [Binding to `userId`](#binding-to-userid)). `null` until then. On accept it is the accepting user. |
 | `email` | `string \| null` | The invited address, stored lowercase and trimmed. `null` for an invite by `userId` or `username`. |
 | `capabilities` | `string[]` | The [capabilities](/v8/data-models/workspace-member#capabilities-the-closed-vocabulary) to apply on accept. |
 | `permissions` | `string[]` | The opaque [permissions](/v8/data-models/workspace-member#permissions-opaque) to apply on accept. |
@@ -62,7 +62,7 @@ Deleting the workspace deletes its invitations. Deleting the invitee's account d
 Acceptance is an authenticated, in-app action gated by **identity**, not a token:
 
 - **No secret token** is minted or emailed. The email (subject "You've been invited to join *workspace name*") links to your project's [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) with `?workspaceInviteId=<id>` added. Read that parameter on the page and offer accept and decline to the signed-in user.
-- On accept **and on decline**, Sublay verifies the caller **is** the invite's target (by `userId` or normalized `email`) **and has a verified email**.
+- On accept **and on decline**, Sublay verifies the caller **is** the invite's target **and has a verified email**. A pending invitation sent to an email is for whoever's account has that email now (compared lowercase), whichever account it is tied to; one sent to a user id or username is for the user its `userId` names. So a user whose email changes can no longer see or answer pending invitations sent to their old address, and whoever holds that address next can. Accepting again an invitation already accepted goes by who accepted it.
 - **A verified email is required to accept _any_ invite** — userId- or email-addressed. An unverified accept returns the distinct `workspace/email-not-verified` code so your app can prompt verification specifically. A squatter who signed up with someone else's address can never accept (they can't verify it) — and **decline is gated the same way**, so they cannot burn the real target's invite by moving it to the terminal `declined` state either. (Squatters can still *see* the invite: surfacing is deliberately not verification-gated.)
 
 Root-workspace creation and receiving an ownership transfer need a verified email too, and **service keys bypass none of these checks**.
@@ -73,14 +73,14 @@ Root-workspace creation and receiving an ownership transfer need a verified emai
 
 ### Binding to `userId`
 
-The invitee's inbox ([List My Invites](/v8/api-reference/workspaces/invitations/list-my-invites)) matches invitations by `userId` only. An invitation gets its `userId` at invite time when the user exists, and otherwise when someone signs up with the invited address through [email and password](/v8/api-reference/auth/sign-up) or OAuth: pending, unexpired invitations for that address are bound to the new account. An account created through external sign-in or by foreign id, or an account whose email changes later, isn't bound to earlier email invitations. They don't show in its inbox, but accepting by id still works when the account's email matches the invitation's.
+An invitation gets its `userId` at invite time when the user exists, and otherwise when an account gets the invited address: pending, unexpired invitations for that address are bound to it when someone signs up with the address through [email and password](/v8/api-reference/auth/sign-up) or OAuth, and when an [external sign-in](/v8/api-reference/auth/verify-external-user) creates a user with it or changes a user's email to it. When an external sign-in changes a user's email, their pending invitations sent to another address are unbound (`userId` back to `null`), since they're for whoever holds that address. Binding never decides who may answer: the invitee's inbox ([List My Invites](/v8/api-reference/workspaces/invitations/list-my-invites)) and accept and decline all go by the rule in the [Acceptance Model](#acceptance-model), and answering still needs a verified email.
 
 ### Users Without a Verified Email
 
-Accepting and declining need `isVerified` on the acting user. Email/password users get it through [Send Verification Email](/v8/api-reference/auth/send-verification-email) or a password reset, and OAuth users when the provider confirms their email. Users created through [external sign-in](/v8/api-reference/auth/verify-external-user) start unverified, and your app vouching for their email doesn't change that: they become verified only by [setting a password](/v8/api-reference/auth/set-password) and then confirming the address with [Send Verification Email](/v8/api-reference/auth/send-verification-email). A user created by foreign id who never signs in can't verify at all. Until they verify:
+Accepting and declining need `isVerified` on the acting user. Email/password users get it through [Send Verification Email](/v8/api-reference/auth/send-verification-email) or a password reset, and OAuth users when the provider confirms their email. Users from [external sign-in](/v8/api-reference/auth/verify-external-user) are verified when your sign-in token marks their email with `userData.emailVerified: true`, and a new email without the mark makes them unverified again (see [Email Verification](/v8/api-reference/auth/verify-external-user#email-verification)). They can also verify by [setting a password](/v8/api-reference/auth/set-password) and then confirming the address with [Send Verification Email](/v8/api-reference/auth/send-verification-email). A user with no email, such as one created by foreign id or signed in with a token that carries none, can't be verified. Until they verify:
 
-- they **can't accept or decline any invite**, by `userId` or by email. An invite by `userId` still shows in their inbox;
-- they **can't create a root workspace**, which also needs a verified email.
+- they **can't accept or decline any invite**, by `userId` or by email. Their invitations still show in their inbox;
+- they **can't create a root workspace** or receive a workspace's ownership, which also need a verified email.
 
 ## See Also
 

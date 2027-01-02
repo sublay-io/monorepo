@@ -43,6 +43,7 @@ The `userJwt` must contain:
 | Field | Type | Description |
 |-------|------|-------------|
 | `email` | `string` | A valid email address, up to 255 characters. Stored trimmed and lowercase, as on [sign-up](/v8/api-reference/auth/sign-up). Matching an existing user by email ignores letter case. |
+| `emailVerified` | `boolean` | `true` when your auth system has confirmed that the user owns `email`. The user's email then counts as verified (`isVerified`); see [Email Verification](#email-verification). `false`, `null` or left out is no mark. With no `email` in the token it marks nothing. |
 | `name` | `string` | Display name, up to 255 characters |
 | `username` | `string` | Username, unique within the project, stored lowercase. The same rules as on [sign-up](/v8/api-reference/auth/sign-up) and [Update User](/v8/api-reference/users/update-user): 3 to 30 characters after trimming, only letters, numbers, underscores (`_`) and hyphens (`-`). See [the username rules](#the-username-rules). |
 | `avatar` | `string` | Avatar URL. Must start with `http://` or `https://`, as on [sign-up](/v8/api-reference/auth/sign-up); see [the avatar rule](#the-avatar-rule). |
@@ -52,7 +53,7 @@ The `userJwt` must contain:
 | `metadata` | object | Public custom data, up to 64 KB as JSON |
 | `secureMetadata` | object | Private custom data, up to 64 KB as JSON |
 
-A profile field (`email`, `name`, `bio`, `location`, `birthdate`) that isn't the type or format in this table (a number for `name`, `"not-an-email"` for `email`, an out-of-range `latitude`, a `birthdate` like `"1990-13-01"` or a number) refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. For these fields `null` or an empty string is no value, never an error. `username` and `avatar` follow their own rules, below, and `metadata` and `secureMetadata` the one that follows.
+A profile field (`email`, `emailVerified`, `name`, `bio`, `location`, `birthdate`) that isn't the type or format in this table (a number for `name`, `"not-an-email"` for `email`, `"yes"` for `emailVerified`, an out-of-range `latitude`, a `birthdate` like `"1990-13-01"` or a number) refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. For these fields `null` or an empty string is no value, never an error. `username` and `avatar` follow their own rules, below, and `metadata` and `secureMetadata` the one that follows.
 
 `metadata` and `secureMetadata` must be JSON objects. A string, number, boolean or array refuses the whole sign-in with `400 auth/invalid-body` naming the field, and nothing about the user is created or changed. Leaving either out, or sending `null`, never breaks it: a new user gets `{}`, and an existing user's is kept or cleared as described in [Which User It Signs In](#which-user-it-signs-in).
 
@@ -72,19 +73,39 @@ Sublay looks for the user in this order:
 
 1. **A user who signed in this way with the same `sub`.** The token's profile fields update the user (see [Profile Updates](#profile-updates)).
 2. **A user whose `foreignId` is `sub`**, such as one your server created with [Fetch or Create User by Foreign ID](/v8/api-reference/users/fetch-or-create-user-by-foreign-id). The user is linked to this sign-in and updated the same way.
-3. **A user whose email is `userData.email`**, in any letter case. The user is linked to this sign-in and their `foreignId` becomes `sub`. Sublay trusts your auth system to have confirmed that email, so if the matched user never verified it, its password is removed, every provider linked to it is unlinked, and all of its sessions are signed out (an access token already issued stops working within 30 minutes and can't be used to add a password, a provider or a push device): whoever set that account up may not own the address. The matched user's profile then takes the token's `userData` as a whole: a profile field the token leaves out (`name`, `username`, `avatar`, `bio`, `location`, `birthdate`) is cleared, and a `metadata` or `secureMetadata` it leaves out becomes `{}`.
+3. **A user whose email is `userData.email`**, in any letter case. The user is linked to this sign-in and their `foreignId` becomes `sub`. Sublay takes your auth system's word that this person owns the account, with or without `emailVerified`, so if the matched user never verified its email, its password is removed, every provider linked to it is unlinked, and all of its sessions are signed out (an access token already issued stops working within 30 minutes and can't be used to add a password, a provider or a push device): whoever set that account up may not own the address. The matched user's profile then takes the token's `userData` as a whole: a profile field the token leaves out (`name`, `username`, `avatar`, `bio`, `location`, `birthdate`) is cleared, and a `metadata` or `secureMetadata` it leaves out becomes `{}`.
 4. **Nobody: a new user is created** with `foreignId` set to `sub`, the role `visitor` and the token's profile fields. Your `user.created` [validation webhook](/v8/webhooks) can refuse them first; after it, Sublay sends `user.created.complete`.
 
-In the first three cases, when the sign-in changes the stored user (a profile field, or linking the user to this sign-in), Sublay sends `user.updated.complete` with `change: "edit"` and the user as `actingUserId`. A sign-in that changes nothing sends no webhook.
+In the first three cases, when the sign-in changes the stored user (a profile field, its `isVerified`, or linking the user to this sign-in), Sublay sends one `user.updated.complete` with the user as `actingUserId`: `change: "verification"` when the sign-in turned `isVerified` from `false` to `true`, `"edit"` otherwise (also for a verified user whose new email the token marks). A sign-in that changes nothing sends no webhook.
 
 ### Profile Updates
 
 For a user found by `sub` or `foreignId`, each profile field the token carries with a value replaces the stored one when it differs. A field the token leaves out, or sends as `null` or an empty string, keeps its stored value, so this endpoint never clears a field: clear one with [Update User](/v8/api-reference/users/update-user). `metadata` and `secureMetadata`, when sent, replace the stored object whole.
 
+### Email Verification
+
+This sign-in marks a user's email as verified (`isVerified: true`) only when your token says so, with `userData.emailVerified: true` next to `userData.email`. A user can also verify it themselves by [setting a password](/v8/api-reference/auth/set-password) and confirming the address. Verified email is what [workspace invitations](/v8/data-models/workspace-invitation#users-without-a-verified-email) need: accepting or declining one, creating a root workspace and receiving a workspace's ownership. Send the mark only for an address your auth system has confirmed the user owns: a verified email lets its user accept invitations sent to that address.
+
+The verified flag follows the email:
+
+| The token carries | `isVerified` |
+|---|---|
+| The user's current email, with the mark | `true` |
+| The user's current email, without the mark | Unchanged: a sign-in without the mark never removes it |
+| A new email, with the mark | `true`, for the new email |
+| A new email, without the mark | `false`, until a token marks the new email or the user confirms it |
+| No email | Unchanged |
+
+For a user found by email (case 3), the email is the same, so the mark verifies it; without the mark it stays as it was. A new user (case 4) is verified only with the mark. Users with no email can't be verified.
+
+### Waiting Workspace Invitations
+
+With the `workspaces` bundle, when this sign-in creates a user with an email, or changes a user's email, pending and unexpired [workspace invitations](/v8/data-models/workspace-invitation#binding-to-userid) sent to that address before any account had it are attached to the user (their `userId` is set). When it changes a user's email, the user's pending invitations sent to another address are detached in the same step, since they're for whoever holds that address. Neither sends a webhook. Which invitations the user sees and may answer goes by their current email; see [the acceptance model](/v8/data-models/workspace-invitation#acceptance-model).
+
 ### What It Doesn't Check
 
 - **Suspension.** A suspended user can sign in; `user.suspensions` lists their active suspensions, and the requests a suspension blocks are refused with `403 user/suspended`.
-- **Email verification.** The project's **Require email verification before sign-in** setting never applies to users who sign in this way, and this sign-in doesn't mark an email as verified: `isVerified` stays as it was.
+- **Email verification.** The project's **Require email verification before sign-in** setting never applies to users who sign in this way, whether or not their email is verified.
 
 ## Response
 
@@ -171,6 +192,8 @@ Returns `200` with a new session and the user, an [`AuthUser`](/v8/data-models/u
       "param": "userData.email"
     }
     ```
+
+    A `userData.emailVerified` that isn't `true`, `false` or `null` gets the same code, with `"error": "userData.emailVerified must be true or false."` and `"param": "userData.emailVerified"`.
 
     A `userData` that isn't an object gets the same code, with `"error": "userData must be an object."` and `"param": "userData"`.
 

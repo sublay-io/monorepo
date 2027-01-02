@@ -10,7 +10,7 @@ description: "Resolve a report filed in a space: an entity, comment or chat mess
 | **Bundle** | [`moderation`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 30 requests per 5 minutes per IP |
 
-Resolves a report filed in a space, whatever was reported: an entity, a comment, or a message in the space's conversation. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. A user's project `role` gives no power here. Reports come from [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports), which gives each report's `id` and `spaceId`.
+Resolves a report filed in a space, whatever was reported: an entity, a comment, or a message in the space's conversation. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. A [suspended](/v8/sdk/moderation/suspensions) admin or moderator is refused with `403 user/suspended`, also when a service key acts as them; the role stays and works again once the suspension ends. A user's project `role` gives no power here. Reports come from [Fetch Moderated Reports](/v8/api-reference/reports/fetch-moderated-reports), which gives each report's `id` and `spaceId`.
 
 The request names only the report. The server reads what was reported from the report itself and acts on that content; `ban-user` bans that content's author. Which actions a report takes depends on what was reported:
 
@@ -236,6 +236,18 @@ A remove action on content that's already removed, or that its owner deleted, su
     `ban-user`: the author is an admin, in this space or in a child space the ban reaches, and the caller isn't the space's owner. `spaceId` names that space.
     ```json
     { "error": "Only the space's owner can ban admins.", "code": "space/owner-required", "spaceId": "3f2a9c1e-8b4d-4e6f-9a1b-2c3d4e5f6a7b" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The caller is an admin or moderator of the space or of a space above it, but is suspended, also when a service key acts as them. Someone without the role gets `space/moderator-required` instead, and a space they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="Acting User Not Found — 404">

@@ -14,7 +14,7 @@ icon: "plug"
 
 `useUpdateWorkspaceInheritFlag` returns a function that sets a workspace's `inheritsFromParent` flag. `true` lets capabilities held on the workspaces above reach into it; `false` seals it, and everything below it, from them. Owners above keep their authority either way. See [Reach and the wall-door rule](/v8/data-models/workspace#reach-and-the-wall-door-rule).
 
-The user must be signed in and own the workspace or a workspace above it, in both directions; no capability grants it. When the project sets [`workspaces.inheritEnforced`](/v8/sdk/workspaces/overview#project-settings), nobody can change it (`workspace/inherit-enforced`). If your project sets it, leave the control out. Show it only on a sub-workspace (`parentWorkspaceId` isn't `null`): a root workspace has nothing above it, so the flag does nothing there.
+The user must be signed in and own the workspace or a workspace above it, in both directions; no capability grants it. A [suspended](/v8/sdk/moderation/suspensions) owner is refused (`user/suspended`) until the suspension ends; an owner of a workspace above can still do it. When the project sets [`workspaces.inheritEnforced`](/v8/sdk/workspaces/overview#project-settings), nobody can change it (`workspace/inherit-enforced`). If your project sets it, leave the control out. Show it only on a sub-workspace (`parentWorkspaceId` isn't `null`): a root workspace has nothing above it, so the flag does nothing there.
 
 ## Usage Example
 
@@ -84,6 +84,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `workspace/forbidden` | The user can see the workspace but owns neither it nor a workspace above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `workspace/inherit-enforced` | The project locks the flag |
 | `workspace/not-found` | The workspace doesn't exist, the user has no relation to it, or it was deleted while the request ran |
 

@@ -68,7 +68,7 @@ A root workspace needs the user's email to be verified. A sub-workspace needs `c
 
 **Returns:** `Promise<Workspace>`, the new [workspace](/v8/data-models/workspace), without `reasons`.
 
-**Errors:** `400 workspace/invalid-body` (a field breaks its rules; `param` names it), `403 workspace/email-not-verified` (a root workspace, and the user's email isn't verified), `403 workspace/forbidden` (the user can see the parent but lacks `create-sub-workspace` on it), `404 workspace/not-found` (the parent doesn't exist or the user has no relation to it), `400 workspace/max-depth-exceeded` (the parent is already 10 levels below its root). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`. See [Create Workspace](/v8/api-reference/workspaces/create-workspace#error-responses) for the full list.
+**Errors:** `400 workspace/invalid-body` (a field breaks its rules; `param` names it), `403 workspace/email-not-verified` (a root workspace, and the user's email isn't verified), `403 workspace/forbidden` (the user can see the parent but lacks `create-sub-workspace` on it), `404 workspace/not-found` (the parent doesn't exist or the user has no relation to it), `400 workspace/max-depth-exceeded` (the parent is already 10 levels below its root). A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`, `403 user/suspended` (the signed-in user is suspended). See [Create Workspace](/v8/api-reference/workspaces/create-workspace#error-responses) for the full list.
 
 ---
 
@@ -171,7 +171,7 @@ The signed-in user needs `edit-workspace` on the workspace; its owner and the ow
 
 **Returns:** `Promise<Workspace>`, the updated [workspace](/v8/data-models/workspace), without `reasons`.
 
-**Errors:** `403 workspace/forbidden` (the user can see the workspace but lacks `edit-workspace`), `404 workspace/not-found`, `400 workspace/invalid-body`. See [Update Workspace](/v8/api-reference/workspaces/update-workspace#error-responses).
+**Errors:** `403 workspace/forbidden` (the user can see the workspace but lacks `edit-workspace`), `404 workspace/not-found`, `400 workspace/invalid-body`, `403 user/suspended` (the signed-in user is suspended). See [Update Workspace](/v8/api-reference/workspaces/update-workspace#error-responses).
 
 ---
 
@@ -195,7 +195,7 @@ Only the workspace's owner, or the owner of a workspace above it, can change the
 
 **Returns:** `Promise<Workspace>`, the updated [workspace](/v8/data-models/workspace), without `reasons`.
 
-**Errors:** `403 workspace/forbidden` (the user isn't an owner of this workspace or one above it), `403 workspace/inherit-enforced` (the project locks the flag), `404 workspace/not-found`, `400 workspace/invalid-body`.
+**Errors:** `403 workspace/forbidden` (the user isn't an owner of this workspace or one above it), `403 workspace/inherit-enforced` (the project locks the flag), `404 workspace/not-found`, `400 workspace/invalid-body`, `403 user/suspended` (the signed-in user is suspended).
 
 ---
 
@@ -217,7 +217,7 @@ Only the workspace's owner, or the owner of a workspace above it, can delete it.
 
 **Returns:** `Promise<void>`.
 
-**Errors:** `403 workspace/forbidden` (the user isn't an owner of this workspace or one above it), `404 workspace/not-found` (no such workspace, or the user has no relation to it), `400 workspace/invalid-params`.
+**Errors:** `403 workspace/forbidden` (the user isn't an owner of this workspace or one above it), `404 workspace/not-found` (no such workspace, or the user has no relation to it), `400 workspace/invalid-params`, `403 user/suspended` (the signed-in user is suspended).
 
 ---
 
@@ -246,7 +246,7 @@ The new owner doesn't have to be a member. If they were, their member row keeps 
 
 **Returns:** `Promise<Workspace>`, the [workspace](/v8/data-models/workspace) with its new `ownerId`, without `reasons`.
 
-**Errors:** `403 workspace/forbidden` (the user isn't an owner of this workspace or one above it), `404 workspace/user-not-found` (no user matches `newOwnerId`), `403 workspace/email-not-verified` (the new owner's email isn't verified), `404 workspace/not-found`, `400 workspace/invalid-body`. See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership#error-responses).
+**Errors:** `403 workspace/forbidden` (the user isn't an owner of this workspace or one above it), `404 workspace/user-not-found` (no user matches `newOwnerId`), `403 workspace/email-not-verified` (the new owner's email isn't verified), `403 workspace/user-cannot-be-owner` (the new owner is suspended), `404 workspace/not-found`, `400 workspace/invalid-body`, `403 user/suspended` (the signed-in user is suspended). See [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership#error-responses).
 
 ---
 
@@ -379,7 +379,7 @@ Access fields need `edit-member-access`; `title` and `metadata` need `edit-membe
 
 **Returns:** `Promise<WorkspaceMember>`, the updated [member](/v8/data-models/workspace-member).
 
-**Errors:** `403 workspace/forbidden` (the user lacks the capability), `403 workspace/insufficient-rank`, `403 workspace/no-escalation`, `404 workspace/not-found` (no such workspace, the user has no relation to it, or the target isn't a direct member), `400 workspace/invalid-body`, `400 workspace/own-member-id`. See [Update Member](/v8/api-reference/workspaces/members/update-member#error-responses).
+**Errors:** `403 workspace/forbidden` (the user lacks the capability), `403 workspace/insufficient-rank`, `403 workspace/no-escalation`, `404 workspace/not-found` (no such workspace, the user has no relation to it, or the target isn't a direct member), `400 workspace/invalid-body`, `400 workspace/own-member-id`, `403 user/suspended` (the signed-in user is suspended). See [Update Member](/v8/api-reference/workspaces/members/update-member#error-responses).
 
 ---
 
@@ -428,7 +428,7 @@ Needs `remove-member`. A user with a member row here, who isn't an owner or ance
 
 **Returns:** `Promise<void>`.
 
-**Errors:** `403 workspace/forbidden`, `403 workspace/insufficient-rank`, `409 workspace/sole-owner`, `404 workspace/not-found` (no such workspace, the user has no relation to it, or the target isn't a direct member), `400 workspace/own-member-id`. See [Remove Member](/v8/api-reference/workspaces/members/remove-member#error-responses).
+**Errors:** `403 workspace/forbidden`, `403 workspace/insufficient-rank`, `409 workspace/sole-owner`, `404 workspace/not-found` (no such workspace, the user has no relation to it, or the target isn't a direct member), `400 workspace/own-member-id`, `403 user/suspended` (the signed-in user is suspended). See [Remove Member](/v8/api-reference/workspaces/members/remove-member#error-responses).
 
 ---
 
@@ -458,7 +458,7 @@ Needs `remove-member`, judged on each workspace. An owner of this workspace or o
 
 **Returns:** `Promise<RemoveWorkspaceMemberFromSubtreeResponse>`: `{ removed, skipped }`. `removed` has one `{ workspaceId, userId }` per membership removed; `skipped` has one `{ id, name, reason }` per membership left behind. A user with no membership in reach gets an empty `removed`; `skipped` is empty only when they have none out of reach either. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#response).
 
-**Errors:** `403 workspace/forbidden`, `403 workspace/insufficient-rank`, `409 workspace/owns-descendants`, `404 workspace/not-found`, `400 workspace/own-member-id`. See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#error-responses).
+**Errors:** `403 workspace/forbidden`, `403 workspace/insufficient-rank`, `409 workspace/owns-descendants`, `404 workspace/not-found`, `400 workspace/own-member-id`, `403 user/suspended` (the signed-in user is suspended). See [Remove From Subtree](/v8/api-reference/workspaces/members/remove-from-subtree#error-responses).
 
 ---
 
@@ -518,7 +518,7 @@ const invite = await sublay.workspaces.createWorkspaceInvite({
 
 **Returns:** `Promise<WorkspaceInvitation>`: the new [invitation](/v8/data-models/workspace-invitation), or the invitee's live pending invitation updated in place (same `id`, new `expiresAt`). It resolves with the same record either way, so inviting someone again is safe.
 
-**Errors:** `409 workspace/already-member` (the invitee is already a member or the owner), `403 workspace/no-escalation`, `403 workspace/insufficient-rank`, `403 workspace/forbidden`, `404 workspace/user-not-found`, `409 workspace/missing-invite-accept-url`. See [Create Invite](/v8/api-reference/workspaces/invitations/create-invite#error-responses).
+**Errors:** `409 workspace/already-member` (the invitee is already a member or the owner), `403 workspace/no-escalation`, `403 workspace/insufficient-rank`, `403 workspace/forbidden`, `404 workspace/user-not-found`, `409 workspace/missing-invite-accept-url`, `403 user/suspended` (the signed-in user is suspended). See [Create Invite](/v8/api-reference/workspaces/invitations/create-invite#error-responses).
 
 ---
 
@@ -559,7 +559,7 @@ await sublay.workspaces.revokeWorkspaceInvite({ workspaceId: "6b2d9e40-1f3a-4c7e
 
 **Returns:** `Promise<void>`.
 
-**Errors:** `409 workspace/not-pending` (already accepted, declined or revoked), `404 workspace/invite-not-found`, `403 workspace/forbidden`, `404 workspace/not-found`. See [Revoke Invite](/v8/api-reference/workspaces/invitations/revoke-invite#error-responses).
+**Errors:** `409 workspace/not-pending` (already accepted, declined or revoked), `404 workspace/invite-not-found`, `403 workspace/forbidden`, `404 workspace/not-found`, `403 user/suspended` (the signed-in user is suspended). See [Revoke Invite](/v8/api-reference/workspaces/invitations/revoke-invite#error-responses).
 
 ---
 
@@ -578,7 +578,7 @@ const invite = await sublay.workspaces.resendWorkspaceInvite({ workspaceId: "6b2
 
 **Returns:** `Promise<WorkspaceInvitation>`: the refreshed invitation, with its new `expiresAt`.
 
-**Errors:** `409 workspace/not-pending` (accepted, declined or revoked: create a new one), `409 workspace/missing-invite-accept-url` (nothing changes), `404 workspace/invite-not-found`, `403 workspace/forbidden`. See [Resend Invite](/v8/api-reference/workspaces/invitations/resend-invite#error-responses).
+**Errors:** `409 workspace/not-pending` (accepted, declined or revoked: create a new one), `409 workspace/missing-invite-accept-url` (nothing changes), `404 workspace/invite-not-found`, `403 workspace/forbidden`, `403 user/suspended` (the signed-in user is suspended). See [Resend Invite](/v8/api-reference/workspaces/invitations/resend-invite#error-responses).
 
 ---
 
@@ -618,7 +618,7 @@ const standing = await sublay.workspaces.acceptWorkspaceInvite({ inviteId: "3d5e
 
 **Returns:** `Promise<WorkspaceMemberStanding>`: your standing, the same record [`fetchMyWorkspaceMembership`](#fetchmyworkspacemembership) returns, every field present. It resolves with the same record whether the accept just made you a member or you already were one (or own the workspace), so accepting again an invite you already accepted, while still a member, is safe.
 
-**Errors:** `403 workspace/email-not-verified`, `404 workspace/invite-not-found` (no such invitation, or not addressed to you), `409 workspace/not-pending` (declined, revoked, accepted by another user, accepted before you left, or expired). See [Accept Invite](/v8/api-reference/workspaces/invitations/accept-invite#error-responses).
+**Errors:** `403 workspace/email-not-verified`, `404 workspace/invite-not-found` (no such invitation, or not addressed to you), `409 workspace/not-pending` (declined, revoked, accepted by another user, accepted before you left, or expired), `403 user/suspended` (the signed-in user is suspended; the invitation stays pending). See [Accept Invite](/v8/api-reference/workspaces/invitations/accept-invite#error-responses).
 
 ---
 

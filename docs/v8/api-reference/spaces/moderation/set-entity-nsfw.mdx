@@ -10,7 +10,7 @@ description: "Set or clear the NSFW flag on an entity within a space"
 | **Bundle** | [`entities`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Sets or clears the `nsfw` flag of a published entity in a space, whoever wrote it. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. A user's project [`role`](/v8/data-models/user) gives no power here.
+Sets or clears the `nsfw` flag of a published entity in a space, whoever wrote it. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. A [suspended](/v8/sdk/moderation/suspensions) admin or moderator is refused with `403 user/suspended`, also when a service key acts as them; the role stays and works again once the suspension ends. A user's project [`role`](/v8/data-models/user) gives no power here.
 
 The flag labels the entity; it doesn't hide it. It changes only `nsfw`, never `moderationStatus`: to hide an entity, [remove](/v8/api-reference/spaces/moderation/moderate-entity) it. Readers use `nsfwEffective`, which is `true` while the entity's own flag is set or its space counts as NSFW, so clearing the flag in an NSFW space leaves the entity NSFW. A list filtered with `nsfwFilter` on [Fetch Many Entities](/v8/api-reference/entities/fetch-many-entities) follows the change at once. See [NSFW flagging](/v8/data-models/entity#nsfw-flagging).
 
@@ -104,6 +104,18 @@ Who set the flag isn't recorded, and the author can change it again with [Update
     ```
   </Accordion>
 
+  <Accordion title="Suspended — 403">
+    The caller is an admin or moderator of the space or of a space above it, but is suspended, also when a service key acts as them. Someone without the role gets `space/moderator-required` instead, and a space they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
+  </Accordion>
   <Accordion title="User Not Found — 404">
     Returned when a service key names an `actingUserId` that isn't a user in this project.
     ```json

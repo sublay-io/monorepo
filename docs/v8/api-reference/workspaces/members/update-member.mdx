@@ -28,7 +28,9 @@ Owners, owners above, and users with no member row here (their `edit-member-acce
 
 The workspace's **owner** is never a target, for anyone: nobody outranks them, and their `title` and `metadata` are theirs to set with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). Naming the owner gets `404 workspace/not-found`. Your own id is refused with `400 workspace/own-member-id`: a member edits their own `title`, with no capability, through Update My Membership.
 
-An edit that changes a value sends the `workspace.member.updated.complete` [webhook](/v8/sdk/workspaces/webhooks) with `change: "edit"`, the editor as `actingUserId`, the member record before the edit as `previous` and after it as `data` (each with the member as `user`), and the fields that changed in `changedFields`. An edit that sends only values the member record already has changes nothing: the member comes back as it is and no webhook is sent. No notification is sent. Account suspension doesn't affect workspaces.
+An edit that changes a value sends the `workspace.member.updated.complete` [webhook](/v8/sdk/workspaces/webhooks) with `change: "edit"`, the editor as `actingUserId`, the member record before the edit as `previous` and after it as `data` (each with the member as `user`), and the fields that changed in `changedFields`. An edit that sends only values the member record already has changes nothing: the member comes back as it is and no webhook is sent. No notification is sent.
+
+A [suspended](/v8/sdk/moderation/suspensions) acting user is refused with `403 user/suspended`, also when a service key acts as them. This is checked once the edit is otherwise allowed, so a missing capability or a rank rule gives its own answer first. Their capabilities stay and work again once the suspension ends.
 
 ## Path Parameters
 
@@ -182,6 +184,18 @@ It has no `relativeRank`; read it from [Fetch Member Standing](/v8/api-reference
     { "error": "Cannot grant capabilities you do not hold on this workspace: edit-member-access.", "code": "workspace/no-escalation" }
     ```
     The request adds a capability, or a permission (`Cannot grant permissions you do not hold on this workspace: deploy.`), that the acting user doesn't hold here. The values are named. Owners are never refused this way.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user could otherwise make this edit, but is suspended, also when a service key acts as them. A missing capability, a rank rule or no-escalation gives its own `403` instead, and a target who isn't a member answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Not Found — 404">
     The workspace doesn't exist, or the acting user has no relation to it (the two answer alike). Also returned when the workspace is deleted while this request is handled:

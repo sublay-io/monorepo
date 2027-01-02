@@ -12,7 +12,7 @@ icon: "plug"
 
 ## Overview
 
-`useDeleteSpace` returns a function that permanently deletes a space and every space below it. The user must be signed in, and be the space's [owner](/v8/data-models/space#owner) (its `userId`): the creator of the top-level space, or whoever inherited it. Whoever created a sub-space is its admin, not its owner. A space with no owner can be deleted only from the dashboard.
+`useDeleteSpace` returns a function that permanently deletes a space and every space below it. The user must be signed in, and be the space's [owner](/v8/data-models/space#owner) (its `userId`): the creator of the top-level space, or whoever inherited it. Whoever created a sub-space is its admin, not its owner. A [suspended](/v8/sdk/moderation/suspensions) owner is refused (`user/suspended`) until the suspension ends. A space with no owner can be deleted only from the dashboard.
 
 <Warning>
   A deleted space can't be restored. All its entities, comments, reactions, events, chats, members, bans, rules, reports and files go with it, in the spaces below too, and the reputation users earned there is taken off their totals. To hide a space instead, [set its `visibility`](/v8/hooks/spaces/use-update-space) to `"private"`.
@@ -78,6 +78,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `space/owner-required` | The user doesn't own the space, or it has no owner |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `space/deletion-disabled` | The project turned space deletion off |
 | `space/banned` | The owner is banned from the space, or from a space above it |
 | `space/not-found` | The space doesn't exist, or the user doesn't own it and can't see it |

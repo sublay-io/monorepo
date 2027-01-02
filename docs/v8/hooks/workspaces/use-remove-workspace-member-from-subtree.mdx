@@ -21,6 +21,8 @@ Who may sweep, and how far:
 - anyone else reaches a workspace below when they hold `remove-member` there (on their own member row, or reaching down through an open inherit chain) or own it; a **sealed** workspace stops capabilities from above;
 - wherever both have a member row, the target must rank strictly below the signed-in user, or the whole call fails with `workspace/insufficient-rank` and nothing is removed.
 
+A [suspended](/v8/sdk/moderation/suspensions) user is refused (`user/suspended`); their capabilities stay and work again once the suspension ends.
+
 A target who isn't a member anywhere in reach isn't an error: `removed` comes back empty. Nothing updates by itself: refresh any roster you show. Each removed row sends a `workspace.member.removed.complete` [webhook](/v8/sdk/workspaces/webhooks).
 
 <Warning>
@@ -122,6 +124,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `workspace/owns-descendants` | The target owns this workspace or one below it; nothing was removed. The owned workspaces are in `body.ownedWorkspaces`, named entries first |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `workspace/insufficient-rank` | On some swept workspace the target isn't ranked strictly below the user; nothing was removed |
 | `workspace/forbidden` | The user doesn't hold `remove-member` on this workspace |
 | `workspace/own-member-id` | `targetUserId` is the signed-in user |

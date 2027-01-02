@@ -14,7 +14,7 @@ icon: "plug"
 
 `useResendWorkspaceInvite` returns a function that refreshes a pending [invitation](/v8/data-models/workspace-invitation): it sets `expiresAt` to 14 days from now and emails the invitee again (an account with no email gets none). It works on any `pending` invitation, **including one already past its expiry**, which is how a lapsed invitation is revived. No list returns an expired invitation ([`useFetchWorkspaceInvites`](/v8/hooks/workspaces/use-fetch-workspace-invites) shows live ones only), so reviving one needs the id you got when it was created, or from the `workspace.invite.created.complete` [webhook](/v8/sdk/workspaces/webhooks) (`data.id`). Without it, invite the person again with [`useCreateWorkspaceInvite`](/v8/hooks/workspaces/use-create-workspace-invite): an expired invitation doesn't block a new one, which gets a new id. An accepted, declined or revoked one fails with `409 workspace/not-pending`: [create a new invitation](/v8/hooks/workspaces/use-create-workspace-invite) instead.
 
-**Who may call:** a signed-in user with the `invite` capability on the workspace (an owner of it or of one above it has it). There is no rank check, so they may resend any pending invitation there, whoever created it. The grant and `invitedById` stay as they are. Account suspension doesn't affect workspaces.
+**Who may call:** a signed-in user with the `invite` capability on the workspace (an owner of it or of one above it has it). There is no rank check, so they may resend any pending invitation there, whoever created it. The grant and `invitedById` stay as they are. A [suspended](/v8/sdk/moderation/suspensions) user is refused (`user/suspended`); their capabilities stay and work again once the suspension ends.
 
 A resend sends the `workspace.invite.updated.complete` [webhook](/v8/sdk/workspaces/webhooks). The function doesn't update any list; use the invitation it resolves with.
 
@@ -85,6 +85,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
 | Code | Status | Meaning |
 |------|--------|---------|
 | `workspace/forbidden` | 403 | The user can see the workspace but has no `invite` capability on it. |
+| `user/suspended` | 403 | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions). |
 | `workspace/not-found` | 404 | No such workspace, or the user has no relation to it (answered alike). |
 | `workspace/invite-not-found` | 404 | No such invitation on this workspace. |
 | `workspace/not-pending` | 409 | The invitation was accepted, declined or revoked. Create a new one instead. |

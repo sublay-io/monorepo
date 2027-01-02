@@ -44,7 +44,7 @@ They aren't notified. See [Bans in a space tree](/v8/data-models/space-member#ba
 
 ## Who Can Ban Whom
 
-The caller is the signed-in user, or the user a service key names in `actingUserId`. Their role here counts [power from above](/v8/data-models/space-member#power-from-above).
+The caller is the signed-in user, or the user a service key names in `actingUserId`. Their role here counts [power from above](/v8/data-models/space-member#power-from-above). A [suspended](/v8/sdk/moderation/suspensions) admin or moderator is refused with `403 user/suspended`, also when a service key acts as them; the role stays and works again once the suspension ends.
 
 | The person | Who can ban them |
 |---|---|
@@ -158,6 +158,18 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
       "error": "Only the space's owner can ban admins.",
       "code": "space/owner-required",
       "spaceId": "5d7e2f1a-3c4b-4a69-8e0f-9b1c2d3e4f50"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The caller is an admin or moderator of the space or of a space above it, but is suspended, also when a service key acts as them. Someone without the role gets `space/moderator-required` instead, and a space they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
     }
     ```
   </Accordion>

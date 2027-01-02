@@ -10,7 +10,7 @@ description: "Approve or remove a comment within a space"
 | **Bundle** | [`comments`](/v8/bundles), [`entities`](/v8/bundles), [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Approves or removes a comment in a space; a comment is in its entity's space. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. They can act on anyone's comment, an admin's or the space owner's included. A user's project [`role`](/v8/data-models/user) gives no power here.
+Approves or removes a comment in a space; a comment is in its entity's space. The caller must be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban in this space or above takes that power away. A [suspended](/v8/sdk/moderation/suspensions) admin or moderator is refused with `403 user/suspended`, also when a service key acts as them; the role stays and works again once the suspension ends. They can act on anyone's comment, an admin's or the space owner's included. A user's project [`role`](/v8/data-models/user) gives no power here.
 
 - **`remove`** turns the comment into a [placeholder](/v8/data-models/comment#placeholders) for everyone but its author, moderators included: it keeps its place in the thread, and the replies under it stay as they are. Its author still reads it in full. Search and AI Ask leave it out, and it can't take new replies or reactions.
 - **`approve`** marks the comment `"approved"`. On a removed comment it brings it back for everyone.
@@ -106,6 +106,18 @@ Removing a comment that's already removed succeeds and changes nothing: the firs
     The caller (or the user named by `actingUserId`) is not an admin or moderator of the space or of a space above it, or a ban in this space or above takes their power away.
     ```json
     { "error": "Moderator access required.", "code": "space/moderator-required" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The caller is an admin or moderator of the space or of a space above it, but is suspended, also when a service key acts as them. Someone without the role gets `space/moderator-required` instead, and a space they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">

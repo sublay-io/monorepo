@@ -14,7 +14,7 @@ icon: "plug"
 
 `useCreateRule` returns a function that adds a rule to a space. The new rule goes last; move it with [`useReorderRules`](/v8/hooks/spaces/rules/use-reorder-rules).
 
-The user must be signed in and be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. Show the form only when `isAdmin` from [`useSpace`](/v8/sdk/spaces/provider-and-hook#showing-controls-by-role) is `true`.
+The user must be signed in and be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. A [suspended](/v8/sdk/moderation/suspensions) admin is refused (`user/suspended`); the role stays and works again once the suspension ends. Show the form only when `isAdmin` from [`useSpace`](/v8/sdk/spaces/provider-and-hook#showing-controls-by-role) is `true`.
 
 The hook only sends the request: a rule list you loaded doesn't change by itself. Add the returned rule to it, or fetch the list again.
 
@@ -90,6 +90,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `space/admin-required` | The user isn't an admin of the space or of a space above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `rule/invalid-body` | `title` is blank or over 200 characters, or `description` is over 2,000 |
 | `space/not-found` | The space doesn't exist, or the user can't see it |
 

@@ -65,7 +65,7 @@ await sublay.spaces.handleSpaceReport({
 
 `SpaceReportAction` is `"remove-entity" | "remove-comment" | "remove-message" | "ban-user" | "dismiss"`.
 
-**Errors:** `403 space/moderator-required`, `404 report/not-found`, `400 report/missing-fields` (no `summary`, or `ban-user` without `banReason`), `400 report/invalid-actions`, `400 report/invalid-body`, `400 report/cannot-ban-self`, `404 space/user-not-found` (no user matches `actingUserId`), and the ban rules' `403 space/target-is-owner`, `space/target-has-power-above`, `space/forbidden`, `space/owner-required` and `409 space/last-admin`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
+**Errors:** `403 space/moderator-required`, `404 report/not-found`, `400 report/missing-fields` (no `summary`, or `ban-user` without `banReason`), `400 report/invalid-actions`, `400 report/invalid-body`, `400 report/cannot-ban-self`, `404 space/user-not-found` (no user matches `actingUserId`), and the ban rules' `403 space/target-is-owner`, `space/target-has-power-above`, `space/forbidden`, `space/owner-required` and `409 space/last-admin`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`, `403 user/suspended` (the acting user is suspended).
 
 <Note>
   Reports of content in no space, and of messages in direct and group conversations, have no space: your team handles them in the Sublay dashboard, not through this SDK.
@@ -113,7 +113,7 @@ const result = await sublay.spaces.moderateSpaceEntity({
 
 **Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. A soft-deleted entity answers with its existing status, which can be `null`.
 
-**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/entity-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
+**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/entity-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`, `403 user/suspended` (the acting user is suspended).
 
 ---
 
@@ -150,7 +150,7 @@ const result = await sublay.spaces.setSpaceEntityNsfw({
 
 **Returns:** `Promise<{ nsfw: boolean }>`: the entity's own flag as it now stands.
 
-**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/entity-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
+**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/entity-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`, `403 user/suspended` (the acting user is suspended).
 
 ---
 
@@ -192,7 +192,7 @@ const result = await sublay.spaces.moderateSpaceComment({
 
 **Returns:** `Promise<{ moderationStatus: "approved" | "removed" | null }>`: the status after the request. A comment its author deleted answers with its existing status, which can be `null`.
 
-**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/comment-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
+**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/comment-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`, `403 user/suspended` (the acting user is suspended).
 
 ---
 
@@ -234,7 +234,7 @@ const result = await sublay.spaces.moderateSpaceChatMessage({
 
 **Returns:** `Promise<{ moderationStatus: "removed" | null }>`: `"removed"`, or `null` for a message its author deleted and nobody removed, which is left as it was.
 
-**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/message-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`.
+**Errors:** `403 space/moderator-required` (the acting user can't moderate the space), `404 space/not-found` (missing, or the acting user can't see it), `404 moderation/message-not-found`, `404 space/user-not-found` (no user matches `actingUserId`), `400 space/missing-user-id`. A refused call rejects with the HTTP client's error: the code is in `error.response.data.code`, `403 user/suspended` (the acting user is suspended).
 
 ---
 
@@ -275,7 +275,7 @@ const rule = await sublay.spaces.createRule({
 
 **Returns:** `Promise<Rule>`, the created [rule](/v8/data-models/rule).
 
-**Errors:** `400 rule/invalid-body` (a blank or too long `title`, or a too long `description`), `403 space/admin-required`, `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`). See [Create Rule](/v8/api-reference/spaces/rules/create-rule#error-responses) for the full list.
+**Errors:** `400 rule/invalid-body` (a blank or too long `title`, or a too long `description`), `403 space/admin-required`, `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`), `403 user/suspended` (the acting user is suspended). See [Create Rule](/v8/api-reference/spaces/rules/create-rule#error-responses) for the full list.
 
 ---
 
@@ -373,7 +373,7 @@ const rule = await sublay.spaces.updateRule({
 
 **Returns:** `Promise<Rule>`, the updated [rule](/v8/data-models/rule).
 
-**Errors:** `400 rule/invalid-body`, `403 space/admin-required`, `404 rule/not-found` (no such rule in this space), `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`). See [Update Rule](/v8/api-reference/spaces/rules/update-rule#error-responses) for the full list.
+**Errors:** `400 rule/invalid-body`, `403 space/admin-required`, `404 rule/not-found` (no such rule in this space), `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`), `403 user/suspended` (the acting user is suspended). See [Update Rule](/v8/api-reference/spaces/rules/update-rule#error-responses) for the full list.
 
 ---
 
@@ -405,7 +405,7 @@ await sublay.spaces.deleteRule({
 
 **Returns:** `Promise<void>`. It resolves with no value once the rule is deleted.
 
-**Errors:** `403 space/admin-required`, `404 rule/not-found` (no such rule in this space, such as one already deleted), `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`).
+**Errors:** `403 space/admin-required`, `404 rule/not-found` (no such rule in this space, such as one already deleted), `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`), `403 user/suspended` (the acting user is suspended).
 
 ---
 
@@ -440,4 +440,4 @@ const { data: rules } = await sublay.spaces.reorderRules({
 
 **Returns:** `Promise<ReorderRulesResponse>`: `{ data: Rule[] }`, every [rule](/v8/data-models/rule) of the space in its new order.
 
-**Errors:** `400 rule/invalid-ids` (the list doesn't name every rule of the space exactly once; `unknownIds` in the response body lists the unknown IDs, `omittedIds` the rules left out), `400 rule/invalid-body` (an empty list or an ID that isn't a UUID), `403 space/admin-required`, `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`). See [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules#error-responses) for the full list.
+**Errors:** `400 rule/invalid-ids` (the list doesn't name every rule of the space exactly once; `unknownIds` in the response body lists the unknown IDs, `omittedIds` the rules left out), `400 rule/invalid-body` (an empty list or an ID that isn't a UUID), `403 space/admin-required`, `404 space/not-found` (missing, or the acting user can't see it), `404 space/user-not-found` (no user matches `actingUserId`), `403 user/suspended` (the acting user is suspended). See [Reorder Rules](/v8/api-reference/spaces/rules/reorder-rules#error-responses) for the full list.

@@ -10,7 +10,7 @@ description: "Delete a space and all its associated data"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Permanently deletes a space and every space below it. Only the space's [owner](/v8/data-models/space#owner) (its `userId`) can: the creator of the top-level space, for that space and all its sub-spaces, or whoever inherited them. Whoever created a sub-space is its admin, not its owner. An owner who is banned from the space, or from a space above it, can't delete it.
+Permanently deletes a space and every space below it. Only the space's [owner](/v8/data-models/space#owner) (its `userId`) can: the creator of the top-level space, for that space and all its sub-spaces, or whoever inherited them. Whoever created a sub-space is its admin, not its owner. An owner who is banned from the space, or from a space above it, can't delete it, and neither can a [suspended](/v8/sdk/moderation/suspensions) owner (`403 user/suspended`, also when a service key acts as them), until the suspension ends.
 
 A space with no owner can't be deleted through the API. Delete it from the dashboard.
 
@@ -98,6 +98,18 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
 
     ```json
     { "error": "You are banned from this space.", "code": "space/banned" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The caller owns the space and isn't banned, but is suspended, also when a service key acts as them. Checked after the owner and ban checks, so someone who isn't the owner gets `space/owner-required` instead. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">

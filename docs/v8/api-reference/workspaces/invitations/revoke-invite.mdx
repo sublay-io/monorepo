@@ -12,7 +12,7 @@ description: "Revoke a pending invitation"
 
 Marks a pending invitation `revoked`, including one past its `expiresAt`. It can't be accepted or declined afterwards; inviting the same person again creates a new invitation.
 
-The acting user needs the `invite` capability here (an owner of this workspace or one above it has it). There is no rank check: anyone with `invite` may revoke any pending invitation on the workspace, whoever created it. Account suspension doesn't affect workspaces.
+The acting user needs the `invite` capability here (an owner of this workspace or one above it has it). There is no rank check: anyone with `invite` may revoke any pending invitation on the workspace, whoever created it. A [suspended](/v8/sdk/moderation/suspensions) acting user is refused with `403 user/suspended`, also when a service key acts as them; their ownership, member row and capabilities stay and work again once the suspension ends.
 
 Sends the [`workspace.invite.revoked.complete`](/v8/sdk/workspaces/webhooks) webhook, with the revoked invitation as `data` and the revoker as `actingUserId`. The invitee gets no email or notification; the invitation just leaves their [invites](/v8/api-reference/workspaces/invitations/list-my-invites).
 
@@ -83,6 +83,18 @@ Sends the [`workspace.invite.revoked.complete`](/v8/sdk/workspaces/webhooks) web
     { "error": "Capability 'invite' required.", "code": "workspace/forbidden" }
     ```
     The acting user can see the workspace but has no `invite` capability on it.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user has `invite` here, but is suspended, also when a service key acts as them. Someone without it gets `workspace/forbidden` instead, and a workspace they can't see answers `404`. Nothing changes: the invitation stays pending. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Not Found — 404">
     The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.

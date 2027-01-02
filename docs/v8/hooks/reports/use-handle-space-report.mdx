@@ -24,7 +24,7 @@ You name only the report. The server reads what was reported from the report its
 
 An action that doesn't fit the report is refused (`report/invalid-actions`). A removal and a ban can go together; `dismiss` can't be combined with any other. `dismiss` sets the report's `status` to `"dismissed"`, anything else to `"actioned"`, and `summary` is stored as its `actionTaken`. Either everything in the call is applied or, when any part is refused, nothing is.
 
-The user must be signed in and be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away. Show the controls only when the space's `memberPermissions.canModerate` is `true`. A user's project `role` gives no power here. Reports need the `moderation` bundle; a chat message report also needs `chat`, and `remove-entity` needs `entities`.
+The user must be signed in and be an admin or moderator of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); a ban there takes that power away. A [suspended](/v8/sdk/moderation/suspensions) admin or moderator is refused (`user/suspended`); the role stays and works again once the suspension ends. Show the controls only when the space's `memberPermissions.canModerate` is `true`. A user's project `role` gives no power here. Reports need the `moderation` bundle; a chat message report also needs `chat`, and `remove-entity` needs `entities`.
 
 `ban-user` is **space-scoped**: it bans the author from the space and the child spaces where they are an active member, and ends their membership of those spaces' chats. Suspending someone across the whole project is done by your team in the Sublay dashboard; space moderators can't. Removing content works as [`useModerateSpaceEntity`](/v8/hooks/spaces/use-moderate-space-entity) does: the author isn't notified and nobody's reputation changes, and the content's `*.updated.complete` [webhook](/v8/webhooks) is sent with `change: "moderation"`.
 
@@ -175,6 +175,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `space/moderator-required` | The user isn't an admin or moderator of the space or of a space above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `report/not-found` | No report with this id is in this space |
 | `report/missing-fields` | No `summary`, or `ban-user` without `banReason` |
 | `report/invalid-actions` | An action the report's type doesn't take, or `dismiss` with another action |

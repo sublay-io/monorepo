@@ -10,7 +10,7 @@ description: "Delete a group or space conversation and all its messages"
 | **Bundle** | [`chat`](/v8/bundles) |
 | **Rate limit** | 10 requests per 5 minutes per IP |
 
-Permanently deletes a `group` or `space` conversation with everything in it: its messages and their reactions, files and reports, its members, and its avatar. It can't be undone. Direct conversations can't be deleted (`400 chat/cannot-delete-dm`). A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every other check ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
+Permanently deletes a `group` or `space` conversation with everything in it: its messages and their reactions, files and reports, its members, and its avatar. It can't be undone. Direct conversations can't be deleted (`400 chat/cannot-delete-dm`). A conversation the acting user can't see answers `404 chat/not-found`, exactly like one that doesn't exist, ahead of that and every check but the suspension one ([who can see a conversation](/v8/data-models/conversation-member#who-can-see-a-conversation)).
 
 Who may delete it:
 
@@ -19,7 +19,7 @@ Who may delete it:
 
 Deleting a space conversation doesn't delete the space. The next [Fetch Space Conversation](/v8/api-reference/spaces/chat/get-space-conversation) call creates a new, empty one.
 
-The acting user's suspension doesn't stop the delete.
+A [suspended](/v8/sdk/moderation/suspensions) acting user is refused with `403 user/suspended`, also when a service key acts as them. This is checked first, before the conversation is looked up. Their role stays and works again once the suspension ends.
 
 ## Path Parameters
 
@@ -117,6 +117,18 @@ The delete sends [`message.deleted.complete`](/v8/webhooks#deletes-and-cascades)
     The acting user is an active member of the space who isn't an admin of it or of a space above it.
     ```json
     { "error": "Only admins of the space, or of a space above it, can delete the space conversation.", "code": "chat/forbidden" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. Checked before the conversation is looked up, so it's the answer whatever the conversation. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">

@@ -68,7 +68,7 @@ In a direct conversation where one of the two users has blocked the other, delet
 What else happens:
 
 - **Real-time:** every connected socket in the conversation's room gets `message:deleted` (`messageId`, `conversationId`, `userDeletedAt`) after an author's delete, or `message:removed` (`messageId`, `conversationId`) after an admin's removal. See [Real-time](/v8/sdk/chat/real-time).
-- **Reports:** an author self-delete [closes](/v8/api-reference/reports/create-report) the message's open report, if any (`status: "auto-closed"`, kept as history), and the deleted message can't be reported again. An admin's removal leaves reports as they are.
+- **Reports:** an author self-delete [closes](/v8/api-reference/reports/create-report) the message's open report, if any (`status: "auto-closed"`, kept as history), and the deleted message can't be reported again. An admin's removal closes it too, with `status: "actioned"` and `actionTaken: "Removed by a group admin."`. Reports of group messages are handled by your team in the Sublay dashboard, where the closed report stays as history.
 - **Counts:** the parent's `threadReplyCount` isn't lowered when a thread reply is deleted. A deleted or removed message no longer counts as unread, and the conversation's `lastMessageAt` doesn't change.
 - **Webhooks:** an author's delete sends [`message.deleted.complete`](/v8/webhooks#deletes-and-cascades) with `deletion: "ghost"`; an admin's removal sends `message.updated.complete` with `change: "moderation"`. The removal's event carries the message as saved, the delete's the message as it was just before the delete; both name the caller in `actingUserId`.
 - Nobody is notified.

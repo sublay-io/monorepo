@@ -10,7 +10,7 @@ description: "Update a space's settings, name, description, or images"
 | **Bundle** | [`spaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Changes a space's name, description, settings or images. The caller, who is the signed-in user or the user a service key names in `actingUserId`, must be an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can't.
+Changes a space's name, description, settings or images. The caller, who is the signed-in user or the user a service key names in `actingUserId`, must be an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). Moderators can't. A [suspended](/v8/sdk/moderation/suspensions) admin is refused with `403 user/suspended`, also when a service key acts as them; the role stays and works again once the suspension ends.
 
 Two kinds of setting reach further than the space itself, at once and at every level below:
 
@@ -273,6 +273,18 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
       "missingTables": ["Files", "Images"],
       "bundleId": "files-images",
       "dashboardUrl": "https://…/<projectId>/database"
+    }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The caller is an admin of the space or of a space above it, but is suspended, also when a service key acts as them. Someone without the role gets `space/admin-required` instead, and a space they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
     }
     ```
   </Accordion>

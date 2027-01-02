@@ -10,7 +10,7 @@ description: "Owner-only delete that cascades the subtree"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 20 requests per 5 minutes per IP |
 
-Permanently deletes a workspace and every workspace below it. Only the workspace's owner, or the owner of a workspace above it, can: no capability grants it.
+Permanently deletes a workspace and every workspace below it. Only the workspace's owner, or the owner of a workspace above it, can: no capability grants it. A [suspended](/v8/sdk/moderation/suspensions) owner is refused with `403 user/suspended`, also when a service key acts as them, until the suspension ends; an owner of a workspace above can still delete it.
 
 The whole subtree goes in one transaction: for each workspace, its pending and past invitations, its member rows (the owner's profile included) and the workspace itself. Nothing can be restored.
 
@@ -76,6 +76,18 @@ The [webhooks](/v8/sdk/workspaces/webhooks#deleting-a-workspace) go workspace by
     { "error": "Owner access required.", "code": "workspace/forbidden" }
     ```
     The acting user can see the workspace but is neither its owner nor an owner of a workspace above it.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user owns the workspace or one above it, but is suspended, also when a service key acts as them. Someone who isn't an owner gets `workspace/forbidden` instead. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Not Found — 404">
     The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives. Also returned when the workspace is deleted while this request is being handled.

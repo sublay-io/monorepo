@@ -15,6 +15,8 @@ Creates a workspace. Leave out `parentWorkspaceId` for a **root** workspace, or 
 - **A root workspace** needs a creator with a **verified email** (`403 workspace/email-not-verified`). A service key acting as a user is held to the same rule for that user. Users signed in through [external auth](/v8/data-models/workspace-invitation#users-without-a-verified-email) have no verified email, so they can't create one.
 - **A child** needs the `create-sub-workspace` capability on the parent, held there directly, reaching down from a workspace above, or through owning the parent or a workspace above it. No verified email is checked. The owners of the workspaces above keep full authority over the child; see [Ownership](/v8/data-models/workspace#ownership).
 
+A [suspended](/v8/sdk/moderation/suspensions) creator is refused with `403 user/suspended`, also when a service key acts as them. This is checked after the rules above, so a creator who fails one of them gets that answer instead.
+
 The new workspace's `inheritsFromParent` is the project's [`workspaces.inheritsDefault`](/v8/sdk/workspaces/overview#project-settings) (`false` unless set), and its `depth` is the parent's plus one. Neither can be sent. The owner also gets an empty [owner profile](/v8/data-models/workspace-member#the-owner-profile) record (`title: null`, `metadata: {}`), which they fill in with [Update My Membership](/v8/api-reference/workspaces/members/update-my-membership). The [webhooks](/v8/sdk/workspaces/webhooks) sent are `workspace.created.complete` with the workspace, then `workspace.member.added.complete` with the owner's record, both with the creator as `actingUserId`. The owners of the workspaces above get no event.
 
 ## Body Parameters
@@ -120,6 +122,18 @@ Returns HTTP `201` with the created [Workspace](/v8/data-models/workspace). It h
     { "error": "The 'create-sub-workspace' capability on the parent is required.", "code": "workspace/forbidden" }
     ```
     The acting user can see the parent workspace but has no `create-sub-workspace` capability on it.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The creator meets the rules above (the capability on the parent, the depth limit, a verified email for a root workspace) but is suspended, also when a service key acts as them. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Parent Not Found — 404">
     The parent workspace doesn't exist, or the acting user has no relation to it (the two answer alike).

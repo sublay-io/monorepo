@@ -14,7 +14,7 @@ icon: "plug"
 
 `useDeleteWorkspace` returns a function that permanently deletes a [workspace](/v8/data-models/workspace) and every workspace below it, with their members and invitations. Nothing can be restored.
 
-The user must be signed in and own the workspace or a workspace above it; no capability grants it. Show the button only when [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) returns an `owner` or `ancestor-owner` reason. To keep the workspace but give it away, use [`useTransferWorkspaceOwnership`](/v8/hooks/workspaces/use-transfer-workspace-ownership).
+The user must be signed in and own the workspace or a workspace above it; no capability grants it. A [suspended](/v8/sdk/moderation/suspensions) owner is refused (`user/suspended`) until the suspension ends; an owner of a workspace above can still do it. Show the button only when [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) returns an `owner` or `ancestor-owner` reason. To keep the workspace but give it away, use [`useTransferWorkspaceOwnership`](/v8/hooks/workspaces/use-transfer-workspace-ownership).
 
 Each deleted workspace sends a `workspace.member.removed.complete` webhook for each of its member records, the owner's included, then a `workspace.deleted.complete`, which also means its invitations are gone. Sublay doesn't know about your own data tagged with a workspace id; delete it when the webhook arrives. See [Webhooks](/v8/sdk/workspaces/webhooks#deleting-a-workspace).
 
@@ -89,6 +89,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `workspace/forbidden` | The user can see the workspace but owns neither it nor a workspace above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `workspace/not-found` | The workspace doesn't exist, the user has no relation to it, or it was deleted while the request ran |
 | `workspace/invalid-params` | `workspaceId` isn't a UUID |
 

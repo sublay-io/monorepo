@@ -18,7 +18,9 @@ Accepts an invitation. The path is **not** `:workspaceId`-scoped: it is addresse
 - Knowing the `inviteId` does **not** let a non-target accept: they get the same `404` as for a missing invitation.
 - The invitation must be `pending` and not past `expiresAt`.
 
-Nothing about the inviter is checked again: an invitation stays acceptable after its inviter loses `invite`, leaves the workspace or is deleted. Account suspension doesn't affect workspaces.
+Nothing about the inviter is checked again: an invitation stays acceptable after its inviter loses `invite`, leaves the workspace or is deleted.
+
+A [suspended](/v8/sdk/moderation/suspensions) user can't accept (`403 user/suspended`), also when a service key acts as them. This is checked after the rules above: someone the invitation isn't for still gets `404`, an unverified email still gets `403 workspace/email-not-verified`, and an invitation that isn't pending still gets `409`. The invitation stays `pending` and can be accepted once the suspension ends, unless it expires first. A suspended user can still [decline](/v8/api-reference/workspaces/invitations/decline-invite).
 
 <Warning>
   **A service key does not bypass either gate.** Naming an `actingUserId` means *being* that user, so a backend auto-join flow must satisfy the invitee's own conditions: the invitation must be **actually addressed to** the named user (otherwise `404 workspace/invite-not-found` — accepting Alice's invite while naming Bob does not work), and that user's **email must be verified** (otherwise `403 workspace/email-not-verified`). An acceptance has to land on somebody's membership row, so `actingUserId` is **required** for a key — omitting it is a `400 workspace/missing-user-id`. If your onboarding pre-accepts invites server-side, verify the address first. See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
@@ -114,6 +116,18 @@ Your standing in the workspace after the accept: exactly the record [Fetch My Me
     { "error": "A verified email is required to accept an invitation.", "code": "workspace/email-not-verified" }
     ```
     The invitation is addressed to the acting user, but their email isn't verified. Checked before the invitation's status.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user is suspended, also when a service key acts as them. Checked once the invitation is otherwise acceptable: it is addressed to them, their email is verified, and it is pending and not expired. Nothing changes: a pending invitation stays `pending`. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Not the Target — 404">
     A caller who is not the invitation's target receives the **same** `404` as a

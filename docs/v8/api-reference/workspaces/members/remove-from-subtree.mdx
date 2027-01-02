@@ -21,7 +21,9 @@ Who may sweep, and how far:
 
 A target with no member row anywhere in reach is not an error: the call returns `200` with an empty `removed`.
 
-Each removed row sends a `workspace.member.removed.complete` [webhook](/v8/sdk/workspaces/webhooks), with the acting user as `actingUserId` and that member record, as it was, as `data`. Capabilities that reached down from a removed membership stop reaching. Account suspension doesn't affect workspaces.
+Each removed row sends a `workspace.member.removed.complete` [webhook](/v8/sdk/workspaces/webhooks), with the acting user as `actingUserId` and that member record, as it was, as `data`. Capabilities that reached down from a removed membership stop reaching.
+
+A [suspended](/v8/sdk/moderation/suspensions) acting user is refused with `403 user/suspended`, also when a service key acts as them; their ownership, member row and capabilities stay and work again once the suspension ends.
 
 ## Path Parameters
 
@@ -143,6 +145,18 @@ An owner of each workspace, or an owner above it, then [transfers](/v8/api-refer
     { "error": "You may only remove members ranked strictly below you.", "code": "workspace/insufficient-rank" }
     ```
     On some swept workspace, both have a member row and the target's rank is equal to or smaller than the acting user's. Nothing was removed.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user could otherwise make this change, but is suspended, also when a service key acts as them. Someone without the needed capability or ownership gets `workspace/forbidden` instead, and a workspace they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Not Found — 404">
     ```json

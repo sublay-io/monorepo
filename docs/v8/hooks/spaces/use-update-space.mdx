@@ -12,7 +12,7 @@ icon: "plug"
 
 ## Overview
 
-`useUpdateSpace` returns a function that changes a space's name, description, settings or images. The user must be signed in, and an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't.
+`useUpdateSpace` returns a function that changes a space's name, description, settings or images. The user must be signed in, and an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. A [suspended](/v8/sdk/moderation/suspensions) admin is refused (`user/suspended`); the role stays and works again once the suspension ends.
 
 A change to `visibility`, `readingPermission` or `nsfw` also reaches every space below, at once. A space can't be moved to another parent or given to another owner.
 
@@ -172,6 +172,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `space/admin-required` | The user isn't an admin of the space, or of a space above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `space/not-found` | The space doesn't exist, or the user can't see it |
 | `space/invalid-body` | A field breaks its rules. `message` says what is wrong and `param` names the field |
 | `space/slug-taken` | Another space in the project has this slug. It can be one the user can't see |

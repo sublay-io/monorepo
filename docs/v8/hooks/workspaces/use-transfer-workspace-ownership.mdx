@@ -14,7 +14,7 @@ icon: "plug"
 
 `useTransferWorkspaceOwnership` returns a function that makes another user the owner of a [workspace](/v8/data-models/workspace).
 
-The user must be signed in and own the workspace or a workspace above it; no capability grants it. An owner above can take back a workspace from someone who is leaving, without their help.
+The user must be signed in and own the workspace or a workspace above it; no capability grants it. An owner above can take back a workspace from someone who is leaving, without their help. A [suspended](/v8/sdk/moderation/suspensions) owner is refused (`user/suspended`) until the suspension ends; an owner of a workspace above can still do it.
 
 - **The new owner** must be a user with a verified email. They don't need to be a member; if they were one, they stop being one, keeping their `title` and `metadata` as the owner's profile.
 - **The previous owner** is removed by default, losing their `title` and `metadata` too. With `previousOwnerDisposition: "demote"` they stay as a member with the rank and capabilities you give. When the user hands over their own workspace and wants to stay, pass `"demote"`.
@@ -113,6 +113,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `workspace/invalid-body` | A field breaks its rules, such as an unknown capability. `param` names the field |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `workspace/forbidden` | The user can see the workspace but owns neither it nor a workspace above it |
 | `workspace/email-not-verified` | The new owner's email isn't verified |
 | `workspace/user-not-found` | No user has the `newOwnerId`, or their account was deleted during the transfer |

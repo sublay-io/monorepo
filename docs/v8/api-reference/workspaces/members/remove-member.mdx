@@ -18,7 +18,9 @@ Who may remove:
 - **The rank rule**: an acting user who has a member row on this workspace, and doesn't own it or a workspace above it, may remove only members ranked strictly below them (a larger `rank` number). An equal or more senior member gets `403 workspace/insufficient-rank`. Owners, owners above, and users with no member row here (their `remove-member` reaches down from above) skip the rule.
 - **The owner can't be removed** (`409 workspace/sole-owner`): ownership changes only through [Transfer Ownership](/v8/api-reference/workspaces/transfer-ownership).
 
-A successful removal sends the `workspace.member.removed.complete` [webhook](/v8/sdk/workspaces/webhooks), with the remover as `actingUserId`; `data` is the removed member record as it was, with the removed user as `data.userId`. The removed user isn't notified. Account suspension doesn't affect workspaces: a suspended user with the capability can still remove members.
+A successful removal sends the `workspace.member.removed.complete` [webhook](/v8/sdk/workspaces/webhooks), with the remover as `actingUserId`; `data` is the removed member record as it was, with the removed user as `data.userId`. The removed user isn't notified.
+
+A [suspended](/v8/sdk/moderation/suspensions) acting user is refused with `403 user/suspended`, also when a service key acts as them; their ownership, member row and capabilities stay and work again once the suspension ends.
 
 ## Path Parameters
 
@@ -90,6 +92,18 @@ A successful removal sends the `workspace.member.removed.complete` [webhook](/v8
     { "error": "You may only remove members ranked strictly below you.", "code": "workspace/insufficient-rank" }
     ```
     The acting user has a member row here and the target's rank is equal to or smaller than theirs.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user could otherwise make this change, but is suspended, also when a service key acts as them. Someone without the needed capability or ownership gets `workspace/forbidden` instead, and a workspace they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Not Found — 404">
     The workspace doesn't exist, or the acting user has no relation to it (not its owner, an owner above it, a member or a reach-holder): the two answer alike, with the body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives. Also returned when the workspace is deleted while this request is handled.

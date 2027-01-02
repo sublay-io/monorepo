@@ -19,21 +19,31 @@ The server checks the acting user: the signed-in user, or the user a service key
 
 - **Entities:** [create](/v8/api-reference/entities/create-entity) (also when [fetching by foreign ID](/v8/api-reference/entities/fetch-entity-by-foreign-id) creates one), update, delete, restore, publish a draft, add and remove a reaction.
 - **Comments:** create, update, delete, add and remove a reaction, the author's own included.
-- **Spaces:** [create a space](/v8/api-reference/spaces/create-space), [join one](/v8/api-reference/spaces/membership/join-space), and [add a member](/v8/api-reference/spaces/membership/add-member). Adding a suspended user to a space is refused too, with `403 space/user-cannot-be-added`.
-- **Chat:** start a direct or group conversation, update a conversation, add and remove members and change their roles, send, edit and delete messages, react to messages.
+- **Spaces:** [create a space](/v8/api-reference/spaces/create-space), [join one](/v8/api-reference/spaces/membership/join-space), and every admin and moderator action: [update](/v8/api-reference/spaces/update-space) or [delete](/v8/api-reference/spaces/delete-space) a space, add a member, change a role, approve or decline a request, ban and unban, handle a report, moderate entities, comments and chat messages, set an entity's NSFW flag, and create, update, delete and reorder rules. Adding a suspended user to a space is refused too, with `403 space/user-cannot-be-added`.
+- **Chat:** start a direct or group conversation, update and delete a conversation, add and remove members and change their roles, send, edit and delete messages, react to messages.
 - **Events:** create, update, cancel and delete events, add and remove hosts and invites, set and withdraw an RSVP.
 - **Collections:** create, update and delete collections, add and remove entities.
 - **Relationships:** follow, request a connection, accept or decline one.
 - **Reports:** [create a report](/v8/api-reference/reports/create-report).
 - **Reputation:** [create a grant](/v8/api-reference/reputation-grants/create-reputation-grant).
 - **Files:** standalone [file](/v8/api-reference/storage/upload-file) and image uploads, and deleting a file.
+- **Workspaces:** [create a workspace](/v8/api-reference/workspaces/create-workspace), update one, set its inherit flag, delete it and transfer its ownership, edit and remove other members (from one workspace or a whole branch), create, revoke and resend invitations, and [accept an invitation](/v8/api-reference/workspaces/invitations/accept-invite). A refused accept leaves the invitation pending, to accept once the suspension ends, unless it expires first.
 - **Custom tables:** row writes with a user token.
 
 While suspended, a user is also left out of other users' [interest matches](/v8/api-reference/match/match-users).
 
-Everything else stays open, for example: every read, signing in and out and refreshing tokens, editing one's own profile, deleting one's own account, notifications and push settings, OAuth identities, blocking and unblocking, unfollowing, removing a connection, leaving a space or a conversation, marking conversations read or muting them, and deleting a conversation.
+Everything else stays open, for example: every read, signing in and out and refreshing tokens, editing one's own profile, deleting one's own account, notifications and push settings, OAuth identities, blocking and unblocking, unfollowing, removing a connection, leaving a space, a conversation or a workspace, marking conversations read or muting them, editing one's own workspace membership, and declining a workspace invitation.
 
-A suspension doesn't take away power in a space. A suspended admin or moderator can still moderate content, remove chat messages, handle reports, ban and unban, approve or decline members, change roles, and edit or delete the space and its rules. Adding a member is the only one of these a suspension refuses.
+### Roles Are Paused, Not Removed
+
+A suspension pauses a user's powers; it doesn't take away a role. A suspended space admin or moderator stays one, a suspended workspace owner still owns the workspace, and a suspended member keeps their capabilities. Each works again as soon as the suspension ends, with nothing to restore.
+
+The check comes after each action's own access check. Someone who couldn't do the action anyway gets that action's usual answer, such as `space/admin-required`, `workspace/forbidden`, or `404` for a space or workspace they can't see. Only someone who would otherwise be allowed gets `user/suspended`.
+
+While it lasts, the people above them can still act:
+
+- **A space whose only admin is suspended** can't be run from inside it until the suspension ends. An admin or moderator of a space above it still can, through [power from above](/v8/data-models/space-member#power-from-above). You can also lift the suspension early in the dashboard. Or, from your backend, a service key acting as someone who isn't suspended can [change roles](/v8/api-reference/spaces/membership/update-member-role): an admin of a space above can make a member a moderator, and the space's [owner](/v8/data-models/space#owner), when that isn't the suspended user, can make someone an admin.
+- **A workspace whose owner is suspended** waits for the owner-only actions: deleting it, transferring it and setting its inherit flag. Members who hold capabilities keep using them, and an owner of a workspace above it can do everything, owner-only actions included.
 
 ## The Blocked-Write Response
 

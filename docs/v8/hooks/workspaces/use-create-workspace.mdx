@@ -17,6 +17,8 @@ icon: "plug"
 - **Without `parentWorkspaceId`** it is a root workspace. The user needs a **verified email** (`workspace/email-not-verified`), so send them through email verification before offering it. Users of [external auth](/v8/data-models/workspace-invitation#users-without-a-verified-email) have no verified email and can't create one.
 - **With `parentWorkspaceId`** it is a sub-workspace. The user needs the `create-sub-workspace` capability on the parent; owners of the parent or a workspace above it have it. Check with [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) before showing the button. The owners above keep full authority over the new workspace.
 
+A [suspended](/v8/sdk/moderation/suspensions) user can't create a workspace (`user/suspended`). This is checked after the rules above, so a user who fails one of them gets that error instead.
+
 The new workspace's `inheritsFromParent` is the project's [`workspaces.inheritsDefault`](/v8/sdk/workspaces/overview#project-settings). The hook adds the workspace to no list: to show it at once in a list on screen, use `createWorkspace` from [`useWorkspaceList`](/v8/hooks/workspace-lists/use-workspace-list).
 
 ## Usage Example
@@ -108,6 +110,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `workspace/invalid-body` | A field breaks its rules, such as a name over 100 characters. `message` says what is wrong and `param` names the field |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `workspace/email-not-verified` | A root workspace, and the user's email isn't verified |
 | `workspace/forbidden` | A sub-workspace, and the user can see the parent but lacks `create-sub-workspace` on it |
 | `workspace/not-found` | The parent doesn't exist, or the user has no relation to it |

@@ -10,7 +10,7 @@ description: "Edit a workspace's name and metadata"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 50 requests per 5 minutes per IP |
 
-Changes a workspace's `name`, its `metadata`, or both. The caller needs the `edit-workspace` capability on it: held there directly, reaching down from a workspace above, or through owning it or a workspace above it. Fields left out keep their value. A body with neither field, or with only values the workspace already has, changes nothing: the workspace comes back as it is, its `updatedAt` stays, and no webhook is sent. `metadata` with its keys in another order is the same value. Any other update sends the `workspace.updated.complete` [webhook](/v8/sdk/workspaces/webhooks) with `change: "edit"`, the workspace before the change as `previous`, and the fields that changed in `changedFields`.
+Changes a workspace's `name`, its `metadata`, or both. The caller needs the `edit-workspace` capability on it: held there directly, reaching down from a workspace above, or through owning it or a workspace above it. A [suspended](/v8/sdk/moderation/suspensions) acting user is refused with `403 user/suspended`, also when a service key acts as them; their ownership, member row and capabilities stay and work again once the suspension ends. Fields left out keep their value. A body with neither field, or with only values the workspace already has, changes nothing: the workspace comes back as it is, its `updatedAt` stays, and no webhook is sent. `metadata` with its keys in another order is the same value. Any other update sends the `workspace.updated.complete` [webhook](/v8/sdk/workspaces/webhooks) with `change: "edit"`, the workspace before the change as `previous`, and the fields that changed in `changedFields`.
 
 <Note>
   This does **not** flip `inheritsFromParent` — that is a separate [owner-only action](/v8/api-reference/workspaces/update-inherit-flag).
@@ -95,6 +95,18 @@ Returns the updated [Workspace](/v8/data-models/workspace). It has no `reasons` 
     { "error": "Capability 'edit-workspace' required.", "code": "workspace/forbidden" }
     ```
     The acting user can see the workspace but has no `edit-workspace` capability on it.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user could otherwise make this change, but is suspended, also when a service key acts as them. Someone without the needed capability or ownership gets `workspace/forbidden` instead, and a workspace they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="User Not Found — 404">
     ```json

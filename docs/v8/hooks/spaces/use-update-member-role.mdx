@@ -14,7 +14,7 @@ icon: "plug"
 
 `useUpdateMemberRole` returns a function that changes another member's role in a space.
 
-The user must be signed in, and an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)):
+The user must be signed in, and an admin of the space or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)). A [suspended](/v8/sdk/moderation/suspensions) admin is refused (`user/suspended`); the role stays and works again once the suspension ends. Then:
 
 - **An admin** can make a member a moderator, and a moderator a member.
 - **Only the space's [owner](/v8/data-models/space#owner)** (its `userId`) can make someone an admin, or take the admin role away.
@@ -110,6 +110,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `space/admin-required` | The user isn't an admin of the space, or of a space above it |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `space/owner-required` | The member is being made an admin, or is one, and the user isn't the space's owner |
 | `space/target-is-owner` | The change would lower the role of the space's owner |
 | `space/last-admin` | The change would lower the last active admin of the space |

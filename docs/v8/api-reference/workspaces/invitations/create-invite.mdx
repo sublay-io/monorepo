@@ -10,7 +10,7 @@ description: "Invite a user by email, userId, or username"
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 100 requests per 5 minutes per IP |
 
-Creates an invitation, addressed by **exactly one** of `email`, `userId`, or `username`. The acting user needs the `invite` capability on this workspace, judged on their resolved capabilities here (their own member row, what reaches down from above, and all seven for an owner of this workspace or one above it). Account suspension doesn't affect workspaces.
+Creates an invitation, addressed by **exactly one** of `email`, `userId`, or `username`. The acting user needs the `invite` capability on this workspace, judged on their resolved capabilities here (their own member row, what reaches down from above, and all seven for an owner of this workspace or one above it). A [suspended](/v8/sdk/moderation/suspensions) acting user is refused with `403 user/suspended`, also when a service key acts as them; their ownership, member row and capabilities stay and work again once the suspension ends.
 
 After answering, Sublay emails the invitee, with no setting to turn it off: to the invited `email`, or to the account's email for an invite by `userId` or `username` (an account with no email gets no email). The email names the workspace and links to your [`workspaces.inviteAcceptUrl`](/v8/sdk/workspaces/overview#project-settings) with `?workspaceInviteId=<invitation id>` added. A new invitation also sends the [`workspace.invite.created.complete`](/v8/sdk/workspaces/webhooks) webhook, with the invitation as `data` and the inviter as `actingUserId`; a re-invite sends `workspace.invite.updated.complete` instead (below). No in-app notification is created.
 
@@ -222,6 +222,18 @@ Returns a [WorkspaceInvitation](/v8/data-models/workspace-invitation) object, th
     { "error": "You may only invite at a rank strictly below your own.", "code": "workspace/insufficient-rank" }
     ```
     Checked against the **resolved absolute** rank, so absolute and relative input face the identical floor. A `relativeRank` of `1` or more can never trip it.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user has `invite` here, but is suspended, also when a service key acts as them. Someone without it gets `workspace/forbidden` instead, and a workspace they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Not Found — 404">
     The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.

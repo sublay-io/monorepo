@@ -10,7 +10,7 @@ description: "Owner-only ownership transfer; titles and metadata stay with the p
 | **Bundle** | [`workspaces`](/v8/bundles) |
 | **Rate limit** | 20 requests per 5 minutes per IP |
 
-Makes another user the owner of a workspace. Only the workspace's owner, or the owner of a workspace above it, can: no capability grants it. Owners above use it to take back a workspace from someone who is leaving, without their help.
+Makes another user the owner of a workspace. Only the workspace's owner, or the owner of a workspace above it, can: no capability grants it. Owners above use it to take back a workspace from someone who is leaving, without their help. A [suspended](/v8/sdk/moderation/suspensions) owner is refused with `403 user/suspended`, also when a service key acts as them, until the suspension ends; an owner of a workspace above can still transfer it.
 
 - **The new owner** must be a user in this project with a verified email. They don't need to be a member. If they were one, they stop being one: their rank, capabilities and permissions on this workspace are dropped, and their `title` and `metadata` stay, as the owner's profile. Without a record on the workspace, they get an empty owner profile.
 - **The previous owner** is removed (the default) or, with `previousOwnerDisposition: "demote"`, made a member with the rank and capabilities you give, keeping their `title` and `metadata`. Removed, they lose their profile too.
@@ -137,6 +137,18 @@ Returns the updated [Workspace](/v8/data-models/workspace) with the new `ownerId
     The new owner has no verified email. Creating a root workspace and accepting or declining an invitation check it too.
     ```json
     { "error": "The new owner must have a verified email.", "code": "workspace/email-not-verified" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user owns the workspace or one above it, but is suspended, also when a service key acts as them. Someone who isn't an owner gets `workspace/forbidden` instead. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="Not Found — 404">

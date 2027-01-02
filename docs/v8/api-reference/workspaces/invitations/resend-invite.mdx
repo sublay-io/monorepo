@@ -12,7 +12,7 @@ description: "Refresh a lapsed pending invitation and resend the email"
 
 Refreshes a pending invitation: sets `expiresAt` to 14 days from now and emails the invitee again (to the invited `email`, or the account's email for an invite by `userId` or `username`; an account with no email gets none). **Valid on any `pending` invite, including one past `expiresAt`**, which is how a lapsed invite is revived. An invite that was already answered or revoked (`accepted`/`declined`/`revoked`) → `409 workspace/not-pending`.
 
-The acting user needs the `invite` capability here (an owner of this workspace or one above it has it). There is no rank check: anyone with `invite` may resend any pending invitation on the workspace, whoever created it. The grant (`capabilities`, `permissions`, `rank`, `title`) and `invitedById` are left as they are; to change the grant, [create the invite again](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant). Nothing limits how often an invitation is resent beyond the rate limit above. Account suspension doesn't affect workspaces.
+The acting user needs the `invite` capability here (an owner of this workspace or one above it has it). There is no rank check: anyone with `invite` may resend any pending invitation on the workspace, whoever created it. The grant (`capabilities`, `permissions`, `rank`, `title`) and `invitedById` are left as they are; to change the grant, [create the invite again](/v8/api-reference/workspaces/invitations/create-invite#what-a-re-invite-does-to-the-grant). Nothing limits how often an invitation is resent beyond the rate limit above. A [suspended](/v8/sdk/moderation/suspensions) acting user is refused with `403 user/suspended`, also when a service key acts as them; their ownership, member row and capabilities stay and work again once the suspension ends.
 
 A resend sends the `workspace.invite.updated.complete` [webhook](/v8/sdk/workspaces/webhooks) with `change: "edit"`, the resender as `actingUserId`, the invitation before the resend as `previous` and after it as `data`, and `changedFields: ["expiresAt"]`.
 
@@ -87,6 +87,18 @@ A resend sends the `workspace.invite.updated.complete` [webhook](/v8/sdk/workspa
     { "error": "Capability 'invite' required.", "code": "workspace/forbidden" }
     ```
     The acting user can see the workspace but has no `invite` capability on it.
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The acting user has `invite` here, but is suspended, also when a service key acts as them. Someone without it gets `workspace/forbidden` instead, and a workspace they can't see answers `404`. Nothing changes: the invitation and its `expiresAt` stay as they are. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
+    ```
   </Accordion>
   <Accordion title="Not Found — 404">
     The workspace doesn't exist, or the acting user has no relation to it (not its owner, an ancestor owner, a member or a reach-holder): the two answer alike, with the same body [Fetch Workspace](/v8/api-reference/workspaces/fetch-workspace) gives.

@@ -14,7 +14,7 @@ icon: "plug"
 
 `useUpdateWorkspace` returns a function that changes a [workspace](/v8/data-models/workspace)'s `name`, its `metadata`, or both. Fields you leave out keep their value.
 
-The user must be signed in and hold the `edit-workspace` capability on the workspace. Owners of the workspace or of a workspace above it always have it; others get it on their membership or from a workspace above. Show the form only when [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) lists `edit-workspace`.
+The user must be signed in and hold the `edit-workspace` capability on the workspace. Owners of the workspace or of a workspace above it always have it; others get it on their membership or from a workspace above. A [suspended](/v8/sdk/moderation/suspensions) user is refused (`user/suspended`); their capabilities stay and work again once the suspension ends. Show the form only when [`useFetchWorkspaceAuthority`](/v8/hooks/workspaces/use-fetch-workspace-authority) lists `edit-workspace`.
 
 It doesn't change `inheritsFromParent`: that is [`useUpdateWorkspaceInheritFlag`](/v8/hooks/workspaces/use-update-workspace-inherit-flag), for owners only. The hook changes no list on screen: call a list's `refetch` to show the new name there.
 
@@ -98,6 +98,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `workspace/invalid-body` | A field breaks its rules, such as a blank name. `param` names the field |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `workspace/forbidden` | The user can see the workspace but lacks `edit-workspace` |
 | `workspace/not-found` | The workspace doesn't exist, the user has no relation to it, or it was deleted while the request ran |
 

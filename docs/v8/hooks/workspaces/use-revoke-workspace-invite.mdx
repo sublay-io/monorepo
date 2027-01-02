@@ -14,7 +14,7 @@ icon: "plug"
 
 `useRevokeWorkspaceInvite` returns a function that marks a pending [invitation](/v8/data-models/workspace-invitation) `revoked`, including one past its expiry. It can't be accepted afterwards; inviting the same person again creates a new invitation.
 
-**Who may call:** a signed-in user with the `invite` capability on the workspace (an owner of it or of one above it has it), the same rule as creating and listing invitations. There is no rank check, so they may revoke any pending invitation there, whoever created it. Account suspension doesn't affect workspaces.
+**Who may call:** a signed-in user with the `invite` capability on the workspace (an owner of it or of one above it has it), the same rule as creating and listing invitations. There is no rank check, so they may revoke any pending invitation there, whoever created it. A [suspended](/v8/sdk/moderation/suspensions) user is refused (`user/suspended`); their capabilities stay and work again once the suspension ends.
 
 Fires the `workspace.invite.revoked.complete` [webhook](/v8/sdk/workspaces/webhooks). The invitee gets no email or notification; the invitation leaves their inbox. The function doesn't update any list: remove the invitation from yours.
 
@@ -82,6 +82,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror).
 | Code | Status | Meaning |
 |------|--------|---------|
 | `workspace/forbidden` | 403 | The user can see the workspace but has no `invite` capability on it. |
+| `user/suspended` | 403 | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions). |
 | `workspace/not-found` | 404 | No such workspace, or the user has no relation to it (answered alike). |
 | `workspace/invite-not-found` | 404 | No such invitation on this workspace. |
 | `workspace/not-pending` | 409 | The invitation is already accepted, declined or revoked. |

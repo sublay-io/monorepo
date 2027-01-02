@@ -12,7 +12,7 @@ description: "Delete a rule from a space"
 
 Deletes a rule for good; it can't be restored. The caller must be an admin of the space, or of a space above it ([power from above](/v8/data-models/space-member#power-from-above)); moderators can't. A ban in this space or in a space between cancels power from above.
 
-The other rules keep their `order` values, so the numbers can have gaps; they still sort the same way. Nobody is notified, and no webhook is sent. A [suspended](/v8/sdk/moderation/suspensions) admin can still delete rules. Deleting a space deletes its rules.
+The other rules keep their `order` values, so the numbers can have gaps; they still sort the same way. Nobody is notified, and no webhook is sent. A [suspended](/v8/sdk/moderation/suspensions) admin is refused with `403 user/suspended`, also when a service key acts as them; the role stays and works again once the suspension ends. Deleting a space deletes its rules.
 
 ## Path Parameters
 
@@ -72,6 +72,18 @@ Besides the [shared errors](/v8/api-reference/getting-started#shared-errors) any
 
     ```json
     { "error": "Admin access required.", "code": "space/admin-required" }
+    ```
+  </Accordion>
+  <Accordion title="Suspended — 403">
+    The caller is an admin of the space or of a space above it, but is suspended, also when a service key acts as them. Someone without the role gets `space/admin-required` instead, and a space they can't see answers `404`. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
+
+    ```json
+    {
+      "error": "This account is suspended and cannot perform this action.",
+      "code": "user/suspended",
+      "reason": "Repeated spam",
+      "endDate": "2026-02-01T00:00:00.000Z"
+    }
     ```
   </Accordion>
   <Accordion title="User Not Found — 404">

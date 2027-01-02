@@ -17,6 +17,8 @@ icon: "plug"
 - **Access fields** (`capabilities`, `permissions`, `rank` or `relativeRank`) need `edit-member-access`. If the user has a member row here and doesn't own the workspace or one above it, the target must rank strictly below them, and a new rank must be strictly below their own. They may only add capabilities and permissions they hold themselves; removing needs no such check.
 - **Profile fields** (`title`, `metadata`) need `edit-member-profile`, with no rank check.
 
+A [suspended](/v8/sdk/moderation/suspensions) user is refused (`user/suspended`) once the edit is otherwise allowed; their capabilities stay and work again once the suspension ends.
+
 The workspace's owner is never a target (`workspace/not-found`): they set their own title and metadata. Your own id is refused (`workspace/own-member-id`): edit your own title with [`useUpdateMyWorkspaceMembership`](/v8/hooks/workspaces/use-update-my-workspace-membership).
 
 Leaving out both `rank` and `relativeRank` keeps the member's rank, so changing capabilities never moves them on the ladder. Each array replaces the stored one. Nothing else updates by itself: replace the member in the roster you show with the result, or fetch it again. Each edit that changes a value sends the `workspace.member.updated.complete` [webhook](/v8/sdk/workspaces/webhooks). See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).
@@ -194,6 +196,7 @@ The function rejects with a [`SublayError`](/v8/hooks/overview#sublayerror). It 
 | Code | Meaning |
 |---|---|
 | `workspace/forbidden` | The user lacks `edit-member-access` or `edit-member-profile` for a field they passed |
+| `user/suspended` | The user is suspended. The error is a [`SuspendedError`](/v8/sdk/moderation/suspensions) |
 | `workspace/insufficient-rank` | The target isn't ranked strictly below the user, or the new rank isn't strictly below theirs (`rank: 0` included) |
 | `workspace/no-escalation` | The edit adds a capability or permission the user doesn't hold; the values are in the message |
 | `workspace/invalid-body` | No field to change, both rank fields, a value out of range, or a field the endpoint doesn't take; `param` names it |

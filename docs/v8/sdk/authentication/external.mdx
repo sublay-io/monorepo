@@ -45,6 +45,7 @@ All fields in `userData` are optional. When the user is found by an earlier exte
 | Field | Type | Description |
 |-------|------|-------------|
 | `email` | `string` | User's email address, up to 255 characters, stored lowercase. The first time a user signs in this way, an existing Sublay user with this email is linked instead of a new one being created. That link replaces the account's profile with the token's `userData` (fields the token leaves out are cleared) and, if the account never verified its email, removes its password, linked providers and sessions (see [Which User It Signs In](/v8/api-reference/auth/verify-external-user#which-user-it-signs-in)) |
+| `emailVerified` | `boolean` | `true` when your system has confirmed the user owns `email`: their email then counts as verified, which [workspace invitations](/v8/data-models/workspace-invitation#users-without-a-verified-email) need. Without it a new email is unverified. See [Email Verification](/v8/api-reference/auth/verify-external-user#email-verification) |
 | `name` | `string` | Display name, up to 255 characters |
 | `username` | `string` | Unique username within the project: 3 to 30 characters, only letters, numbers, `_` and `-`. A username that breaks these rules refuses the sign-in (`400`); see [Verify External User](/v8/api-reference/auth/verify-external-user#the-username-rules) |
 | `avatar` | `string` | URL of avatar image, starting with `http://` or `https://`. Any other avatar refuses the sign-in (`400`); see [Verify External User](/v8/api-reference/auth/verify-external-user#the-avatar-rule) |
@@ -82,6 +83,8 @@ app.get("/api/sublay-token", async (req, res) => {
       iss: projectId,
       userData: {
         email: user.email,
+        // Only when your system has confirmed the address.
+        emailVerified: user.emailConfirmed === true,
         name: user.displayName,
         avatar: user.avatarUrl ?? undefined,
       },
@@ -245,7 +248,7 @@ Apps that sign each user out of Sublay when they leave never reach this limit.
 
 When a user signs in via external auth, Sublay stores the `sub` claim as `foreignId` on the user record and links an identity with the provider `"external"`, so `authMethods` includes `"external"`. Later sign-ins find the user by that identity first, then by `foreignId`, then by `userData.email`.
 
-External sign-in isn't affected by the project's **Require email verification before sign-in** setting, and doesn't mark an email as verified. A suspended user can still sign in, and is refused what the suspension blocks.
+External sign-in isn't affected by the project's **Require email verification before sign-in** setting. The user's email counts as verified only when your token marks it with `userData.emailVerified: true`; a new email without the mark makes it unverified again (see [Email Verification](/v8/api-reference/auth/verify-external-user#email-verification)). A suspended user can still sign in, and is refused what the suspension blocks.
 
 ## See Also
 

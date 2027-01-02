@@ -12,7 +12,7 @@ description: "Owner-only ownership transfer; titles and metadata stay with the p
 
 Makes another user the owner of a workspace. Only the workspace's owner, or the owner of a workspace above it, can: no capability grants it. Owners above use it to take back a workspace from someone who is leaving, without their help. A [suspended](/v8/sdk/moderation/suspensions) owner is refused with `403 user/suspended`, also when a service key acts as them, until the suspension ends; an owner of a workspace above can still transfer it.
 
-- **The new owner** must be a user in this project with a verified email. They don't need to be a member. If they were one, they stop being one: their rank, capabilities and permissions on this workspace are dropped, and their `title` and `metadata` stay, as the owner's profile. Without a record on the workspace, they get an empty owner profile.
+- **The new owner** must be a user in this project with a verified email, and not [suspended](/v8/sdk/moderation/suspensions) (`403 workspace/user-cannot-be-owner`). They don't need to be a member. If they were one, they stop being one: their rank, capabilities and permissions on this workspace are dropped, and their `title` and `metadata` stay, as the owner's profile. Without a record on the workspace, they get an empty owner profile.
 - **The previous owner** is removed (the default) or, with `previousOwnerDisposition: "demote"`, made a member with the rank and capabilities you give, keeping their `title` and `metadata`. Removed, they lose their profile too.
 - **Only this workspace changes hands.** Workspaces below it keep their owners. A previous owner who is removed keeps the workspaces they own below it, but loses the authority over the rest of the subtree that ownership gave them.
 - Naming the current owner as the new owner changes nothing, sends no webhook and returns the workspace.
@@ -26,7 +26,7 @@ Makes another user the owner of a workspace. Only the workspace's owner, or the 
 ## Body Parameters
 
 <ParamField body="newOwnerId" type="string" required>
-  The id of the new owner: a user in this project with a verified email (`403 workspace/email-not-verified`). An id that matches no user gets `404 workspace/user-not-found`.
+  The id of the new owner: a user in this project with a verified email (`403 workspace/email-not-verified`) who isn't suspended (`403 workspace/user-cannot-be-owner`). An id that matches no user gets `404 workspace/user-not-found`.
 </ParamField>
 
 <ParamField body="previousOwnerDisposition" type="string" default="remove">
@@ -139,6 +139,14 @@ Returns the updated [Workspace](/v8/data-models/workspace) with the new `ownerId
     { "error": "The new owner must have a verified email.", "code": "workspace/email-not-verified" }
     ```
   </Accordion>
+  <Accordion title="New Owner Suspended — 403">
+    The new owner is [suspended](/v8/sdk/moderation/suspensions). Checked after the verified-email check. Nothing changes; the transfer can be made once the suspension ends.
+
+    ```json
+    { "error": "This user can't be made the workspace's owner.", "code": "workspace/user-cannot-be-owner" }
+    ```
+  </Accordion>
+
   <Accordion title="Suspended — 403">
     The acting user owns the workspace or one above it, but is suspended, also when a service key acts as them. Someone who isn't an owner gets `workspace/forbidden` instead. Nothing changes. `reason` and `endDate` describe the [suspension](/v8/sdk/moderation/suspensions); both can be `null`.
 

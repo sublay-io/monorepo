@@ -404,7 +404,7 @@ const me = await sublay.workspaces.fetchMyWorkspaceMembership({
 const canInvite = me.capabilities?.includes("invite") ?? false;
 ```
 
-A user's own access is never hidden from them, so `capabilities`, `permissions`, `rank` and `relativeRank` are always present here, though typed optional. `relativeRank` is `0` when the user holds a member row on this workspace and `null` when they don't (the owner, an ancestor owner, or a reach-holder).
+A user's own access is never hidden from them, so `capabilities`, `permissions`, `rank` and `relativeRank` are always present here, though typed optional. `relativeRank` is `0` when the user holds a member row on this workspace and `null` when they don't (the owner, an owner above with no member row here, or a reach-holder).
 
 <ParamField body="workspaceId" type="string" required>The workspace's ID.</ParamField>
 <ParamField body="include" type="FilesIncludeParam">A single value or an array; the only value is `"files"`, which adds the user's `avatarFile` (`null` when there is none or the files-images bundle isn't installed).</ParamField>
@@ -578,7 +578,7 @@ if (skipped.length > 0) {
 }
 ```
 
-Needs `remove-member`, judged on each workspace. Act as the owner to clear every workspace below; a non-owner's sweep stops where their reach does (an equal or senior row anywhere they share one refuses the whole call with `403 workspace/insufficient-rank`), and each membership left behind has an entry in `skipped` (with `id` and `name` `null` where the acting user has no standing). If the target owns this workspace or one below it, nothing is removed and the call fails with `409 workspace/owns-descendants`, listing them in `ownedWorkspaces`. Fires `workspace.member.removed.complete` once per removed membership.
+Needs `remove-member`, judged on each workspace. Act as the owner to clear every workspace below; a non-owner's sweep stops where their reach does (an equal or senior row anywhere they share one refuses the whole call with `403 workspace/insufficient-rank`, except on workspaces they own or sit below one they own), and each membership left behind has an entry in `skipped` (with `id` and `name` `null` where the acting user has no standing). If the target owns this workspace or one below it, nothing is removed and the call fails with `409 workspace/owns-descendants`, listing them in `ownedWorkspaces`. Fires `workspace.member.removed.complete` once per removed membership.
 
 <ParamField body="workspaceId" type="string" required>The workspace to sweep from.</ParamField>
 <ParamField body="targetUserId" type="string" required>The user to remove. The acting user's own id is refused with `400 workspace/own-member-id`.</ParamField>
@@ -613,7 +613,7 @@ The inviter needs the `invite` capability. The invited grant is floored by their
 The invited rank is named in **either coordinate** — `rank` (absolute) or `relativeRank` (an offset from the inviter) — and they are mutually exclusive. Supplying **neither** applies `relativeRank: 1`, one rung below the inviter, which is well defined for every inviter (one with no member row here anchors at apex, so the default lands on rank `0`) and by construction never trips the rank floor.
 
 <Note>
-  **A tier cannot grow itself.** Acting as a rank-5 manager with a direct member row you can invite rank 6, 7, 8… but **never another rank 5**, and no ranked member clears the floor for rank 0. The floor binds only an inviter with a **direct member row** on the workspace — an owner or ancestor owner and a reach-holder with no direct row skip it entirely. If your product has a server-driven "add a manager" action, act as the owner for it. See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
+  **A tier cannot grow itself.** Acting as a rank-5 manager with a direct member row you can invite rank 6, 7, 8… but **never another rank 5**, and no member bound by the floor can invite at rank 0. The floor binds only an inviter with a **direct member row** on the workspace who owns nothing above it. An owner or ancestor owner (with or without a member row here) and a reach-holder with no direct row skip it entirely. If your product has a server-driven "add a manager" action, act as the owner for it. See [Acting on behalf of a user](/v8/sdk/workspaces/overview#acting-on-behalf-of-a-user).
 </Note>
 
 <Warning>
@@ -802,6 +802,6 @@ if (authority.permissions.includes("deploy")) {
 - `reasons`: why the user can open the workspace, as `{ type, viaWorkspaceId? }` entries: `owner`, `ancestor-owner`, `member` or `reach-holder`. `viaWorkspaceId` names the workspace above that gives an `ancestor-owner` or `reach-holder` standing, so when a user has authority you didn't expect, you know which workspace to fix.
 - `capabilities`: everything the user can do here, from their member row, from capabilities that [reach](/v8/data-models/workspace#reach-and-the-wall-door-rule) down from above, and every capability for an owner or ancestor owner. `view` is in every list.
 - `permissions`: your own permission strings from the user's member row here; they never reach down from above. Sublay stores them and never checks them.
-- `rank`: the user's rank on their member row here, `0` being the most senior, or `null` without one (an owner, an owner above, or a user with only reach).
+- `rank`: the user's rank on their member row here, `0` being the most senior, or `null` without one (an owner, an owner above with no member row here, or a user with only reach).
 
 **Errors:** `404 workspace/not-found` (no such workspace, or the user has no relation to it: treat it as "no standing"), `400 workspace/invalid-params`, `404 workspace/user-not-found` (no user matches `actingUserId`).

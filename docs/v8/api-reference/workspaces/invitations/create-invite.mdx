@@ -20,7 +20,7 @@ After answering, Sublay emails the invitee, with no setting to turn it off: to t
   This applies **even when the invitee already has an account** — there is no special case. See [Project settings](/v8/sdk/workspaces/overview#project-settings) for how to configure it.
 </Warning>
 
-The invited `capabilities`/`permissions` are validated against the inviter's own resolved set on the workspace — no-escalation on both arrays. The rank floor applies **only when the inviter has a direct member row** on the workspace: then the invited rank must be strictly larger (less senior) than the inviter's own. A **reach-holder** inviter (holding `invite` via an open inherit chain, with no direct row) is not in the workspace's rank ladder and may invite at any rank.
+The invited `capabilities`/`permissions` are validated against the inviter's own resolved set on the workspace — no-escalation on both arrays. The rank floor applies **only when the inviter has a direct member row** on the workspace **and doesn't own it or a workspace above it**: then the invited rank must be strictly larger (less senior) than the inviter's own. An owner, or an owner of a workspace above, skips it even with a member row here, as on [Update Member](/v8/api-reference/workspaces/members/update-member) and [Remove Member](/v8/api-reference/workspaces/members/remove-member). A **reach-holder** inviter (holding `invite` via an open inherit chain, with no direct row) is not in the workspace's rank ladder and may invite at any rank.
 
 The invited rank is named in **either coordinate** — `rank` (absolute) or `relativeRank` (an offset from the inviter) — and they are **mutually exclusive**. Supplying **neither** applies the default, `relativeRank: 1`: one rung below the inviter. Whichever arrives, it is resolved to an absolute number here and stored absolute on the invitation row. See [choosing a rank](/v8/sdk/workspaces/overview#choosing-a-rank).
 
@@ -29,9 +29,9 @@ The inviter is the caller's own token subject, or — for a service key — the 
 The grant is checked only here. An invitation stays acceptable when its inviter later loses `invite`, leaves, or is deleted; [revoke](/v8/api-reference/workspaces/invitations/revoke-invite) it if that should end it. Accepting creates a member row with exactly the stored `capabilities`, `permissions`, `rank` and `title`.
 
 <Note>
-  **A tier cannot grow itself.** Because the rank floor is strict, a rank-5 manager with a direct member row can invite rank 6, 7, 8… but **never another rank 5**. Minting a peer needs someone above that tier, and no ranked member at all clears the floor for **rank 0**. If your product has a server-driven "add a manager" action, act as the owner for it.
+  **A tier cannot grow itself.** Because the rank floor is strict, a rank-5 manager with a direct member row can invite rank 6, 7, 8… but **never another rank 5**. Minting a peer needs someone above that tier, and no member bound by the floor can invite at **rank 0**. If your product has a server-driven "add a manager" action, act as the owner for it.
 
-  As stated above, the floor only binds an inviter who holds a **direct member row** here — an owner or ancestor owner and a reach-holder with no direct row skip it and may invite at any rank, rank 0 included.
+  As stated above, the floor only binds an inviter who holds a **direct member row** here and owns nothing above it. An owner or ancestor owner (with or without a member row here) and a reach-holder with no direct row skip it and may invite at any rank, rank 0 included.
 </Note>
 
 <Warning>
@@ -97,7 +97,7 @@ This endpoint doubles as an **upsert**, so a second call for a target who alread
 </ParamField>
 
 <ParamField body="rank" type="number">
-  Initial **absolute** rank to apply on accept, from `0` to `2147483647`. For a direct-member inviter it must be strictly larger (less senior) than their own; a reach-holder inviter (no direct row) may set any rank.
+  Initial **absolute** rank to apply on accept, from `0` to `2147483647`. For an inviter with a member row here who doesn't own this workspace or one above it, it must be strictly larger (less senior) than their own; an owner, an ancestor owner and a reach-holder inviter (no direct row) may set any rank.
 
   Optional. Omit it and `relativeRank` both, and the server applies `relativeRank: 1` on a **new** invitation — or, on a [re-invite](#what-a-re-invite-does-to-the-grant), preserves the rank already stored. Mutually exclusive with `relativeRank` — sending both is a `400`.
 </ParamField>

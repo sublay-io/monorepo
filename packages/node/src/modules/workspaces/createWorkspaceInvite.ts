@@ -56,7 +56,8 @@ export interface CreateWorkspaceInviteProps {
   // The INVITER: the user this request acts as. Required. The request is
   // BOUND by that user exactly as their own token would be: the invited grant
   // is floored by THEIR capabilities/permissions, the invited rank must be
-  // strictly below theirs, and the invitation's `invitedById` records them.
+  // strictly below theirs (unless they own this workspace or one above it, or
+  // have no member row here), and the invitation's `invitedById` records them.
   //
   // ⚠️ Distinct from `userId` above, which addresses the INVITEE.
   actingUserId: string;

@@ -16,7 +16,7 @@ The `workspace.invite.*` [webhooks](/v8/sdk/workspaces/webhooks) carry this reco
 | `id` | `string` | Unique invitation identifier (UUID). **Non-secret** — knowing it does not let a non-target accept. |
 | `workspaceId` | `string` | The target workspace. |
 | `invitedById` | `string` | User id of the inviter. |
-| `userId` | `string \| null` | The invitee's user id. Set at invite time for an invite by `userId` or `username`, and for one by email whose address belongs to an account; set later when someone signs up with that address (see [Binding to `userId`](#binding-to-userid)). `null` until then. On accept it is the accepting user. |
+| `userId` | `string \| null` | The invitee's user id. Set at invite time for an invite by `userId` or `username`, and for one by email whose address belongs to an account; set later when an account gets that address (see [Binding to `userId`](#binding-to-userid)). `null` until then. On accept it is the accepting user. |
 | `email` | `string \| null` | The invited address, stored lowercase and trimmed. `null` for an invite by `userId` or `username`. |
 | `capabilities` | `string[]` | The [capabilities](/v8/data-models/workspace-member#capabilities-the-closed-vocabulary) to apply on accept. |
 | `permissions` | `string[]` | The opaque [permissions](/v8/data-models/workspace-member#permissions-opaque) to apply on accept. |
@@ -73,7 +73,7 @@ Root-workspace creation and receiving an ownership transfer need a verified emai
 
 ### Binding to `userId`
 
-The invitee's inbox ([List My Invites](/v8/api-reference/workspaces/invitations/list-my-invites)) matches invitations by `userId` only. An invitation gets its `userId` at invite time when the user exists, and otherwise when someone signs up with the invited address through [email and password](/v8/api-reference/auth/sign-up) or OAuth: pending, unexpired invitations for that address are bound to the new account. An account created through external sign-in or by foreign id, or an account whose email changes later, isn't bound to earlier email invitations. They don't show in its inbox, but accepting by id still works when the account's email matches the invitation's.
+The invitee's inbox ([List My Invites](/v8/api-reference/workspaces/invitations/list-my-invites)) matches invitations by `userId` only. An invitation gets its `userId` at invite time when the user exists, and otherwise when an account gets the invited address: pending, unexpired invitations for that address are bound to it when someone signs up with the address through [email and password](/v8/api-reference/auth/sign-up) or OAuth, and when an [external sign-in](/v8/api-reference/auth/verify-external-user) creates a user with it or changes a user's email to it. Binding only puts the invitation in the inbox: accepting it still needs a verified email. An invitation that isn't bound doesn't show in the inbox, but accepting by id still works when the account's email matches the invitation's.
 
 ### Users Without a Verified Email
 

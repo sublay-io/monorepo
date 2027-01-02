@@ -12,7 +12,7 @@ description: "Create a root or child workspace"
 
 Creates a workspace. Leave out `parentWorkspaceId` for a **root** workspace, or pass it to create a **child** (a sub-workspace). The creator becomes the new workspace's owner (`ownerId`) in both cases: a child gets its own owner, not its parent's.
 
-- **A root workspace** needs a creator with a **verified email** (`403 workspace/email-not-verified`). A service key acting as a user is held to the same rule for that user. Users signed in through [external auth](/v8/data-models/workspace-invitation#users-without-a-verified-email) have one only when your sign-in token marks their email as verified.
+- **A root workspace** needs a creator with a **verified email** (`403 workspace/email-not-verified`). A service key acting as a user is held to the same rule for that user. Users signed in through [external auth](/v8/data-models/workspace-invitation#users-without-a-verified-email) have one when your sign-in token marks their email with `userData.emailVerified: true`, or after they set a password and confirm the address.
 - **A child** needs the `create-sub-workspace` capability on the parent, held there directly, reaching down from a workspace above, or through owning the parent or a workspace above it. No verified email is checked. The owners of the workspaces above keep full authority over the child; see [Ownership](/v8/data-models/workspace#ownership).
 
 A [suspended](/v8/sdk/moderation/suspensions) creator is refused with `403 user/suspended`, also when a service key acts as them. This is checked after the rules above, so a creator who fails one of them gets that answer instead.

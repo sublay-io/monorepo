@@ -99,7 +99,7 @@ const { data, pagination } = await sublay.reports.fetchModeratedReports({
 </ParamField>
 
 <ParamField body="status" type='"pending" | "on-hold" | "escalated" | "dismissed" | "actioned" | "auto-closed"'>
-  Only reports with this status. Left out, every status comes back. A new report is `"pending"`; handling sets `"dismissed"` or `"actioned"`, and the system sets `"auto-closed"`. Nothing sets `"on-hold"` or `"escalated"`.
+  Only reports with this status. Left out, every status comes back. A new report is `"pending"`; handling it, or removing or approving the content directly, sets `"dismissed"` or `"actioned"`, and the system sets `"auto-closed"`. Nothing sets `"on-hold"` or `"escalated"`.
 </ParamField>
 
 <ParamField body="sortBy" type='"createdAt"' default="createdAt">
@@ -133,7 +133,7 @@ const { data, pagination } = await sublay.reports.fetchModeratedReports({
   The user the service key acts as: the moderator whose queue to fetch. Without it the call is refused with `400 report/missing-user-id`.
 </ParamField>
 
-**Returns:** `Promise<PaginatedResponse<Report>>`: `data` and `pagination` (`page`, `pageSize`, `totalPages`, `totalItems`, `hasMore`). Each report carries `id`, `spaceId` (always set here), `targetId`, `targetType`, `reporterCount`, `status`, `actionTaken` (the handling moderator's `summary`, the system's note on an auto-closed report, or `null` while pending), `createdAt`, `updatedAt`, every user's report in `userReports` (`{ id, reportId, userId, reason, details, createdAt, updatedAt }`, in no set order), and:
+**Returns:** `Promise<PaginatedResponse<Report>>`: `data` and `pagination` (`page`, `pageSize`, `totalPages`, `totalItems`, `hasMore`). Each report carries `id`, `spaceId` (always set here), `targetId`, `targetType`, `reporterCount`, `status`, `actionTaken` (the handling moderator's `summary`, the note on a report closed by removing or approving its content directly, the system's note on an auto-closed report, or `null` while pending), `createdAt`, `updatedAt`, every user's report in `userReports` (`{ id, reportId, userId, reason, details, createdAt, updatedAt }`, in no set order), and:
 
 - `target` — the reported content, typed by `targetType`: the stored entity, comment or chat message record with its author as `user` (a [user summary](/v8/data-models/user#user-summary), or `null`), without the computed fields and associations a regular fetch adds, and with its moderation fields. With `include: "files"` it also carries its own `files`. `null` when the content can't be shown: an entity or comment a moderator removed, a soft-deleted entity, or content that no longer exists. A removed chat message is returned as it is.
 - `space` — the space the report was filed in, as a [space summary](/v8/data-models/space#space-summary).

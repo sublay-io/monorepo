@@ -68,7 +68,7 @@ The signed-in user must be an admin or moderator of the space, or of a space abo
 
 ### moderateSpaceEntity
 
-Approves or removes a published entity in a space, whoever wrote it. A removed entity is returned in full only to its author: everyone else gets a placeholder from a fetch by id, and lists, search and AI Ask leave it out ([Removed entities](/v8/data-models/entity#removed-entities)). Approving brings a removed entity back. The author isn't notified and their reputation doesn't change; the `entity.updated.complete` [webhook](/v8/webhooks) is sent with `change: "moderation"`. Removing an entity that's already removed changes nothing, and a soft-deleted entity takes no moderation change.
+Approves or removes a published entity in a space, whoever wrote it. A removed entity is returned in full only to its author: everyone else gets a placeholder from a fetch by id, and lists, search and AI Ask leave it out ([Removed entities](/v8/data-models/entity#removed-entities)). Approving brings a removed entity back. The author isn't notified and their reputation doesn't change; the `entity.updated.complete` [webhook](/v8/webhooks) is sent with `change: "moderation"`. The entity's open report, if any, closes: as `"actioned"` when it is removed, as `"dismissed"` when it is approved. Removing an entity that's already removed changes nothing, and a soft-deleted entity takes no moderation change.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/entities/:entityId/moderation`](/v8/api-reference/spaces/moderation/moderate-entity)
 
@@ -137,7 +137,7 @@ const result = await sublay.spaces.setSpaceEntityNsfw({
 
 ### moderateSpaceComment
 
-Approves or removes a comment in a space (a comment is in its entity's space), whoever wrote it. A removed comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders) for everyone but its author, with the replies under it kept; approving brings it back. The author isn't notified and their reputation doesn't change; the `comment.updated.complete` [webhook](/v8/webhooks) is sent with `change: "moderation"`. Removing a comment that's already removed changes nothing, and a comment its author deleted takes no moderation change.
+Approves or removes a comment in a space (a comment is in its entity's space), whoever wrote it. A removed comment stays in its thread as a [placeholder](/v8/data-models/comment#placeholders) for everyone but its author, with the replies under it kept; approving brings it back. The author isn't notified and their reputation doesn't change; the `comment.updated.complete` [webhook](/v8/webhooks) is sent with `change: "moderation"`. The comment's open report, if any, closes: as `"actioned"` when it is removed, as `"dismissed"` when it is approved. Removing a comment that's already removed changes nothing, and a comment its author deleted takes no moderation change.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/comments/:commentId/moderation`](/v8/api-reference/spaces/moderation/moderate-comment)
 
@@ -174,7 +174,7 @@ const result = await sublay.spaces.moderateSpaceComment({
 
 ### moderateSpaceChatMessage
 
-Removes a message from a space's chat, whoever sent it. The signed-in user doesn't have to be in the conversation. The message stays as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) for everyone but its sender, with its content and sender hidden, and every member of the conversation connected in real time gets the `message:removed` real-time event. A removal can't be undone through the API. Removing a message that's already removed, or that its author deleted, changes nothing.
+Removes a message from a space's chat, whoever sent it. The signed-in user doesn't have to be in the conversation. The message stays as a [placeholder](/v8/data-models/chat-message#deleted-and-removed-messages) for everyone but its sender, with its content and sender hidden, and every member of the conversation connected in real time gets the `message:removed` real-time event. The message's open report, if any, closes as `"actioned"`. A removal can't be undone through the API. Removing a message that's already removed, or that its author deleted, changes nothing.
 
 **Endpoint:** [`PATCH /spaces/:spaceId/chat/messages/:messageId/moderation`](/v8/api-reference/spaces/moderation/moderate-message)
 

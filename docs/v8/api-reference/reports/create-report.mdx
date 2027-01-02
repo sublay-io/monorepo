@@ -56,6 +56,18 @@ Content its author deleted (a comment, a chat message, or an entity deleted in g
 
 When its author deletes content, its open report is closed automatically: `status` becomes `"auto-closed"` and `actionTaken` is `"Deleted by its author."`. When the author's account is deleted, the open reports on everything they wrote close the same way, with `actionTaken` `"Its author's account was deleted."`. A soft-deleted entity's open report closes the same way. The report stays, as history. A hard-deleted entity's reports, and those of its comments, are deleted with it, and deleting a space deletes the reports filed in it and in the spaces below it.
 
+## When Content Is Moderated Directly
+
+Content can be removed or approved without going through its report. Its open report then closes in the same write, and stays as history:
+
+| Action | `status` | `actionTaken` |
+|---|---|---|
+| A space moderator removes an entity, a comment or a space chat message ([Moderate Entity](/v8/api-reference/spaces/moderation/moderate-entity), [Moderate Comment](/v8/api-reference/spaces/moderation/moderate-comment), [Moderate Message](/v8/api-reference/spaces/moderation/moderate-message)) | `"actioned"` | `"Removed by a moderator."` |
+| A space moderator approves an entity or a comment | `"dismissed"` | `"Approved by a moderator."` |
+| A group admin removes a member's message ([Delete Message](/v8/api-reference/chat/messages/delete-message)) | `"actioned"` | `"Removed by a group admin."` |
+
+The content's `moderatedById` names who took its latest moderation action; a later action replaces it. A report already closed isn't reopened. After an approval, a later report of the same content opens a new one; removed content can't be reported.
+
 ## Response
 
 Returns the authenticated user's own report of the target: their submission, not the shared report that collects every reporter.
